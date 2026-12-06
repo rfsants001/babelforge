@@ -1,0 +1,22 @@
+node_modules/
+dist/
+out/
+coverage/
+target/
+bin/
+obj/
+*.log
+.env
+.env.*
+!.env.example
+.babelforge/
+*.bfproj
+*.exe
+!fixtures/**/FixtureGame.exe
+.DS_Store
+Thumbs.db
+
+# planejamento local — nunca commitar (decisão do Rafa, 2026-12-06)
+docs/
+.specs/
+*.tsbuildinfo
