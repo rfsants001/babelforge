@@ -1,0 +1,2 @@
+# Byte-exact fixtures: hashes and the GenPat .pat depend on them (no EOL conversion).
+* -text

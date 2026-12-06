@@ -1,8 +1,15 @@
+use bf_patcher::error::Error;
+use bf_patcher::events::Events;
+use bf_patcher::{locate, ops};
 use clap::{Parser, Subcommand};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 const PROTOCOL: u32 = 1;
 
+/// Exit codes: 0 ok, 10 incompatible (nothing touched), 20 failed (game folder unchanged or
+/// rolled back), 30 rollback/uninstall failed (restore manually from the reported backup dir).
+/// Usage errors from the argument parser exit with 2.
 #[derive(Parser)]
 #[command(name = "bf-patcher", version, about = "Babelforge patcher")]
 struct Cli {
@@ -14,16 +21,55 @@ struct Cli {
 enum Command {
     /// Print a handshake line (version/protocol/os)
     Hello,
-    Locate,
-    Check,
-    Apply,
-    Uninstall,
-    Rollback,
-    Status,
+    /// Find candidate game folders (currently: validates --game against the manifest anchors)
+    Locate {
+        #[arg(long)]
+        manifest: PathBuf,
+        #[arg(long)]
+        game: Option<PathBuf>,
+    },
+    /// Verify anchors and source hashes without touching anything
+    Check {
+        #[arg(long)]
+        manifest: PathBuf,
+        #[arg(long)]
+        game: PathBuf,
+    },
+    /// Transactional install (backup + journal + atomic writes + receipt)
+    Apply {
+        #[arg(long)]
+        manifest: PathBuf,
+        #[arg(long)]
+        game: PathBuf,
+        #[arg(long)]
+        payload: PathBuf,
+    },
+    /// Restore the originals of an installed patch (requires its install receipt)
+    Uninstall {
+        #[arg(long)]
+        game: PathBuf,
+        #[arg(long = "patch-id")]
+        patch_id: String,
+    },
+    /// Undo an interrupted install from its journal (idempotent)
+    Rollback {
+        #[arg(long)]
+        game: PathBuf,
+        #[arg(long = "patch-id")]
+        patch_id: String,
+    },
+    /// List installed patches (receipts) and interrupted transactions
+    Status {
+        #[arg(long)]
+        game: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    let mut stdout = std::io::stdout().lock();
+    let mut ev = Events::new(&mut stdout);
+    let res: Result<(), Error> = match cli.command {
         Command::Hello => {
             println!(
                 "{{\"event\":\"hello\",\"name\":\"bf-patcher\",\"version\":\"{}\",\"protocol\":{},\"os\":\"{}\"}}",
@@ -31,11 +77,30 @@ fn main() -> ExitCode {
                 PROTOCOL,
                 std::env::consts::OS
             );
-            ExitCode::SUCCESS
+            Ok(())
         }
-        _ => {
-            println!("{{\"event\":\"error\",\"code\":\"NOT_IMPLEMENTED\"}}");
-            ExitCode::from(2)
+        Command::Locate { manifest, game } => locate::locate(&manifest, game.as_deref(), &mut ev),
+        Command::Check { manifest, game } => ops::check(&manifest, &game, &mut ev),
+        Command::Apply {
+            manifest,
+            game,
+            payload,
+        } => ops::apply(
+            &manifest,
+            &game,
+            &payload,
+            &mut ev,
+            ops::ApplyOptions::default(),
+        ),
+        Command::Uninstall { game, patch_id } => ops::uninstall(&game, &patch_id, &mut ev),
+        Command::Rollback { game, patch_id } => ops::rollback(&game, &patch_id, &mut ev),
+        Command::Status { game } => ops::status(&game, &mut ev),
+    };
+    match res {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            ev.emit(e.to_json());
+            ExitCode::from(e.exit_code())
         }
     }
 }
