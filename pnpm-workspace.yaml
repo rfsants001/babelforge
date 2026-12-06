@@ -1,5 +1,16 @@
 packages:
   - "apps/*"
+  - "apps/desktop/renderer"
   - "packages/*"
   - "adapters/*"
   - "providers/*"
+
+# pnpm 12 lê a allowlist de scripts de build daqui (SECURITY.md §5: só electron e esbuild).
+# Os demais são otimizações opcionais de dependências do Angular/electron-builder.
+allowBuilds:
+  electron: true
+  esbuild: true
+  "@parcel/watcher": false
+  electron-winstaller: false
+  lmdb: false
+  msgpackr-extract: false

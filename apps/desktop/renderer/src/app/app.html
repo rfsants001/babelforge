@@ -1,0 +1,22 @@
+<div class="shell">
+  <nav class="side" aria-label="Babelforge">
+    <div class="brand">{{ i18n.t('app.name') }}</div>
+    <ul>
+      @for (id of screens; track id) {
+        <li>
+          <a [routerLink]="['/', id]" routerLinkActive="active">{{ i18n.t('nav.' + id) }}</a>
+        </li>
+      }
+    </ul>
+    <label class="lang">
+      <span>{{ i18n.t('common.language') }}</span>
+      <select [value]="i18n.lang()" (change)="onLang($event)">
+        <option value="pt-BR">PT-BR</option>
+        <option value="en">EN</option>
+      </select>
+    </label>
+  </nav>
+  <main class="content">
+    <router-outlet />
+  </main>
+</div>

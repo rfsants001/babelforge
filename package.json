@@ -11,11 +11,12 @@
     "test:coverage": "vitest run --coverage",
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
+    "dev:desktop": "pnpm --filter @babelforge/desktop dev",
     "license:check": "node scripts/license-check.mjs",
     "prepare": "git config core.hooksPath .githooks"
   },
   "pnpm": {
-    "onlyBuiltDependencies": []
+    "onlyBuiltDependencies": ["electron", "esbuild"]
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

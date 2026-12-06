@@ -1,0 +1,29 @@
+{
+  "name": "@babelforge/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Babelforge desktop app (Electron main + preload + Angular renderer)",
+  "author": "Babelforge",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/main/main.cjs",
+  "scripts": {
+    "build": "pnpm run build:main && pnpm run build:renderer",
+    "build:main": "pnpm --filter @babelforge/contracts build && tsc -p tsconfig.json --noEmit && node scripts/bundle.mjs",
+    "build:renderer": "pnpm --filter @babelforge/desktop-renderer build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dev": "pnpm run build && electron .",
+    "pack:linux": "pnpm run build && electron-builder --linux dir",
+    "pack:win": "pnpm run build && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "@babelforge/contracts": "workspace:*",
+    "@types/node": "^22.20.7",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}

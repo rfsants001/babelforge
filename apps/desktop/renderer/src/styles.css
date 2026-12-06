@@ -1,0 +1,27 @@
+:root {
+  color-scheme: dark;
+  --bf-bg: #0f1115;
+  --bf-surface: #171a21;
+  --bf-surface-2: #1f232c;
+  --bf-border: #2a2f3a;
+  --bf-text: #e6e8ee;
+  --bf-text-dim: #9aa3b2;
+  --bf-accent: #7c9cff;
+  --bf-accent-contrast: #0b0d12;
+  --bf-radius: 8px;
+  --bf-font: system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--bf-bg);
+  color: var(--bf-text);
+  font-family: var(--bf-font);
+  font-size: 14px;
+}
