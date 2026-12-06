@@ -1,0 +1,7 @@
+# gitleaks: scanner de segredos (docs/SECURITY.md §4, tarefa T-006).
+# Estende as regras padrão. Fixtures falsas usam comentário inline "gitleaks:allow"
+# na própria linha, em vez de allowlist por caminho (evita esconder vazamento real).
+title = "babelforge"
+
+[extend]
+useDefault = true

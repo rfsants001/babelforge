@@ -11,7 +11,8 @@
     "test:coverage": "vitest run --coverage",
     "lint": "echo \"lint: T-004\"",
     "typecheck": "pnpm -r --if-present typecheck",
-    "license:check": "node scripts/license-check.mjs"
+    "license:check": "node scripts/license-check.mjs",
+    "prepare": "git config core.hooksPath .githooks"
   },
   "pnpm": {
     "onlyBuiltDependencies": []

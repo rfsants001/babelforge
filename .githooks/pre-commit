@@ -1,0 +1,11 @@
+#!/bin/sh
+# Pre-commit: escaneia só o que está staged com gitleaks, se estiver instalado.
+# Não instala nada: sem gitleaks no PATH, avisa e segue (CI usa a action oficial).
+
+if command -v gitleaks >/dev/null 2>&1; then
+  exec gitleaks protect --staged --redact --config .gitleaks.toml
+fi
+
+echo "pre-commit: gitleaks não encontrado no PATH; scan de segredos pulado." >&2
+echo "pre-commit: instale gitleaks para checagem local (o CI roda de qualquer forma)." >&2
+exit 0
