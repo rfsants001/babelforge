@@ -1,0 +1,23 @@
+{
+  "ui.button.accept": "Accept",
+  "ui.button.cancel": "Cancel",
+  "ui.button.continue": "Continue",
+  "ui.button.quit": "Quit to title",
+  "ui.menu.inventory": "Inventory",
+  "ui.menu.journal": "Journal",
+  "ui.menu.options": "Options",
+  "ui.hud.gold": "Gold: {count}",
+  "ui.hud.health": "Health %d / %d",
+  "ui.hud.greeting": "Welcome back, {player}!",
+  "ui.hud.stage": "Stage %1$s of %2$s",
+  "ui.tooltip.sort": "Sort by %s",
+  "ui.tooltip.quote": "Press \"Use\" to equip the item.",
+  "ui.tooltip.apostrophe": "Doran's notes are unreadable from here.",
+  "ui.tooltip.tags": "<b>Bold</b> and [color=red]red[/color] tags are reserved.",
+  "ui.label.newline": "First line\nSecond line",
+  "ui.label.empty": "",
+  "ui.label.spacer": "   ",
+  "ui.error.locked": "The door is locked. You need a key from the archive.",
+  "ui.status.saved": "Game saved.",
+  "ui.hint.inspect": "Hold the Use button to inspect an item in detail. Inspecting takes a moment, and while you hold it the rest of the interface dims so you can focus on the text. Release early to cancel, or keep holding to read the full description, including the notes that the previous owner scratched into the handle."
+}

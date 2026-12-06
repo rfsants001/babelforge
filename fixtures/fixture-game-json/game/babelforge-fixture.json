@@ -1,0 +1,6 @@
+{
+  "engine": "fixture-json",
+  "version": "1.0.0",
+  "title": "Fixture Quest",
+  "textDir": "data/text"
+}

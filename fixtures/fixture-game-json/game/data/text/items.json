@@ -1,0 +1,67 @@
+[
+  {
+    "id": "ashford-blade",
+    "name": "Ashford Blade",
+    "description": "A plain steel sword with a notch near the hilt. Doran says it has never lost a duel, only borrowed time."
+  },
+  {
+    "id": "velmora-writ",
+    "name": "Velmora Writ",
+    "description": "A sealed letter that opens the north gate. The seal is cracked, so it may not work for long."
+  },
+  {
+    "id": "cedar-ledger",
+    "name": "Cedar Ledger",
+    "description": "A ledger bound in cedar. Page 14 is missing."
+  },
+  {
+    "id": "healing-tonic",
+    "name": "Healing Tonic",
+    "description": "Restores %d health. Tastes like lemons and regret."
+  },
+  {
+    "id": "bread-loaf",
+    "name": "Bread Loaf",
+    "description": "Still warm from the market oven. Restores 1 health."
+  },
+  {
+    "id": "iron-key",
+    "name": "Iron Key",
+    "description": "Opens the archive door. Aria keeps it on a loop of string."
+  },
+  {
+    "id": "torch",
+    "name": "Torch",
+    "description": "Burns for {count} minutes. Carry a spare."
+  },
+  {
+    "id": "ysolde-pendant",
+    "name": "Ysolde's Pendant",
+    "description": "A silver pendant engraved with a bell. Lady Ysolde says it counts the debts of Velmora."
+  },
+  {
+    "id": "red-cloak",
+    "name": "Red Cloak",
+    "description": "Warm and heavy. Worn by the guards of <b>Velmora</b> before the wall was raised."
+  },
+  {
+    "id": "flood-map",
+    "name": "Flood Map",
+    "description": "A hand-drawn map of the river.\nThe marked areas were never shown to the council."
+  },
+  {
+    "id": "empty-flask",
+    "name": "Empty Flask",
+    "description": ""
+  },
+  {
+    "id": "bell-shard",
+    "name": "Bell Shard",
+    "description": "A fragment of the old bell, [color=red]cracked[/color] during the flood. Keep it close."
+  },
+  {
+    "id": "gatekeeper-relic",
+    "name": "Relic of the Gate Keepers",
+    "description": "A relic of the Gate Keepers, polished smooth by three generations of nervous hands. Engraved along its rim are the names of every clerk who signed the wall construction order, and the last name has been scratched out with a knife. Nobody in Velmora remembers who did it."
+  }
+]
