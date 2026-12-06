@@ -5,6 +5,8 @@ import { StoreSchema } from './game.js';
 export const PatchStrategyKindSchema = z.enum(['binary-diff', 'overlay-new-files', 'mod-archive']);
 export type PatchStrategyKind = z.infer<typeof PatchStrategyKindSchema>;
 
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
+
 /** Relative, '/'-normalized path: no absolute, no '..', no backslash, no drive letter, no ADS ':'. */
 export const SafeRelativePathSchema = z.string().min(1).superRefine((p, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: 'custom', message });
@@ -15,6 +17,11 @@ export const SafeRelativePathSchema = z.string().min(1).superRefine((p, ctx) => 
   const segs = p.split('/');
   if (segs.some((s) => s === '..')) fail('".." segment not allowed');
   if (segs.some((s) => s === '')) fail('empty path segment not allowed');
+  if (segs.some((s) => s === '.')) fail('"." segment not allowed');
+  // Windows silently strips trailing dots/spaces and maps device names anywhere in the tree.
+  if (segs.some((s) => /[. ]$/.test(s))) fail('segment ending with dot or space not allowed');
+  if (segs.some((s) => WINDOWS_RESERVED.test(s))) fail('Windows reserved device name not allowed');
+  if (/[<>"|?*\x00-\x1f]/.test(p)) fail('character invalid on Windows');
 });
 
 export const PatchOperationSchema = z.object({

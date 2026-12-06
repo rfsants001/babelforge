@@ -107,9 +107,14 @@ describe('data schemas', () => {
 });
 
 describe('PatchOperation path safety', () => {
+  it('accepts ordinary nested paths', () => {
+    for (const ok of ['data/text/dialogue.json', 'Content/Paks/Game_P.pak', 'console.json', 'nullable/x.txt']) {
+      expect(PatchOperationSchema.safeParse({ ...op, path: ok }).success).toBe(true);
+    }
+  });
   const bad = [
     '/etc/passwd', '../x', 'a/../../x', 'a/..', 'a\\b', '..\\x', 'C:/Windows/x', 'C:\\x', 'file.txt:stream',
-    'a//b', 'a/b/', 'a\0b',
+    'a//b', 'a/b/', 'a\0b', './x', 'a/./b', 'CON', 'data/nul.txt', 'x/COM1.json', 'lpt9', 'dir./f', 'f ', 'a/b?.txt', 'a<b',
   ];
   for (const p of bad) {
     it(`rejects path ${JSON.stringify(p)}`, () => {
