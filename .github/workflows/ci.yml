@@ -1,0 +1,92 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # pnpm 12 falha o install quando uma dependência (esbuild) tem build script não aprovado.
+  pnpm_config_strict_dep_builds: "false"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks varre o histórico
+
+      - uses: pnpm/action-setup@v4 # versão vem de "packageManager" no package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test:coverage
+      - run: pnpm license:check
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sidecars
+      - name: cargo test
+        working-directory: sidecars
+        run: cargo test --workspace
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: sidecars/Cargo.toml
+          command: check licenses
+          arguments: --config sidecars/deny.toml
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sidecars
+      - name: build bf-patcher (msvc, nativo)
+        working-directory: sidecars
+        run: cargo build --release -p bf-patcher --target x86_64-pc-windows-msvc
+      - name: bf-patcher hello
+        shell: pwsh
+        run: |
+          $out = & sidecars/target/x86_64-pc-windows-msvc/release/bf-patcher.exe hello
+          Write-Host $out
+          $json = $out | ConvertFrom-Json
+          if ($json.event -ne 'hello' -or $json.name -ne 'bf-patcher' -or $json.os -ne 'windows') {
+            throw "handshake inesperado: $out"
+          }
