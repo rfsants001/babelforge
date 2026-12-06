@@ -1,0 +1,86 @@
+import { z } from 'zod';
+import { LangTagSchema, ProviderIdSchema, type Result } from './base.js';
+import { SegmentContextSchema } from './segment.js';
+import { CharacterSchema, GlossaryEntrySchema } from './project.js';
+
+export const ProviderInfoSchema = z.object({
+  id: ProviderIdSchema,
+  kind: z.enum(['api', 'cli-agent', 'mock']),
+  displayName: z.string(),
+  local: z.boolean(),
+  models: z.array(z.string()).optional(),
+});
+export type ProviderInfo = z.infer<typeof ProviderInfoSchema>;
+
+export const UsageSchema = z.object({
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative().optional(),
+});
+export type Usage = z.infer<typeof UsageSchema>;
+
+export const TranslationRequestSchema = z.object({
+  batchId: z.string().min(1),
+  sourceLang: LangTagSchema,
+  targetLang: LangTagSchema,
+  segments: z.array(z.object({
+    id: z.string().min(1),
+    source: z.string(),
+    context: SegmentContextSchema,
+    protectedTokens: z.array(z.string()),
+  })),
+  glossary: z.array(GlossaryEntrySchema),
+  characters: z.array(CharacterSchema),
+  styleGuide: z.string().optional(),
+  previousTranslations: z.array(z.object({ source: z.string(), target: z.string() })).optional(),
+});
+export type TranslationRequest = z.infer<typeof TranslationRequestSchema>;
+
+/** Strict model output protocol: {"items":[{"id","target"}]}. */
+export const TranslationResponseSchema = z.object({
+  batchId: z.string().min(1),
+  items: z.array(z.object({ id: z.string().min(1), target: z.string() })),
+  usage: UsageSchema.optional(),
+  model: z.string(),
+});
+export type TranslationResponse = z.infer<typeof TranslationResponseSchema>;
+
+/** SPEC references ReviewRequest/ReviewResponse without defining them; defined here. */
+export const ReviewRequestSchema = z.object({
+  batchId: z.string().min(1),
+  sourceLang: LangTagSchema,
+  targetLang: LangTagSchema,
+  items: z.array(z.object({
+    id: z.string().min(1),
+    source: z.string(),
+    target: z.string(),
+    context: SegmentContextSchema,
+  })),
+  glossary: z.array(GlossaryEntrySchema),
+  styleGuide: z.string().optional(),
+});
+export type ReviewRequest = z.infer<typeof ReviewRequestSchema>;
+
+export const ReviewResponseSchema = z.object({
+  batchId: z.string().min(1),
+  items: z.array(z.object({
+    id: z.string().min(1),
+    verdict: z.enum(['ok', 'fix']),
+    suggestion: z.string().optional(),
+    comment: z.string().optional(),
+  })),
+  usage: UsageSchema.optional(),
+  model: z.string(),
+});
+export type ReviewResponse = z.infer<typeof ReviewResponseSchema>;
+
+export const HealthCheckResultSchema = z.object({ latencyMs: z.number().nonnegative(), model: z.string() });
+export type HealthCheckResult = z.infer<typeof HealthCheckResultSchema>;
+
+export interface TranslationProvider {
+  readonly info: ProviderInfo;
+  healthCheck(signal?: AbortSignal): Promise<Result<HealthCheckResult>>;
+  translate(req: TranslationRequest, signal?: AbortSignal): Promise<Result<TranslationResponse>>;
+  review?(req: ReviewRequest, signal?: AbortSignal): Promise<Result<ReviewResponse>>;
+  estimateTokens(req: TranslationRequest): number;
+}

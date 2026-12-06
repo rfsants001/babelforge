@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string"
+    },
+    "context": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "speaker": {
+          "type": "string"
+        },
+        "scene": {
+          "type": "string"
+        },
+        "maxLength": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ]
+    },
+    "tokenProfile": {
+      "type": "string",
+      "enum": [
+        "default",
+        "rpgmaker",
+        "renpy",
+        "unreal",
+        "unity-rich-text"
+      ]
+    },
+    "sourceHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "protectedTokens": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "target": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "untranslated",
+        "draft",
+        "translated",
+        "reviewed",
+        "blocked",
+        "stale",
+        "orphaned"
+      ]
+    },
+    "previousSource": {
+      "type": "string"
+    },
+    "translatedBy": {
+      "type": "string"
+    },
+    "reviewedBy": {
+      "type": "string"
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "enum": [
+              "protected-tokens",
+              "empty-target",
+              "untranslated-copy",
+              "line-breaks",
+              "max-length",
+              "encoding",
+              "font-glyphs",
+              "glossary",
+              "whitespace",
+              "ai-review"
+            ]
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "segmentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "severity",
+          "message",
+          "segmentId"
+        ]
+      }
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "source",
+    "context",
+    "tokenProfile",
+    "sourceHash",
+    "protectedTokens",
+    "target",
+    "status"
+  ]
+}

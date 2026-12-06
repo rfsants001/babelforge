@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "batchId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceLang": {
+      "type": "string",
+      "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+    },
+    "targetLang": {
+      "type": "string",
+      "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string"
+          },
+          "context": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "speaker": {
+                "type": "string"
+              },
+              "scene": {
+                "type": "string"
+              },
+              "maxLength": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "notes": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "file"
+            ]
+          },
+          "protectedTokens": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "context",
+          "protectedTokens"
+        ]
+      }
+    },
+    "glossary": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "minLength": 1
+          },
+          "translation": {
+            "type": "string"
+          },
+          "caseSensitive": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "name",
+              "place",
+              "item",
+              "ui",
+              "other"
+            ]
+          }
+        },
+        "required": [
+          "term",
+          "caseSensitive",
+          "kind"
+        ]
+      }
+    },
+    "characters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "m",
+              "f",
+              "n",
+              "unknown"
+            ]
+          },
+          "voice": {
+            "type": "string"
+          },
+          "addressForm": {
+            "type": "string",
+            "enum": [
+              "tu",
+              "você",
+              "vós",
+              "senhor"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "aliases"
+        ]
+      }
+    },
+    "styleGuide": {
+      "type": "string"
+    },
+    "previousTranslations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ]
+      }
+    }
+  },
+  "required": [
+    "batchId",
+    "sourceLang",
+    "targetLang",
+    "segments",
+    "glossary",
+    "characters"
+  ]
+}

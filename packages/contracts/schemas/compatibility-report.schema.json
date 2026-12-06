@@ -1,0 +1,308 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "gameId": {
+      "type": "string",
+      "pattern": "^(steam|epic|gog|xbox|manual):\\S+$"
+    },
+    "adapterId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "engine": {
+      "type": "object",
+      "properties": {
+        "engine": {
+          "type": "string",
+          "enum": [
+            "unity-mono",
+            "unity-il2cpp",
+            "unreal-4",
+            "unreal-5",
+            "godot",
+            "rpgmaker-mv",
+            "rpgmaker-mz",
+            "renpy",
+            "creation",
+            "re-engine",
+            "gamemaker",
+            "fixture-json",
+            "unknown"
+          ]
+        },
+        "version": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "evidences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "file",
+                  "dir",
+                  "registry",
+                  "manifest",
+                  "signature"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "weight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "kind",
+              "path",
+              "weight"
+            ]
+          }
+        }
+      },
+      "required": [
+        "engine",
+        "confidence",
+        "evidences"
+      ]
+    },
+    "protection": {
+      "type": "object",
+      "properties": {
+        "encrypted": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "file",
+                  "dir",
+                  "registry",
+                  "manifest",
+                  "signature"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "weight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "kind",
+              "path",
+              "weight"
+            ]
+          }
+        },
+        "anticheat": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "file",
+                  "dir",
+                  "registry",
+                  "manifest",
+                  "signature"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "weight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "kind",
+              "path",
+              "weight"
+            ]
+          }
+        },
+        "signed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "file",
+                  "dir",
+                  "registry",
+                  "manifest",
+                  "signature"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "weight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "kind",
+              "path",
+              "weight"
+            ]
+          }
+        },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "clear",
+            "warn",
+            "blocked"
+          ]
+        }
+      },
+      "required": [
+        "encrypted",
+        "anticheat",
+        "signed",
+        "verdict"
+      ]
+    },
+    "level": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3",
+            "L4"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "strategy": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "binary-diff",
+            "overlay-new-files",
+            "mod-archive"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "estimatedSegments": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "estimatedChars": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "GAME_NOT_FOUND",
+              "ENGINE_UNKNOWN",
+              "ADAPTER_UNAVAILABLE",
+              "PROTECTED_ENCRYPTED",
+              "PROTECTED_ANTICHEAT",
+              "PROTECTED_SIGNED",
+              "SOURCE_HASH_MISMATCH",
+              "WORKSPACE_MISSING",
+              "VALIDATION_FAILED",
+              "PROVIDER_UNAVAILABLE",
+              "PROVIDER_RATE_LIMIT",
+              "BUDGET_EXCEEDED",
+              "BUILD_FAILED",
+              "VERIFY_FAILED",
+              "PATCH_TEST_FAILED",
+              "INSTALLER_FAILED",
+              "SIDECAR_FAILED",
+              "CANCELLED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "gameId",
+    "adapterId",
+    "engine",
+    "protection",
+    "level",
+    "strategy",
+    "blockers",
+    "warnings"
+  ]
+}
