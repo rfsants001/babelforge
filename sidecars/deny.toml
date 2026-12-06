@@ -1,0 +1,19 @@
+# cargo-deny: checagem de licenças dos sidecars Rust.
+# Mesma allowlist de scripts/license-check.mjs (docs/research/LICENSE_AUDIT.md §4).
+# Uso futuro: `cargo deny check licenses` dentro de sidecars/ (ainda sem Cargo.toml).
+
+[licenses]
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "0BSD",
+  "Unicode-3.0",
+  "BlueOak-1.0.0",
+  "CC0-1.0",
+  "Python-2.0",
+]
+confidence-threshold = 0.93

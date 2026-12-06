@@ -7,7 +7,7 @@ const gate = { lines: 80, functions: 80, branches: 80, statements: 80 };
 export default defineConfig({
   test: {
     passWithNoTests: true,
-    projects: ['packages/*', 'adapters/*', 'providers/*', 'apps/*'],
+    projects: ['packages/*', 'adapters/*', 'providers/*', 'apps/*', 'scripts'],
     coverage: {
       provider: 'v8',
       include: ['packages/*/src/**', 'adapters/*/src/**', 'providers/*/src/**', 'apps/*/src/**'],

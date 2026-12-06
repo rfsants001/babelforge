@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "lint": "echo \"lint: T-004\"",
-    "typecheck": "pnpm -r --if-present typecheck"
+    "typecheck": "pnpm -r --if-present typecheck",
+    "license:check": "node scripts/license-check.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": []
