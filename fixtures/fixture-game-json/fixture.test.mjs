@@ -92,7 +92,7 @@ describe('fixture-json content', () => {
 describe('baseline.sha256', () => {
   const lines = readFileSync(join(ROOT, 'baseline.sha256'), 'utf8').trimEnd().split('\n');
   const entries = lines.map((line) => {
-    const match = /^([0-9a-f]{64})  (.+)$/.exec(line);
+    const match = /^([0-9a-f]{64}) {2}(.+)$/.exec(line);
     expect(match, `malformed line: ${line}`).not.toBeNull();
     return { hash: match[1], path: match[2] };
   });
