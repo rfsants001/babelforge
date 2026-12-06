@@ -1,0 +1,10 @@
+[package]
+name = "bf-patcher"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Babelforge native patcher helper (embedded in the NSIS installer)"
+publish = false
+
+[dependencies]
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }

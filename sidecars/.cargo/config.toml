@@ -1,0 +1,8 @@
+# Windows build: gnu (mingw) is the preferred target; msvc via cargo-xwin is the fallback.
+# Both use crt-static so the binary needs no VC++ redistributable.
+[target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
