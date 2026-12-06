@@ -13,10 +13,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # pnpm 12 falha o install quando uma dependência (esbuild) tem build script não aprovado.
-  pnpm_config_strict_dep_builds: "false"
-
 jobs:
   linux:
     runs-on: ubuntu-latest
