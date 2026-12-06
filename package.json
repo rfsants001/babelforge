@@ -9,7 +9,7 @@
     "build": "pnpm -r build",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "lint": "echo \"lint: T-004\"",
+    "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
     "license:check": "node scripts/license-check.mjs",
     "prepare": "git config core.hooksPath .githooks"
@@ -18,8 +18,12 @@
     "onlyBuiltDependencies": []
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "typescript": "^7.0.2",
+    "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
   }
 }
