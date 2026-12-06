@@ -65,10 +65,15 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  { languageOptions: { globals: globals.node } },
   {
-    languageOptions: { globals: globals.node },
     // Regex com caracteres de controle é intencional (validação de nomes de arquivo).
+    files: ['packages/contracts/src/patch.ts'],
     rules: { 'no-control-regex': 'off' },
+  },
+  {
+    files: ['**/test/**/*.ts', '**/*.test.{ts,mts,mjs}'],
+    rules: { '@typescript-eslint/no-explicit-any': 'off' },
   },
   {
     files: ['adapters/**/*.{ts,tsx,js,mjs}', 'providers/**/*.{ts,tsx,js,mjs}', '**/lint-fixtures/**/adapters/**/*.ts'],
