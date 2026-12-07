@@ -28,6 +28,20 @@ export const ExtractedSegmentSchema = z.object({
 });
 export type ExtractedSegment = z.infer<typeof ExtractedSegmentSchema>;
 
+/**
+ * Verdict of the AI review stage (T-053). `target` is the text that was reviewed: once the target
+ * changes (human edit, re-translation) the review is stale and no longer produces an issue.
+ */
+export const AiReviewSchema = z.object({
+  by: z.string().min(1),
+  verdict: z.enum(['ok', 'fix']),
+  target: z.string(),
+  suggestion: z.string().optional(),
+  comment: z.string().optional(),
+  at: z.string(),
+});
+export type AiReview = z.infer<typeof AiReviewSchema>;
+
 /** One line of translations/<fileId>.jsonl. */
 export const SegmentSchema = ExtractedSegmentSchema.extend({
   sourceHash: Sha256Schema,
@@ -38,6 +52,7 @@ export const SegmentSchema = ExtractedSegmentSchema.extend({
   translatedBy: z.string().optional(),
   reviewedBy: z.string().optional(),
   issues: z.array(ValidationIssueSchema).optional(),
+  aiReview: AiReviewSchema.optional(),
   note: z.string().optional(),
 });
 export type Segment = z.infer<typeof SegmentSchema>;

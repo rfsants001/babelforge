@@ -76,6 +76,27 @@ export const ReviewResponseSchema = z.object({
 });
 export type ReviewResponse = z.infer<typeof ReviewResponseSchema>;
 
+/**
+ * Glossary suggestion (T-052): only candidate terms with a couple of example lines go to the model,
+ * never the whole game (RNF-05). The result is a proposal: nothing enters glossary.json without the user.
+ */
+export const GlossarySuggestRequestSchema = z.object({
+  batchId: z.string().min(1),
+  sourceLang: LangTagSchema,
+  targetLang: LangTagSchema,
+  candidates: z.array(z.object({ term: z.string().min(1), examples: z.array(z.string()).max(3) })),
+  styleGuide: z.string().optional(),
+});
+export type GlossarySuggestRequest = z.infer<typeof GlossarySuggestRequestSchema>;
+
+export const GlossarySuggestResponseSchema = z.object({
+  batchId: z.string().min(1),
+  items: z.array(GlossaryEntrySchema),
+  usage: UsageSchema.optional(),
+  model: z.string(),
+});
+export type GlossarySuggestResponse = z.infer<typeof GlossarySuggestResponseSchema>;
+
 export const HealthCheckResultSchema = z.object({
   latencyMs: z.number().nonnegative(),
   model: z.string(),
@@ -89,5 +110,6 @@ export interface TranslationProvider {
   healthCheck(signal?: AbortSignal): Promise<Result<HealthCheckResult>>;
   translate(req: TranslationRequest, signal?: AbortSignal): Promise<Result<TranslationResponse>>;
   review?(req: ReviewRequest, signal?: AbortSignal): Promise<Result<ReviewResponse>>;
+  suggestGlossary?(req: GlossarySuggestRequest, signal?: AbortSignal): Promise<Result<GlossarySuggestResponse>>;
   estimateTokens(req: TranslationRequest): number;
 }

@@ -13,6 +13,8 @@ export const ValidationIssueSchema = z.object({
   severity: z.enum(['error', 'warning']),
   message: z.string(),
   segmentId: z.string(),
+  /** Proposed replacement for the whole target (AI review). Never applied without a human. */
+  suggestion: z.string().optional(),
 });
 export type ValidationIssue = z.infer<typeof ValidationIssueSchema>;
 

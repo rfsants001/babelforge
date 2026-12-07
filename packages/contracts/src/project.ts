@@ -49,6 +49,8 @@ export const ProjectManifestSchema = z.object({
       maxCostUsd: z.number().nonnegative().optional(),
     }).optional(),
     styleGuide: z.string().optional(),
+    /** Provider that reviews the translation (T-053); absent = no AI review. Best a different model. */
+    reviewer: ProviderIdSchema.optional(),
   }),
   credits: z.object({
     authors: z.array(z.string()),

@@ -113,6 +113,9 @@
           },
           "segmentId": {
             "type": "string"
+          },
+          "suggestion": {
+            "type": "string"
           }
         },
         "required": [
@@ -122,6 +125,40 @@
           "segmentId"
         ]
       }
+    },
+    "aiReview": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fix"
+          ]
+        },
+        "target": {
+          "type": "string"
+        },
+        "suggestion": {
+          "type": "string"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "verdict",
+        "target",
+        "at"
+      ]
     },
     "note": {
       "type": "string"
