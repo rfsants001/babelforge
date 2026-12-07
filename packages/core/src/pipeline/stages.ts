@@ -1,9 +1,9 @@
 import { mkdir, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { Adapter, AdapterContext, BfErrorCode, GameInstall, PipelineEvent, ProjectManifest } from '@babelforge/contracts';
+import type { Adapter, AdapterContext, BfErrorCode, GameInstall, PipelineEvent, ProjectManifest, ReviewResponse, Segment } from '@babelforge/contracts';
 import { buildInstaller } from '@babelforge/installer-builder';
 import { buildPatch, verifyPatchOnCopy, type PatchMeta, type PatchVerification } from '@babelforge/patch-builder';
-import { runTranslationJob, type JobStats } from '@babelforge/translation-engine';
+import { filterGlossary, runTranslationJob, type JobStats } from '@babelforge/translation-engine';
 import { hasBlockingIssues, validateSegments } from '@babelforge/validation';
 import { mergeIncremental } from '@babelforge/workspace';
 import { z } from 'zod';
@@ -31,6 +31,7 @@ export const STAGE_FALLBACK: Record<StageName, BfErrorCode> = {
   project: 'WORKSPACE_MISSING',
   extract: 'BUILD_FAILED',
   translate: 'PROVIDER_UNAVAILABLE',
+  review: 'PROVIDER_UNAVAILABLE',
   validate: 'VALIDATION_FAILED',
   apply: 'BUILD_FAILED',
   build: 'BUILD_FAILED',
@@ -113,6 +114,7 @@ const project: Stage = async (env) => {
     });
     await writeJson(files.manifest, manifest);
   }
+  await persistSettings(env);
   if ((await readJson(files.glossary)) === undefined) await writeJson(files.glossary, []);
   if ((await readJson(files.characters)) === undefined) await writeJson(files.characters, []);
   await mkdir(files.translations, { recursive: true });
@@ -125,7 +127,29 @@ const extract: Stage = async (env) => {
   await saveSegments(env.projectDir, merged);
 };
 
+/** `reviewer` e `styleGuide` do pedido ficam gravados no projeto (valem para as próximas execuções). */
+async function persistSettings(env: StageEnv): Promise<ProjectManifest> {
+  const manifest = await readManifest(env.projectDir);
+  const { reviewer, styleGuide } = env.req;
+  const changed =
+    (reviewer !== undefined && reviewer !== manifest.translation.reviewer) ||
+    (styleGuide !== undefined && styleGuide !== manifest.translation.styleGuide);
+  if (!changed) return manifest;
+  const next: ProjectManifest = {
+    ...manifest,
+    translation: {
+      ...manifest.translation,
+      ...(reviewer !== undefined ? { reviewer } : {}),
+      ...(styleGuide !== undefined ? { styleGuide } : {}),
+    },
+    updatedAt: nowIso(env.deps),
+  };
+  await writeJson(layout(env.projectDir).manifest, next);
+  return next;
+}
+
 const translate: Stage = async (env) => {
+  await persistSettings(env);
   const { project: manifest } = await loadAdapterContext(env);
   const providerId = env.req.provider ?? manifest.translation.providerChain[0] ?? 'mock';
   const provider = env.deps.providerFactory(providerId);
@@ -165,6 +189,81 @@ const translate: Stage = async (env) => {
   env.state.result.translation = outcome.stats as JobStats;
   if (outcome.status === 'cancelled') throw failure('CANCELLED', outcome.error?.message ?? 'tradução cancelada');
   if (outcome.status === 'failed' && outcome.error) throw failure(outcome.error.code, outcome.error.message, outcome.error.hint);
+};
+
+const REVIEW_BATCH = 25;
+
+/**
+ * Revisão por IA (T-053), opcional: só roda com um revisor configurado. Cada segmento traduzido (não
+ * revisado por pessoa) vai ao revisor com o glossário do lote; o veredito fica em `segment.aiReview`
+ * e vira aviso `ai-review` com sugestão. Nada é aplicado sozinho.
+ */
+const review: Stage = async (env) => {
+  const manifest = await persistSettings(env);
+  const reviewerId = env.req.reviewer ?? manifest.translation.reviewer;
+  if (!reviewerId) return;
+  const reviewer = env.deps.providerFactory(reviewerId);
+  if (!reviewer?.review) throw failure('PROVIDER_UNAVAILABLE', `o provider ${reviewerId} não faz revisão`);
+  const translator = env.req.provider ?? manifest.translation.providerChain[0];
+  if (translator === reviewerId) env.deps.logger.warn('revisor igual ao tradutor: prefira outro modelo', { reviewer: reviewerId });
+
+  const segments = await loadSegments(env.projectDir);
+  const glossary = await readGlossary(env.projectDir);
+  const byId = new Map(segments.map((s) => [s.id, s]));
+  const todo = segments.filter(
+    (s) => s.status === 'translated' && s.target !== '' && !(s.aiReview?.target === s.target && s.aiReview.by === reviewerId),
+  );
+  let reviewed = 0;
+  let flagged = 0;
+
+  // Resposta fora do protocolo: divide o lote ao meio até isolar o problema (igual à tradução).
+  const run = async (batch: Segment[], label: string): Promise<ReviewResponse['items']> => {
+    if (env.signal.aborted) throw failure('CANCELLED', 'revisão cancelada');
+    const res = await reviewer.review!(
+      {
+        batchId: `review-${env.jobId}-${label}`,
+        sourceLang: manifest.languages.source,
+        targetLang: manifest.languages.target,
+        items: batch.map((s) => ({ id: s.id, source: s.source, target: s.target, context: s.context })),
+        glossary: filterGlossary(glossary, batch),
+        ...(manifest.translation.styleGuide ? { styleGuide: manifest.translation.styleGuide } : {}),
+      },
+      env.signal,
+    );
+    if (res.ok) return res.value.items;
+    if (res.error.code === 'PROVIDER_BAD_RESPONSE' && batch.length > 1) {
+      const mid = Math.ceil(batch.length / 2);
+      return [...(await run(batch.slice(0, mid), `${label}a`)), ...(await run(batch.slice(mid), `${label}b`))];
+    }
+    throw failure(res.error.code, res.error.message, res.error.hint);
+  };
+
+  for (let i = 0; i < todo.length; i += REVIEW_BATCH) {
+    const batch = todo.slice(i, i + REVIEW_BATCH);
+    const items = await run(batch, String(i / REVIEW_BATCH));
+    const at = nowIso(env.deps);
+    for (const item of items) {
+      const seg = byId.get(item.id);
+      if (!seg) continue;
+      byId.set(item.id, {
+        ...seg,
+        aiReview: {
+          by: reviewerId,
+          verdict: item.verdict,
+          target: seg.target,
+          ...(item.verdict === 'fix' && item.suggestion ? { suggestion: item.suggestion } : {}),
+          ...(item.comment ? { comment: item.comment } : {}),
+          at,
+        },
+      });
+      reviewed += 1;
+      if (item.verdict === 'fix') flagged += 1;
+    }
+    // Lotes concluídos sobrevivem a cancelamento/falha.
+    await saveSegments(env.projectDir, segments.map((s) => byId.get(s.id) ?? s));
+    env.progress(Math.min(1, (i + batch.length) / todo.length));
+  }
+  env.state.result.review = { reviewer: reviewerId, reviewed, flagged };
 };
 
 const validate: Stage = async (env) => {
@@ -282,7 +381,7 @@ const installer: Stage = async (env) => {
 };
 
 export const STAGE_IMPL: Record<StageName, Stage> = {
-  inspect, project, extract, translate, validate, apply, build, patch, verify, installer,
+  inspect, project, extract, translate, review, validate, apply, build, patch, verify, installer,
 };
 
 const InstallerInfoSchema = z.object({ installerFile: z.string() });

@@ -7,6 +7,8 @@ import { inspectGame, registerGame } from './inspect.js';
 import { formatJobState, toJobView, type JobStatus } from './job-state.js';
 import { loadRequest, saveRequest } from './project-files.js';
 import { collectArtifacts, STAGE_FALLBACK, STAGE_IMPL, type RunState } from './stages.js';
+import { acceptSuggestions, readSuggestions, saveGlossary, suggestGlossary } from './glossary.js';
+import { readGlossary } from './project-files.js';
 import { newUlid } from './ulid.js';
 import {
   STAGES,
@@ -157,6 +159,39 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       } catch (e) {
         return fail(toBfError(e, 'GAME_NOT_FOUND'));
       }
+    },
+
+    glossary: {
+      async list(projectDir) {
+        try {
+          const dir = resolve(projectDir);
+          const sug = await readSuggestions(dir);
+          return { ok: true, value: { glossary: await readGlossary(dir), suggestions: sug?.items ?? [], ...(sug ? { suggestedBy: sug.provider } : {}) } };
+        } catch (e) {
+          return fail(toBfError(e, 'WORKSPACE_MISSING'));
+        }
+      },
+      async suggest(projectDir, providerId, signal) {
+        try {
+          return { ok: true, value: await suggestGlossary(deps, resolve(projectDir), providerId, signal ?? NEVER, now()) };
+        } catch (e) {
+          return fail(toBfError(e, 'PROVIDER_UNAVAILABLE'));
+        }
+      },
+      async accept(projectDir, terms) {
+        try {
+          return { ok: true, value: await acceptSuggestions(resolve(projectDir), terms) };
+        } catch (e) {
+          return fail(toBfError(e, 'WORKSPACE_MISSING'));
+        }
+      },
+      async save(projectDir, entries) {
+        try {
+          return { ok: true, value: await saveGlossary(resolve(projectDir), entries) };
+        } catch (e) {
+          return fail(toBfError(e, 'VALIDATION_FAILED'));
+        }
+      },
     },
 
     jobs: {

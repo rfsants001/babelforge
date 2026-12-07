@@ -4,6 +4,7 @@ import type {
   CompatibilityReport,
   EngineDetection,
   GameInstall,
+  GlossaryEntry,
   LangTag,
   Logger,
   PipelineEvent,
@@ -23,6 +24,7 @@ export const STAGES = [
   'project',
   'extract',
   'translate',
+  'review',
   'validate',
   'apply',
   'build',
@@ -83,6 +85,10 @@ export interface PipelineRequest {
   anchorFile?: string;
   /** Reuse an existing job id (resume continues the same checkpoints). */
   jobId?: string;
+  /** Provider that reviews the translation (T-053); saved in the project. Absent = the project's, or no review. */
+  reviewer?: string;
+  /** Style guide for the model (register, how to address the player...); saved in the project. */
+  styleGuide?: string;
 }
 
 export interface RunOptions {
@@ -106,6 +112,8 @@ export interface PipelineResult {
   report?: CompatibilityReport;
   translation?: JobStats;
   validation?: { issues: number; errors: number; blocked: number };
+  /** AI review of this run: segments sent to the reviewer and how many came back `fix`. */
+  review?: { reviewer: string; reviewed: number; flagged: number };
 }
 
 export interface InspectResult {
@@ -127,6 +135,13 @@ export interface Pipeline {
   jobs: {
     get(jobId: string): JobView | undefined;
     list(projectDir?: string): JobView[];
+  };
+  /** Glossário do projeto (T-052): a IA só propõe; entra no glossary.json com `accept` ou `save`. */
+  glossary: {
+    list(projectDir: string): Promise<Result<{ glossary: GlossaryEntry[]; suggestions: GlossaryEntry[]; suggestedBy?: string }>>;
+    suggest(projectDir: string, providerId: string, signal?: AbortSignal): Promise<Result<{ candidates: number; suggestions: GlossaryEntry[] }>>;
+    accept(projectDir: string, terms?: readonly string[]): Promise<Result<{ added: GlossaryEntry[]; remaining: number }>>;
+    save(projectDir: string, entries: readonly GlossaryEntry[]): Promise<Result<GlossaryEntry[]>>;
   };
 }
 
