@@ -4,6 +4,9 @@ import { UsageSchema } from './provider.js';
 
 export const PipelineEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('job.started'), jobId: z.string(), kind: z.string() }),
+  z.object({ type: z.literal('stage.start'), jobId: z.string(), stage: z.string() }),
+  z.object({ type: z.literal('stage.done'), jobId: z.string(), stage: z.string(), durationMs: z.number().nonnegative() }),
+  z.object({ type: z.literal('stage.error'), jobId: z.string(), stage: z.string(), error: BfErrorSchema }),
   z.object({ type: z.literal('batch.done'), jobId: z.string(), batchId: z.string(), usage: UsageSchema.optional() }),
   z.object({ type: z.literal('validation.issues'), jobId: z.string(), count: z.number().int().nonnegative() }),
   z.object({ type: z.literal('job.progress'), jobId: z.string(), progress: z.number().min(0).max(1) }),

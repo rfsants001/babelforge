@@ -19,7 +19,16 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@babelforge/contracts": "workspace:*"
+    "@babelforge/contracts": "workspace:*",
+    "@babelforge/engine-detector": "workspace:*",
+    "@babelforge/game-library": "workspace:*",
+    "@babelforge/installer-builder": "workspace:*",
+    "@babelforge/patch-builder": "workspace:*",
+    "@babelforge/storage": "workspace:*",
+    "@babelforge/translation-engine": "workspace:*",
+    "@babelforge/validation": "workspace:*",
+    "@babelforge/workspace": "workspace:*",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
