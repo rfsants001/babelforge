@@ -116,11 +116,11 @@ h3 { font-size: 14px; margin: 16px 0 8px; color: var(--bf-text-dim); }
   text-decoration: none;
   display: inline-block;
 }
-.btn:hover:not(:disabled) { border-color: var(--bf-accent); }
+.btn:hover:not(:disabled, [aria-disabled='true']) { border-color: var(--bf-accent); }
 .btn.primary { background: var(--bf-accent); color: var(--bf-accent-contrast); border-color: var(--bf-accent); }
-.btn.primary:hover:not(:disabled) { background: var(--bf-accent-hot); }
+.btn.primary:hover:not(:disabled, [aria-disabled='true']) { background: var(--bf-accent-hot); }
 .btn.danger { color: var(--bf-danger); }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
 .input {
   font: inherit;
   color: var(--bf-text);

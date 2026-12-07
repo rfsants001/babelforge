@@ -119,7 +119,7 @@ describe('Projeto e progresso', () => {
     expect(core.calls).toContain('createProject');
     expect(el().textContent).toContain('Fixture Quest PT-BR');
     expect(el().textContent).toContain('en');
-    expect(el().textContent).toContain('ollama');
+    expect(el().textContent).toContain('Ollama');
     expect(button(el(), 'Traduzir')).toBeTruthy();
   });
 
@@ -164,6 +164,35 @@ describe('Projeto e progresso', () => {
     await settle(harness);
     expect(core.calls).toContain('cancelJob');
     expect(el().textContent).toContain('Cancelado');
+  });
+
+  it.each([
+    ['unreachable', 'não conseguiu se conectar', 'Ollama'],
+    ['model_missing', 'Modelo de IA ausente', 'mock-1'],
+    ['unconfigured', 'IA ainda não configurada', 'BF_OPENAI_MODEL'],
+  ] as const)('explains %s and rechecks readiness before starting', async (state, title, hint) => {
+    const { el, core, harness } = await toProject();
+    core.providerState = state;
+    await harness.navigateByUrl('/library');
+    await harness.navigateByUrl('/projects');
+    await settle(harness);
+    const status = el().querySelector('#provider-readiness');
+    expect(status?.textContent).toContain(title);
+    expect(status?.textContent).toContain(hint);
+    const translate = button(el(), 'Traduzir');
+    expect(translate.getAttribute('aria-describedby')).toBe('provider-readiness');
+    expect(translate.getAttribute('aria-disabled')).toBe('true');
+    translate.click();
+    expect(core.calls).not.toContain('startJob');
+
+    core.providerState = 'ready';
+    button(el(), 'Verificar novamente').click();
+    await settle(harness);
+    expect(status?.textContent).toContain('IA pronta');
+    expect(translate.hasAttribute('aria-disabled')).toBe(false);
+    translate.click();
+    await settle(harness);
+    expect(core.calls).toContain('startJob');
   });
 
   it('shows an empty state without a project', async () => {

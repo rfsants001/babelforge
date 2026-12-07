@@ -1,5 +1,6 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, resource } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { CoreService } from '../core/core.service';
 import { STATUSES, Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { StateView } from '../ui/state-view';
@@ -27,12 +28,27 @@ import { StateView } from '../ui/state-view';
           <dd>{{ p.gameTitle }}</dd>
           <dt>{{ i18n.t('project.languages') }}</dt>
           <dd class="mono">{{ p.languages.source }} <span aria-label="{{ i18n.t('project.to') }}">&rarr;</span> {{ p.languages.target }}</dd>
-          <dt>{{ i18n.t('project.provider') }}</dt>
-          <dd class="mono">{{ p.translation.providerChain.join(' > ') }}</dd>
-
         </dl>
+      </section>
+      <section class="panel" aria-labelledby="h-ai">
+        <h2 id="h-ai">{{ i18n.t('provider.heading') }}</h2>
+        @if (providerId(); as id) {
+          <p>{{ id === 'ollama' ? 'Ollama' : id }}</p>
+        }
+        <div role="status" id="provider-readiness">
+          <p><strong>{{ i18n.t('provider.' + readiness() + '.title') }}</strong></p>
+          <p>{{ i18n.t(providerHint(), { model: model() ?? '' }) }}</p>
+          @if (readiness() === 'ready' && model(); as configuredModel) {
+            <p>{{ i18n.t('provider.model', { model: configuredModel }) }}</p>
+          }
+        </div>
         <div class="cta-row">
-          <button type="button" class="btn primary" [disabled]="active() || wb.jobAction()" (click)="wb.translate()">{{ i18n.t('project.translate') }}</button>
+          <button type="button" class="btn primary" aria-describedby="provider-readiness"
+                  [attr.aria-disabled]="!canTranslate() || null" (click)="canTranslate() && wb.translate()">{{ i18n.t('project.translate') }}</button>
+          @if (providerId() && readiness() !== 'ready') {
+            <button type="button" class="btn" [attr.aria-disabled]="provider.isLoading() || null"
+                    (click)="!provider.isLoading() && provider.reload()">{{ i18n.t('provider.recheck') }}</button>
+          }
         </div>
       </section>
 
@@ -98,8 +114,25 @@ import { StateView } from '../ui/state-view';
   `,
 })
 export class Project {
+  private readonly core = inject(CoreService);
   protected readonly wb = inject(Workbench);
   protected readonly i18n = inject(I18nService);
+  protected readonly providerId = computed(() => this.wb.project().data?.translation.providerChain[0]);
+  protected readonly provider = resource({
+    params: () => this.providerId(),
+    loader: ({ params }) => this.core.providerStatus(params),
+  });
+  protected readonly readiness = computed(() => {
+    if (this.provider.isLoading()) return 'checking';
+    if (this.provider.error()) return 'error';
+    return this.provider.hasValue() ? this.provider.value().status : 'unconfigured';
+  });
+  protected readonly model = computed(() => this.provider.hasValue() ? this.provider.value().model : undefined);
+  protected readonly providerHint = computed(() => {
+    const state = this.readiness();
+    return state === 'model_missing' && !this.model() ? 'provider.model_missing.generic' : 'provider.' + state + '.hint';
+  });
+  protected readonly canTranslate = computed(() => this.readiness() === 'ready' && !this.active() && !this.wb.jobAction());
   protected readonly statuses = STATUSES;
   protected readonly pct = computed(() => Math.round((this.wb.job()?.progress ?? 0) * 100));
   protected readonly active = computed(() => {
