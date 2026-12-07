@@ -192,6 +192,7 @@ export class MockCoreService {
       ok: true,
       value: { issues: [{ rule: 'empty-target', severity: 'warning', message: 'mock issue', segmentId: 'seg-1' }] },
     }),
+    'provider.status': (req) => ({ ok: true, value: { providerId: req.providerId, model: 'mock-1', status: 'ready' } }),
     'installer.build': (req) => ({
       ok: true,
       value: { installerPath: `${req.outputDir}/installer-mock.exe`, sha256: SHA },

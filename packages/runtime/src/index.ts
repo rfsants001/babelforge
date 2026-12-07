@@ -86,6 +86,8 @@ export interface RuntimeOptions {
 
 export interface Runtime {
   pipeline: Pipeline;
+  /** Same factory the pipeline uses (readiness checks in the desktop app). */
+  providers: (id: string) => TranslationProvider | undefined;
   close(): void;
 }
 
@@ -94,13 +96,14 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   if (!memory) mkdirSync(dirname(resolve(opts.dbPath)), { recursive: true });
   const db = openDatabase(memory ? opts.dbPath : resolve(opts.dbPath));
   const logger = opts.logger ?? createLogger({ level: opts.logLevel ?? 'warn' });
+  const providers = opts.providerFactory ?? createProviderFactory(opts.providers);
   const pipeline = createPipeline({
     adapters: createAdapterRegistry([fixtureJsonAdapter]),
     detectors: createDefaultRegistry(),
-    providerFactory: opts.providerFactory ?? createProviderFactory(opts.providers),
+    providerFactory: providers,
     stores: createSqliteStores(db),
     logger,
     tools: resolveTools(opts.tools),
   });
-  return { pipeline, close: () => db.close() };
+  return { pipeline, providers, close: () => db.close() };
 }

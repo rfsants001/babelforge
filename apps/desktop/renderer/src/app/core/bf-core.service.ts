@@ -67,6 +67,9 @@ export class BfCoreService extends CoreService {
   async pickFolder(title?: string) {
     return (await this.call('dialog.pickFolder', title !== undefined ? { title } : {})).path;
   }
+  providerStatus(providerId: string) {
+    return this.call('provider.status', { providerId });
+  }
   async validate(projectId: string) {
     return (await this.call('validation.list', { projectId })).issues;
   }

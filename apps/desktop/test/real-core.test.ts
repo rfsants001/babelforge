@@ -6,7 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTools } from '@babelforge/runtime';
 import { createMockProvider, type MockProviderOptions } from '@babelforge/provider-mock';
-import type { BfError, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentView, ValidationIssue } from '@babelforge/contracts';
+import type { BfError, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentView, TranslationProvider, ValidationIssue } from '@babelforge/contracts';
+import type { Runtime } from '@babelforge/runtime';
 import type { PipelineTools } from '@babelforge/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RealCore } from '../src/main/ipc/real-core.js';
@@ -305,5 +306,41 @@ describe('errors leave as BfError with a code', () => {
     } finally {
       await h.core.dispose();
     }
+  });
+});
+
+describe('RealCore provider.status', () => {
+  const fakeProvider = (health: Awaited<ReturnType<TranslationProvider['healthCheck']>> | 'hang'): TranslationProvider => ({
+    ...createMockProvider(),
+    healthCheck: (signal) =>
+      health === 'hang'
+        ? new Promise((resolve) => signal?.addEventListener('abort', () => resolve({ ok: false, error: { code: 'CANCELLED', message: 'aborted' } })))
+        : Promise.resolve(health),
+  });
+  const providers: Record<string, TranslationProvider> = {
+    ready: fakeProvider({ ok: true, value: { latencyMs: 1, model: 'qwen', modelAvailable: true } }),
+    missing: fakeProvider({ ok: true, value: { latencyMs: 1, model: 'qwen', modelAvailable: false } }),
+    down: fakeProvider({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE', message: 'ECONNREFUSED http://secret-host' } }),
+    hang: fakeProvider('hang'),
+  };
+  const core = new RealCore({
+    runtime: { pipeline: {} as Runtime['pipeline'], providers: (id) => providers[id], close: () => undefined },
+    tools: resolveTools(),
+    dataDir: tmpdir(),
+    pickFolder: async () => null,
+    providerStatusTimeoutMs: 50,
+  });
+  const dispatch = createRouter(core.handlers);
+  const status = async (providerId: string) => (await dispatch('provider.status', { providerId })) as { ok: true; value: unknown };
+
+  it('maps health checks to UI states without leaking provider details', async () => {
+    expect(await status('ready')).toEqual({ ok: true, value: { providerId: 'ready', model: 'qwen', status: 'ready' } });
+    expect(await status('missing')).toEqual({ ok: true, value: { providerId: 'missing', model: 'qwen', status: 'model_missing' } });
+    expect(await status('down')).toEqual({ ok: true, value: { providerId: 'down', status: 'unreachable' } });
+    expect(await status('nope')).toEqual({ ok: true, value: { providerId: 'nope', status: 'unconfigured' } });
+  });
+
+  it('times out a provider that never answers', async () => {
+    expect(await status('hang')).toEqual({ ok: true, value: { providerId: 'hang', status: 'unreachable' } });
   });
 });

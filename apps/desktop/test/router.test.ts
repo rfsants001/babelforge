@@ -19,6 +19,7 @@ const validRequests: Record<string, unknown> = {
   'segments.update': { projectId: 'p', segmentId: 'strings:line-1', target: 'x' },
   'dialog.pickFolder': {},
   'validation.list': { projectId: 'p' },
+  'provider.status': { providerId: 'ollama' },
   'installer.build': { projectId: 'p', outputDir: '/out', title: 'T', authors: ['A'], license: 'CC-BY-4.0' },
 };
 

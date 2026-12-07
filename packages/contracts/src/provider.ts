@@ -76,7 +76,12 @@ export const ReviewResponseSchema = z.object({
 });
 export type ReviewResponse = z.infer<typeof ReviewResponseSchema>;
 
-export const HealthCheckResultSchema = z.object({ latencyMs: z.number().nonnegative(), model: z.string() });
+export const HealthCheckResultSchema = z.object({
+  latencyMs: z.number().nonnegative(),
+  model: z.string(),
+  /** false when the server answered but does not list the configured model (e.g. not pulled in Ollama). */
+  modelAvailable: z.boolean().optional(),
+});
 export type HealthCheckResult = z.infer<typeof HealthCheckResultSchema>;
 
 export interface TranslationProvider {

@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import type { BfError, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, ValidationIssue } from '@babelforge/contracts';
+import type { BfError, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, ProviderStatus, ValidationIssue } from '@babelforge/contracts';
 import { BfFailure, CoreService, type EditorSegment, type NewProject, type SegmentQuery, type SegmentsPage } from './core.service';
 import { checkTarget, generateSegments } from './segments';
 
@@ -115,6 +115,14 @@ export class MockCoreService extends CoreService {
   async pickFolder(): Promise<string | null> {
     this.calls.push('pickFolder');
     return '/mock/picked';
+  }
+  /** Os testes trocam para simular IA fora do ar ou modelo não baixado. */
+  providerState: ProviderStatus['status'] = 'ready';
+  async providerStatus(providerId: string): Promise<ProviderStatus> {
+    await this.enter('providerStatus');
+    return this.providerState === 'unconfigured' || this.providerState === 'unreachable'
+      ? { providerId, status: this.providerState }
+      : { providerId, model: 'mock-1', status: this.providerState };
   }
   async validate(): Promise<ValidationIssue[]> {
     await this.enter('validate');

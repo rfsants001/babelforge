@@ -160,6 +160,14 @@ describe('openai-compatible: healthCheck and estimate', () => {
     expect(captured[0]).toMatchObject({ method: 'GET', url: '/v1/models' });
   });
 
+  it('reports whether the configured model is listed (Ollama :latest alias)', async () => {
+    const baseUrl = await serve((_r, s) => s.end('{"data":[{"id":"qwen:latest"},{"id":"llama3:8b"}]}'));
+    const hc = (model: string) => createOpenAICompatibleProvider({ baseUrl, model, timeoutMs: 2000 }).healthCheck();
+    expect(await hc('qwen')).toMatchObject({ ok: true, value: { modelAvailable: true } });
+    expect(await hc('llama3:8b')).toMatchObject({ ok: true, value: { modelAvailable: true } });
+    expect(await hc('mistral')).toMatchObject({ ok: true, value: { modelAvailable: false } });
+  });
+
   it('fails the health check when the server is down', async () => {
     const res = await createOpenAICompatibleProvider({ baseUrl: 'http://127.0.0.1:1/v1', model: 'm', timeoutMs: 500 }).healthCheck();
     expect(res).toMatchObject({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE' } });

@@ -54,6 +54,9 @@ export const JOB_STAGES: Record<JobKind, readonly [StageName, StageName]> = {
   installer: ['verify', 'installer'],
 };
 
+/** Teto do teste de prontidão do provider: a UI não pode ficar presa num servidor que não responde. */
+export const PROVIDER_STATUS_TIMEOUT_MS = 5_000;
+
 export interface RealCoreOptions {
   runtime: Runtime;
   /** Mesmas ferramentas usadas para criar o runtime (o instalador é montado aqui com metadados próprios). */
@@ -63,6 +66,8 @@ export interface RealCoreOptions {
   emit?: EmitEvent;
   /** Diálogo nativo de pasta. Só o main o abre; devolve o caminho ou null. */
   pickFolder: (title?: string) => Promise<string | null>;
+  /** Padrão {@link PROVIDER_STATUS_TIMEOUT_MS}; os testes encurtam. */
+  providerStatusTimeoutMs?: number;
 }
 
 interface RunningJob {
@@ -288,6 +293,17 @@ export class RealCore {
         const projectDir = await this.projectDirOf(req.projectId);
         const index = await this.segmentIndex(projectDir);
         return { issues: validateSegments(index.segments, await this.validationContext(projectDir)) };
+      }),
+
+    'provider.status': (req) =>
+      this.guard('PROVIDER_UNAVAILABLE', async () => {
+        const provider = this.o.runtime.providers(req.providerId);
+        if (!provider) return { providerId: req.providerId, status: 'unconfigured' as const };
+        const health = await provider.healthCheck(AbortSignal.timeout(this.o.providerStatusTimeoutMs ?? PROVIDER_STATUS_TIMEOUT_MS));
+        // Só o estado e o nome público do modelo saem do main; base URL e key ficam aqui.
+        if (!health.ok) return { providerId: req.providerId, status: 'unreachable' as const };
+        const { model, modelAvailable } = health.value;
+        return { providerId: req.providerId, model, status: modelAvailable === false ? ('model_missing' as const) : ('ready' as const) };
       }),
 
     'installer.build': (req) =>

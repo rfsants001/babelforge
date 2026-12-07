@@ -33,6 +33,14 @@ export const InstallerMetaSchema = z.object({
 });
 export type InstallerMeta = z.infer<typeof InstallerMetaSchema>;
 
+/** Readiness of a translation provider, for the UI only: never carries credentials or base URLs. */
+export const ProviderStatusSchema = z.object({
+  providerId: z.string().min(1),
+  model: z.string().optional(),
+  status: z.enum(['ready', 'unreachable', 'model_missing', 'unconfigured']),
+});
+export type ProviderStatus = z.infer<typeof ProviderStatusSchema>;
+
 /**
  * IPC channel allowlist with request/response schemas. Main validates before executing.
  * Paths from the renderer are never trusted: `library.addManual` takes a path chosen via
@@ -116,6 +124,10 @@ export const IpcChannels = {
   'validation.list': {
     request: z.object({ projectId: z.string().min(1) }),
     response: resultSchema(z.object({ issues: z.array(ValidationIssueSchema) })),
+  },
+  'provider.status': {
+    request: z.object({ providerId: z.string().min(1).max(200) }),
+    response: resultSchema(ProviderStatusSchema),
   },
   'installer.build': {
     request: z.object({ projectId: z.string().min(1), outputDir: z.string().min(1), ...InstallerMetaSchema.shape }),

@@ -6,6 +6,7 @@ import type {
   JobKind,
   PipelineEvent,
   ProjectManifest,
+  ProviderStatus,
   SegmentStatus,
   ValidationIssue,
 } from '@babelforge/contracts';
@@ -53,7 +54,7 @@ export interface SegmentsPage {
   counts: Partial<Record<SegmentStatus, number>>;
 }
 
-export type { InstallerMeta };
+export type { InstallerMeta, ProviderStatus };
 
 /**
  * Fronteira do renderer com o core. Os componentes só falam com este serviço:
@@ -78,5 +79,7 @@ export abstract class CoreService {
   abstract resumeJob(jobId: string): Promise<boolean>;
   /** Diálogo nativo de pasta; `null` se o usuário cancelar. */
   abstract pickFolder(title?: string): Promise<string | null>;
+  /** Prontidão do provider de IA (`ready`, `unreachable`, `model_missing`, `unconfigured`); responde em até ~5 s. */
+  abstract providerStatus(providerId: string): Promise<ProviderStatus>;
   abstract onPipeline(cb: (event: PipelineEvent) => void): () => void;
 }

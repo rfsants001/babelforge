@@ -146,7 +146,20 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
       const started = performance.now();
       const res = await request('/models', { method: 'GET' }, signal);
       if (!res.ok) return res;
-      return { ok: true, value: { latencyMs: Math.round(performance.now() - started), model: options.model } };
+      const ids = (res.value as { data?: unknown } | null)?.data;
+      const listed = Array.isArray(ids)
+        ? ids.map((m) => (m as { id?: unknown } | null)?.id).filter((id): id is string => typeof id === 'string')
+        : undefined;
+      // Ollama lists `name:tag`; a model configured without a tag resolves to `:latest`.
+      const modelAvailable = listed === undefined ? undefined : listed.includes(options.model) || listed.includes(`${options.model}:latest`);
+      return {
+        ok: true,
+        value: {
+          latencyMs: Math.round(performance.now() - started),
+          model: options.model,
+          ...(modelAvailable !== undefined ? { modelAvailable } : {}),
+        },
+      };
     },
 
     async translate(req: TranslationRequest, signal?: AbortSignal): Promise<Result<TranslationResponse>> {
