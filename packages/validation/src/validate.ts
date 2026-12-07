@@ -4,14 +4,18 @@ import { emptyTargetRule } from './rules/empty-target.js';
 import { untranslatedCopyRule } from './rules/untranslated-copy.js';
 import { lineBreaksRule } from './rules/line-breaks.js';
 import { encodingRule } from './rules/encoding.js';
+import { glossaryRule } from './rules/glossary.js';
+import { aiReviewRule } from './rules/ai-review.js';
 
-/** Regras determinísticas do MVP (T-024). */
+/** Regras determinísticas do MVP (T-024) + glossário (T-052) e revisão por IA (T-053), ambas só aviso. */
 export const defaultRules: readonly ValidationRule[] = [
   protectedTokensRule,
   emptyTargetRule,
   untranslatedCopyRule,
   lineBreaksRule,
   encodingRule,
+  glossaryRule,
+  aiReviewRule,
 ];
 
 /**
