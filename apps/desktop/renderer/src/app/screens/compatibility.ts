@@ -11,7 +11,7 @@ import { StateView } from '../ui/state-view';
   template: `
     <header class="page-head">
       <div>
-        <h1>{{ i18n.t('compat.title') }}</h1>
+        <h1 tabindex="-1">{{ i18n.t('compat.title') }}</h1>
         @if (wb.selected(); as g) {
           <p class="sub">{{ g.title }}</p>
         }
@@ -34,6 +34,12 @@ import { StateView } from '../ui/state-view';
         }
         @case ('ready') {
           @if (wb.report().data; as r) {
+            @if (reason() === null) {
+              <section class="panel ok" aria-labelledby="compat-summary">
+                <h2 id="compat-summary">{{ i18n.t('flow.compatReady') }}</h2>
+                <p>{{ i18n.t('flow.compatNext') }}</p>
+              </section>
+            }
             <section class="panel" aria-labelledby="h-engine">
               <h2 id="h-engine">{{ i18n.t('compat.engine') }}</h2>
               <p class="big">

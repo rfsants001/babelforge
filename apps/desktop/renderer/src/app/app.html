@@ -1,29 +1,28 @@
 <div class="shell">
-  <nav class="side" aria-label="Babelforge">
-    <div class="brand">
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <path d="M3 8h14l-1.5 3H9l-1 2H5z" fill="var(--bf-text-dim)" />
-        <path d="M8 14h8v3H8z" fill="var(--bf-text-dim)" />
-        <path d="M18 3l1 2.5L21.5 6.5 19 7.5 18 10l-1-2.5-2.5-1L17 5.5z" fill="var(--bf-accent)" />
-      </svg>
-      {{ i18n.t('app.name') }}
-    </div>
-    <ul>
-      @for (id of screens; track id) {
-        <li>
-          <a [routerLink]="['/', id]" routerLinkActive="active" [class.soon]="!mvp.has(id)">{{ i18n.t('nav.' + id) }}</a>
-        </li>
-      }
-    </ul>
+  <a class="skip btn" href="#main" (click)="$event.preventDefault(); focusMain(main)">{{ i18n.t('shell.skip') }}</a>
+  <header class="top">
+    <a class="brand" routerLink="/home"><span class="brand-mark" aria-hidden="true">B</span>{{ i18n.t('app.name') }}</a>
+    <nav [attr.aria-label]="i18n.t('shell.menu')">
+      <a routerLink="/home" routerLinkActive="active" ariaCurrentWhenActive="page">{{ i18n.t('shell.home') }}</a>
+      <a routerLink="/library" routerLinkActive="active" ariaCurrentWhenActive="page">{{ i18n.t('nav.library') }}</a>
+      <a routerLink="/logs" routerLinkActive="active" ariaCurrentWhenActive="page">{{ i18n.t('nav.logs') }}</a>
+    </nav>
     <label class="lang">
       <span>{{ i18n.t('common.language') }}</span>
       <select [value]="i18n.lang()" (change)="onLang($event)">
-        <option value="pt-BR">PT-BR</option>
-        <option value="en">EN</option>
+        <option value="pt-BR" lang="pt-BR">Português</option>
+        <option value="en" lang="en">English</option>
       </select>
     </label>
-  </nav>
-  <main class="content">
-    <router-outlet />
+  </header>
+  @if (!home()) {
+    <nav class="workflow-nav" [attr.aria-label]="i18n.t('shell.workflow')">
+      @for (id of screens; track id) {
+        <a [routerLink]="['/', id]" routerLinkActive="active" ariaCurrentWhenActive="step">{{ i18n.t('nav.' + id) }}</a>
+      }
+    </nav>
+  }
+  <main #main id="main" class="content" tabindex="-1">
+    <router-outlet (activate)="onScreen($event, main)" />
   </main>
 </div>

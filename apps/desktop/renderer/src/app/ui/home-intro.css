@@ -1,0 +1,17 @@
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, .87fr) minmax(0, 1.13fr);
+  align-items: center;
+  gap: clamp(20px, 4vw, 45px);
+  padding: clamp(18px, 4.2vw, 42px) var(--bf-gutter);
+  background: #f0e5ca;
+  color: #252437;
+}
+.copy { max-width: 37ch; }
+h1 { font: 700 clamp(38px, 6.6vw, 76px)/.96 var(--bf-display); letter-spacing: -.04em; }
+p { margin: 15px 0 18px; font-size: 1.08rem; }
+.btn { min-height: 42px; border-color: #4b6930; box-shadow: 3px 3px #67824a; }
+.btn[aria-disabled="true"] { opacity: .65; cursor: default; }
+:focus-visible { outline-color: #453c82; }
+@media (max-width: 520px) { .intro { grid-template-columns: 1fr; } }
+@media (forced-colors: active) { .intro { background: Canvas; color: CanvasText; } :focus-visible { outline-color: Highlight; } }

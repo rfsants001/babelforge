@@ -134,7 +134,7 @@ describe('Projeto e progresso', () => {
     const bar = el().querySelector('[role=progressbar]');
     expect(bar?.getAttribute('aria-valuenow')).toBe('50');
     expect(el().textContent).toContain('10 / 5');
-    expect(wb.counts()['untranslated']).toBeLessThan(300);
+    expect(wb.segments().every((segment) => segment.target === '')).toBe(true);
 
     button(el(), 'Pausar').click();
     await settle(harness);
@@ -142,6 +142,10 @@ describe('Projeto e progresso', () => {
     await settle(harness);
     expect(el().querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe('50');
     button(el(), 'Retomar').click();
+    await settle(harness);
+    expect(core.calls).toContain('pauseJob');
+    expect(core.calls).toContain('resumeJob');
+    core.emit({ type: 'job.progress', jobId: 'job-1', progress: 1 });
     await settle(harness);
     expect(el().querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe('100');
 
@@ -205,7 +209,7 @@ describe('Editor', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     await settle(harness);
     expect(wb.segments()[1]?.target).toBe('Voce achou a chave.');
-    expect(wb.segments()[1]?.status).toBe('draft');
+    expect(wb.segments()[1]?.status).toBe('reviewed');
     expect(el().querySelector('.issue.sev-error')?.textContent).toContain('Token protegido alterado');
   });
 

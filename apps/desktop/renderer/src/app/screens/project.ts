@@ -10,7 +10,7 @@ import { StateView } from '../ui/state-view';
   template: `
     <header class="page-head">
       <div>
-        <h1>{{ i18n.t('project.title') }}</h1>
+        <h1 tabindex="-1">{{ i18n.t('project.title') }}</h1>
         @if (wb.project().data; as p) {
           <p class="sub">{{ p.name }}</p>
         }
@@ -29,11 +29,10 @@ import { StateView } from '../ui/state-view';
           <dd class="mono">{{ p.languages.source }} <span aria-label="{{ i18n.t('project.to') }}">&rarr;</span> {{ p.languages.target }}</dd>
           <dt>{{ i18n.t('project.provider') }}</dt>
           <dd class="mono">{{ p.translation.providerChain.join(' > ') }}</dd>
-          <dt>{{ i18n.t('project.batch') }}</dt>
-          <dd>{{ p.translation.batchSize }}</dd>
+
         </dl>
         <div class="cta-row">
-          <button type="button" class="btn primary" [disabled]="active()" (click)="wb.translate()">{{ i18n.t('project.translate') }}</button>
+          <button type="button" class="btn primary" [disabled]="active() || wb.jobAction()" (click)="wb.translate()">{{ i18n.t('project.translate') }}</button>
         </div>
       </section>
 
@@ -45,20 +44,26 @@ import { StateView } from '../ui/state-view';
           </div>
           <p class="heat-meta">
             <strong>{{ pct() }}%</strong>
-            <span class="state-pill" [class]="'job-' + j.state">{{ i18n.t('job.' + j.state) }}</span>
+            <span role="status" class="state-pill" [class]="'job-' + j.state">{{ i18n.t('job.' + j.state) }}</span>
             <span class="dim">{{ i18n.t('project.batches') }}: {{ j.batches }}</span>
             <span class="dim">{{ i18n.t('project.tokens') }}: {{ j.tokensIn }} / {{ j.tokensOut }}</span>
           </p>
           @if (j.state === 'failed' && j.error) {
             <p class="reason" role="alert">{{ i18n.t('error.' + j.error) }}</p>
           }
+          @if (wb.jobActionError(); as error) {
+            <p class="reason" role="alert">{{ i18n.t('error.' + error) }}</p>
+          }
           <div class="cta-row">
-            @if (j.state === 'paused') {
-              <button type="button" class="btn" (click)="wb.resume()">{{ i18n.t('project.resume') }}</button>
-            } @else {
-              <button type="button" class="btn" [disabled]="j.state !== 'running'" (click)="wb.pause()">{{ i18n.t('project.pause') }}</button>
+            @if (j.state === 'finished') {
+              <a class="btn primary" routerLink="/editor">{{ i18n.t('flow.review') }}</a>
             }
-            <button type="button" class="btn danger" [disabled]="!active()" (click)="wb.cancel()">{{ i18n.t('project.cancel') }}</button>
+            @if (j.state === 'paused') {
+              <button type="button" class="btn" [disabled]="wb.jobAction()" (click)="wb.controlJob('resume')">{{ i18n.t('project.resume') }}</button>
+            } @else {
+              <button type="button" class="btn" [disabled]="j.state !== 'running' || wb.jobAction()" (click)="wb.controlJob('pause')">{{ i18n.t('project.pause') }}</button>
+            }
+            <button type="button" class="btn danger" [disabled]="!active() || wb.jobAction()" (click)="wb.controlJob('cancel')">{{ i18n.t('project.cancel') }}</button>
           </div>
         </section>
       }

@@ -1,0 +1,12 @@
+<section class="intro" aria-labelledby="home-title">
+  <div class="copy">
+    <h1 id="home-title" tabindex="-1">{{ i18n.t('home.title') }}</h1>
+    <p>{{ i18n.t('home.description') }}</p>
+    <button type="button" class="btn primary" [attr.aria-disabled]="busy() || null"
+            [attr.aria-expanded]="adding()" [attr.aria-controls]="adding() ? 'folder-form' : null"
+            (click)="!busy() && addFolder.emit()">
+      {{ i18n.t('library.addFolder') }}
+    </button>
+  </div>
+  <bf-translation-preview />
+</section>

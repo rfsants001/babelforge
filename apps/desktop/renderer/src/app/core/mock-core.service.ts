@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import type { BfError, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, ValidationIssue } from '@babelforge/contracts';
 import { BfFailure, CoreService, type EditorSegment, type NewProject, type SegmentQuery, type SegmentsPage } from './core.service';
-import { generateSegments } from './segments';
+import { checkTarget, generateSegments } from './segments';
 
 const NOW = '2026-12-06T12:00:00.000Z';
 
@@ -139,7 +139,8 @@ export class MockCoreService extends CoreService {
   async updateSegment(_projectId: string, segmentId: string, target: string): Promise<{ segment: EditorSegment; issues: ValidationIssue[] }> {
     await this.enter('updateSegment');
     const base = generateSegments(this.segmentCount).find((s) => s.id === segmentId) ?? generateSegments(1)[0]!;
-    return { segment: { ...base, target, status: 'reviewed' }, issues: [] };
+    const issues = checkTarget(base.source, target).map((issue) => ({ ...issue, segmentId, message: issue.rule }));
+    return { segment: { ...base, target, status: 'reviewed' }, issues };
   }
   onPipeline(cb: (event: PipelineEvent) => void): () => void {
     this.listeners.add(cb);

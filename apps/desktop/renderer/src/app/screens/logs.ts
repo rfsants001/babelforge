@@ -9,7 +9,7 @@ import { StateView } from '../ui/state-view';
   template: `
     <header class="page-head">
       <div>
-        <h1>{{ i18n.t('logs.title') }}</h1>
+        <h1 tabindex="-1">{{ i18n.t('logs.title') }}</h1>
         <p class="sub">{{ i18n.t('logs.sub') }} ({{ lines().length }})</p>
       </div>
       <div class="actions">

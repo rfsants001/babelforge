@@ -17,7 +17,7 @@ export const ROW_HEIGHT = 56;
   template: `
     <header class="page-head">
       <div>
-        <h1>{{ i18n.t('editor.title') }}</h1>
+        <h1 tabindex="-1">{{ i18n.t('editor.title') }}</h1>
         <p class="sub">{{ i18n.t('editor.count') }}: {{ rows().length }} / {{ wb.segments().length }}</p>
       </div>
       <div class="actions filters">
@@ -37,6 +37,9 @@ export const ROW_HEIGHT = 56;
       </div>
     </header>
 
+    @if (wb.segmentError(); as error) {
+      <bf-state kind="error" [code]="error" />
+    }
     @if (!wb.project().data) {
       <bf-state kind="empty" title="editor.none" hint="editor.noneHint">
         <a class="btn" routerLink="/library">{{ i18n.t('nav.library') }}</a>
@@ -59,7 +62,7 @@ export const ROW_HEIGHT = 56;
           <bf-state kind="empty" title="editor.noMatch" hint="editor.noMatchHint" />
         } @else {
           <cdk-virtual-scroll-viewport [itemSize]="rowHeight" class="seg-viewport">
-            <div *cdkVirtualFor="let s of rows(); trackBy: trackId" class="seg-row" role="row" [style.height.px]="rowHeight">
+            <div *cdkVirtualFor="let s of rows(); let index = index; trackBy: trackId" class="seg-row" role="row" [attr.aria-rowindex]="index + 2" [style.height.px]="rowHeight">
               <span class="cell-src" role="cell" [title]="s.source">
                 @for (p of tokens(s.source); track $index) {
                   <span [class.tok]="p.token">{{ p.text }}</span>
@@ -67,9 +70,9 @@ export const ROW_HEIGHT = 56;
               </span>
               <span class="cell-dst" role="cell">
                 @if (editing() === s.id) {
-                  <input #editInput class="input edit" [value]="s.target" [attr.aria-label]="i18n.t('editor.editTarget')" (keydown.enter)="commit(s, $any($event.target).value)" (keydown.escape)="editing.set(null)" (blur)="blurCommit(s, $any($event.target).value)" />
+                  <input #editInput class="input edit" [value]="s.target" [attr.aria-label]="i18n.t('editor.editTarget')" (keydown.enter)="commit(s, $any($event.target).value)" (keydown.escape)="endEdit()" (blur)="commit(s, $any($event.target).value, false)" [readOnly]="wb.savingSegment()" />
                 } @else {
-                  <button type="button" class="cell-btn" [attr.aria-label]="i18n.t('editor.editTarget') + ': ' + s.id" (click)="startEdit(s.id)">
+                  <button type="button" class="cell-btn" [attr.aria-label]="i18n.t('editor.editTarget') + ': ' + s.id" (click)="startEdit(s.id, $any($event.currentTarget))" [disabled]="wb.savingSegment()">
                     @if (s.target === '') {
                       <span class="dim">{{ i18n.t('editor.emptyTarget') }}</span>
                     } @else {
@@ -79,8 +82,8 @@ export const ROW_HEIGHT = 56;
                     }
                   </button>
                 }
-                @for (i of issues(s); track i.rule) {
-                  <span class="issue" [class]="'sev-' + i.severity" [title]="i18n.t('issue.' + i.rule)">{{ i18n.t('issue.' + i.rule) }}</span>
+                @for (i of issues(s); track $index) {
+                  <span class="issue" tabindex="0" [class]="'sev-' + i.severity" [title]="i18n.t('issue.' + i.rule)">{{ i18n.t('issue.' + i.rule) }}</span>
                 }
               </span>
               <span class="cell-st" role="cell"><span class="dot" [class]="'st-' + s.status" aria-hidden="true"></span>{{ i18n.t('status.' + s.status) }}</span>
@@ -113,21 +116,27 @@ export class Editor {
   protected trackId = (_: number, s: EditorSegment): string => s.id;
   protected tokens = splitTokens;
   protected issues(s: EditorSegment) {
-    return checkTarget(s.source, s.target);
+    return s.issues ?? checkTarget(s.source, s.target);
   }
 
-  protected startEdit(id: string): void {
+  private previousButton: HTMLButtonElement | null = null;
+
+  protected startEdit(id: string, button: HTMLButtonElement): void {
+    this.previousButton = button;
     this.editing.set(id);
-    queueMicrotask(() => this.input()?.nativeElement.focus());
+    requestAnimationFrame(() => this.input()?.nativeElement.focus());
   }
 
-  protected commit(s: EditorSegment, value: string): void {
-    if (this.editing() !== s.id) return;
+  protected endEdit(restoreFocus = true): void {
+    const row = this.input()?.nativeElement.closest('.seg-row') ?? this.previousButton?.closest('.seg-row');
     this.editing.set(null);
-    if (value !== s.target) this.wb.editTarget(s.id, value);
+    if (restoreFocus) requestAnimationFrame(() => row?.querySelector<HTMLElement>('.cell-btn')?.focus());
   }
 
-  protected blurCommit(s: EditorSegment, value: string): void {
-    this.commit(s, value);
+  protected async commit(s: EditorSegment, value: string, restoreFocus = true): Promise<void> {
+    if (this.editing() !== s.id || this.wb.savingSegment()) return;
+    if (value === s.target || await this.wb.editTarget(s.id, value)) {
+      this.endEdit(restoreFocus);
+    }
   }
 }

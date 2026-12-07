@@ -1,0 +1,16 @@
+<section aria-labelledby="workflow-title">
+  <h2 id="workflow-title">{{ i18n.t('shell.workflow') }}</h2>
+  <ul>
+    @for (step of steps; track step.route) {
+      <li>
+        <a [routerLink]="['/', step.route]">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" focusable="false">
+            <path [attr.d]="step.icon" />
+          </svg>
+          <strong>{{ i18n.t('home.' + step.key) }}</strong>
+          <span>{{ i18n.t(step.key === 'library' && !hasGames() ? 'home.noGames' : 'home.' + step.key + 'Hint') }}</span>
+        </a>
+      </li>
+    }
+  </ul>
+</section>

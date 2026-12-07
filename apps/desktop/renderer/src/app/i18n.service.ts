@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { DOCUMENT, Injectable, inject, signal } from '@angular/core';
 import { SCREEN_EN, SCREEN_PT } from './i18n-strings';
 import { SCREENS } from './screens';
 
@@ -40,13 +40,14 @@ const prefix = (p: string, d: Record<string, string>): Record<string, string> =>
   Object.fromEntries(Object.entries(d).map(([k, v]) => [`${p}.${k}`, v]));
 
 export const DICTIONARY: Record<Lang, Record<string, string>> = {
-  'pt-BR': { ...prefix('nav', NAV_PT), ...SCREEN_PT, 'common.soon': 'em breve', 'app.name': 'Babelforge', 'common.language': 'Idioma' },
-  en: { ...prefix('nav', NAV_EN), ...SCREEN_EN, 'common.soon': 'coming soon', 'app.name': 'Babelforge', 'common.language': 'Language' },
+  'pt-BR': { ...prefix('nav', NAV_PT), ...SCREEN_PT, 'common.soon': 'em breve', 'app.name': 'Babelforge', 'common.language': 'Idioma', 'shell.skip': 'Ir para o conteúdo', 'shell.workflow': 'Etapas da tradução', 'flow.review': 'Revisar tradução', 'flow.compatReady': 'Você pode criar um projeto', 'flow.compatNext': 'Confira o nível de suporte abaixo. O projeto prepara uma cópia de trabalho para a tradução.', 'flow.outputHint': 'Escolhida ao gerar o instalador' },
+  en: { ...prefix('nav', NAV_EN), ...SCREEN_EN, 'common.soon': 'coming soon', 'app.name': 'Babelforge', 'common.language': 'Language', 'shell.skip': 'Skip to content', 'shell.workflow': 'Translation steps', 'flow.review': 'Review translation', 'flow.compatReady': 'You can create a project', 'flow.compatNext': 'Check the support level below. The project prepares a working copy for translation.', 'flow.outputHint': 'Selected when you build the installer' },
 };
 
 /** Dicionário simples PT-BR/EN. Chave ausente devolve a própria chave (visível, nunca quebra). */
 @Injectable({ providedIn: 'root' })
 export class I18nService {
+  private readonly document = inject(DOCUMENT);
   readonly lang = signal<Lang>('pt-BR');
 
   /** Traduz `key`; `{nome}` no texto é trocado por `params.nome`. */
@@ -57,5 +58,6 @@ export class I18nService {
 
   setLang(lang: Lang): void {
     this.lang.set(lang);
+    this.document.documentElement.lang = lang;
   }
 }

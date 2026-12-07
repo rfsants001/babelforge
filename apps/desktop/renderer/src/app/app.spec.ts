@@ -1,25 +1,46 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { App } from './app';
 import { routes } from './app.routes';
 import { CoreService } from './core/core.service';
 import { MockCoreService } from './core/mock-core.service';
-import { SCREENS } from './screens';
 
 describe('App shell', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter(routes), { provide: CoreService, useClass: MockCoreService }],
+      providers: [provideRouter(routes, withComponentInputBinding()), { provide: CoreService, useClass: MockCoreService }],
     }).compileComponents();
   });
 
-  it('renders one nav link per PRD screen', async () => {
+  it('shows the main menu and skip link', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const links = (fixture.nativeElement as HTMLElement).querySelectorAll('nav a');
-    expect(links.length).toBe(SCREENS.length);
-    expect(links[0]?.textContent).toContain('Dashboard');
+    expect(links.length).toBe(3);
+    expect(links[0]?.textContent).toContain('Início');
+    expect(fixture.nativeElement.querySelector('a[href="#main"]')).not.toBeNull();
+  });
+
+  it('shows the English home and the five workflow links', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    await TestBed.inject(Router).navigateByUrl('/home');
+    await fixture.whenStable();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const select = host.querySelector('select') as HTMLSelectElement;
+    select.value = 'en';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+
+    expect(host.querySelector('main h1')?.textContent).toBe('Translate your game.');
+    expect(host.querySelector('bf-home-intro button')?.textContent).toContain('Add game folder');
+    const workflow = Array.from(host.querySelectorAll<HTMLAnchorElement>('bf-workflow-cards a'));
+    expect(workflow.map((link) => link.getAttribute('href'))).toEqual([
+      '/library', '/compatibility', '/projects', '/editor', '/export',
+    ]);
+    expect(host.querySelector('bf-translation-preview [lang="pt-BR"]')?.textContent).toContain('A ponte');
   });
 
   it('switches the UI language', async () => {
@@ -30,7 +51,7 @@ describe('App shell', () => {
     select.value = 'en';
     select.dispatchEvent(new Event('change'));
     await fixture.whenStable();
-    expect(el.querySelector('nav a:nth-of-type(1)')?.textContent).toContain('Dashboard');
+    expect(el.ownerDocument.documentElement.lang).toBe('en');
     expect(el.textContent).toContain('Library');
   });
 });

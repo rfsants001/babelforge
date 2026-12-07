@@ -21,7 +21,8 @@ export const IMPLEMENTED: Partial<Record<ScreenId, Type<unknown>>> = {
 };
 
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'library' },
+  { path: '', pathMatch: 'full', redirectTo: 'home' },
+  { path: 'home', component: Library, data: { home: true } },
   ...SCREENS.map((screen) => ({ path: screen, component: IMPLEMENTED[screen] ?? Placeholder, data: { screen } })),
-  { path: '**', redirectTo: 'library' },
+  { path: '**', redirectTo: 'home' },
 ];

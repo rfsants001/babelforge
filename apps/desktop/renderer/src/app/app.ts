@@ -1,8 +1,9 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Workbench } from './core/workbench.service';
 import { I18nService, type Lang } from './i18n.service';
-import { SCREENS } from './screens';
+import { Library } from './screens/library';
+import type { ScreenId } from './screens';
 
 @Component({
   selector: 'bf-root',
@@ -11,10 +12,19 @@ import { SCREENS } from './screens';
   styleUrl: './app.css',
 })
 export class App {
+  protected readonly home = signal(true);
   protected readonly i18n = inject(I18nService);
-  protected readonly screens = SCREENS;
-  /** Telas do MVP; as outras aparecem esmaecidas na navegação. */
-  protected readonly mvp = new Set<string>(['library', 'compatibility', 'projects', 'editor', 'logs', 'export']);
+  protected readonly screens: readonly ScreenId[] = ['library', 'compatibility', 'projects', 'editor', 'export'];
+
+  protected onScreen(component: unknown, main: HTMLElement): void {
+    this.home.set(component instanceof Library && component.home());
+    requestAnimationFrame(() => this.focusMain(main));
+  }
+
+  protected focusMain(main: HTMLElement): void {
+    main.scrollTop = 0;
+    (main.querySelector<HTMLElement>('h1') ?? main).focus();
+  }
 
   constructor() {
     // Instancia cedo para o stream de logs capturar eventos antes da tela de Logs abrir.

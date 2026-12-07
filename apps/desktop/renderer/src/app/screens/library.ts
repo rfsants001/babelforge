@@ -1,32 +1,38 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, inject, input, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import type { GameInstall } from '@babelforge/contracts';
 import { Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
+import { HomeIntro } from '../ui/home-intro';
+import { WorkflowCards } from '../ui/workflow-cards';
 import { StateView } from '../ui/state-view';
 
 @Component({
   selector: 'bf-library',
-  imports: [StateView],
+  imports: [HomeIntro, WorkflowCards, StateView],
   template: `
-    <header class="page-head">
-      <div>
-        <h1>{{ i18n.t('library.title') }}</h1>
-        <p class="sub">{{ i18n.t('library.sub') }}</p>
-      </div>
-      <div class="actions">
-        <button type="button" class="btn" (click)="wb.loadLibrary()">{{ i18n.t('library.rescan') }}</button>
-        <button type="button" class="btn primary" [attr.aria-expanded]="adding()" (click)="toggleAdd()">
-          {{ i18n.t('library.addFolder') }}
-        </button>
-      </div>
-    </header>
+    @if (home()) {
+      <bf-home-intro [adding]="adding()" [busy]="choosing() || wb.library().phase === 'loading'" (addFolder)="toggleAdd()" />
+    } @else {
+      <header class="page-head">
+        <div>
+          <h1 tabindex="-1">{{ i18n.t('library.title') }}</h1>
+          <p class="sub">{{ i18n.t('library.sub') }}</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn" (click)="wb.loadLibrary()">{{ i18n.t('library.rescan') }}</button>
+          <button type="button" class="btn primary" [attr.aria-expanded]="adding()" (click)="toggleAdd()">
+            {{ i18n.t('library.addFolder') }}
+          </button>
+        </div>
+      </header>
+    }
 
     @if (adding()) {
-      <form class="inline-form" (submit)="$event.preventDefault(); add()">
+      <form id="folder-form" class="inline-form" (submit)="$event.preventDefault(); add()">
         <label for="folder-path">{{ i18n.t('library.pathLabel') }}</label>
-        <input id="folder-path" class="input mono" [value]="path()" (input)="path.set($any($event.target).value)" [placeholder]="i18n.t('library.pathPlaceholder')" />
-        <button type="submit" class="btn primary" [disabled]="path().trim() === ''">{{ i18n.t('library.add') }}</button>
+        <input id="folder-path" class="input mono" [value]="path()" readonly [placeholder]="i18n.t('library.pathPlaceholder')" />
+        <button #confirm type="submit" class="btn primary" [disabled]="path() === '' || wb.library().phase === 'loading'">{{ i18n.t('library.add') }}</button>
       </form>
     }
 
@@ -43,7 +49,11 @@ import { StateView } from '../ui/state-view';
       }
     }
 
-    @if (wb.library().phase === 'ready' && wb.games().length === 0) {
+    <p class="library-status" role="status">{{ added() ? i18n.t('home.added') : '' }}</p>
+
+    @if (home()) {
+      <bf-workflow-cards [hasGames]="wb.games().length > 0" />
+    } @else if (wb.library().phase === 'ready' && wb.games().length === 0) {
       <bf-state kind="empty" title="library.empty" hint="library.emptyHint" />
     }
 
@@ -90,6 +100,10 @@ import { StateView } from '../ui/state-view';
   `,
 })
 export class Library implements OnInit {
+  readonly home = input(false);
+  private readonly confirm = viewChild<ElementRef<HTMLButtonElement>>('confirm');
+  protected readonly choosing = signal(false);
+  protected readonly added = signal(false);
   protected readonly wb = inject(Workbench);
   protected readonly i18n = inject(I18nService);
   private readonly router = inject(Router);
@@ -107,18 +121,30 @@ export class Library implements OnInit {
   protected async toggleAdd(): Promise<void> {
     if (this.adding()) {
       this.adding.set(false);
+      this.path.set('');
       return;
     }
-    this.adding.set(true);
-    const picked = await this.wb.pickFolder(this.i18n.t('library.pathLabel'));
-    if (picked !== null) this.path.set(picked);
+    if (this.choosing()) return;
+    this.choosing.set(true);
+    try {
+      const picked = await this.wb.pickFolder(this.i18n.t('library.pathLabel'));
+      if (picked !== null) {
+        this.path.set(picked);
+        this.adding.set(true);
+        requestAnimationFrame(() => this.confirm()?.nativeElement.focus());
+      }
+    } finally {
+      this.choosing.set(false);
+    }
   }
 
   protected async add(): Promise<void> {
-    const p = this.path().trim();
+    const p = this.path();
     if (!p) return;
+    this.added.set(false);
     await this.wb.addFolder(p);
     if (this.wb.library().phase === 'ready') {
+      this.added.set(true);
       this.path.set('');
       this.adding.set(false);
     }

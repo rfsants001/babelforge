@@ -1,76 +1,23 @@
-.shell {
-  display: grid;
-  grid-template-columns: 236px 1fr;
-  height: 100vh;
+.shell { min-height: 100dvh; background: var(--bf-bg); }
+.top, .workflow-nav {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px;
+  padding: 8px var(--bf-gutter); border-bottom: 1px solid var(--bf-border);
 }
-
-.side {
-  display: flex;
-  flex-direction: column;
-  background: var(--bf-surface);
-  border-right: 1px solid var(--bf-border);
-  padding: 20px 0 16px;
-  overflow-y: auto;
+.top { min-height: 59px; }
+.top nav { display: flex; flex: 1; flex-wrap: wrap; gap: 4px; }
+.top a, .workflow-nav a {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 5px 10px;
+  border: 1px solid transparent; color: var(--bf-text); text-decoration: none;
 }
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--bf-font-head);
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: 0.02em;
-  padding: 0 20px 20px;
-  color: var(--bf-text);
+.top nav a:hover, .workflow-nav a:hover { background: var(--bf-surface-2); }
+.top nav a.active, .workflow-nav a.active {
+  border-color: var(--bf-control); background: var(--bf-surface); color: var(--bf-accent);
 }
-.brand svg { width: 22px; height: 22px; flex: none; }
-
-ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  flex: 1;
-}
-
-a {
-  display: block;
-  padding: 8px 20px 8px 17px;
-  border-left: 3px solid transparent;
-  color: var(--bf-text-dim);
-  text-decoration: none;
-}
-
-a:hover {
-  background: var(--bf-surface-2);
-  color: var(--bf-text);
-}
-
-a.soon { opacity: 0.6; }
-
-a.active {
-  border-left-color: var(--bf-accent);
-  background: linear-gradient(90deg, rgba(255, 157, 46, 0.16), transparent);
-  color: var(--bf-text);
-  font-weight: 600;
-}
-
-.lang {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 20px 0;
-  color: var(--bf-text-dim);
-}
-
-select {
-  background: var(--bf-surface-2);
-  color: var(--bf-text);
-  border: 1px solid var(--bf-border);
-  border-radius: var(--bf-radius);
-  padding: 4px 8px;
-}
-
-.content {
-  overflow: auto;
-}
+.top .brand { gap: 9px; padding-inline: 0; font: 600 21px/1 var(--bf-display); letter-spacing: .04em; text-transform: uppercase; }
+.brand-mark { display: grid; place-items: center; width: 26px; height: 26px; background: var(--bf-accent); color: var(--bf-accent-contrast); }
+.lang { display: flex; align-items: center; gap: 8px; color: var(--bf-text-dim); }
+select { font: inherit; min-height: 36px; background: var(--bf-bg); color: var(--bf-text); border: 1px solid var(--bf-control); padding: 4px; }
+.content { min-width: 0; }
+.skip { position: fixed; z-index: 2; inset: 8px auto auto 8px; transform: translateY(-150%); }
+.skip:focus { transform: none; }
+@media (forced-colors: active) { .top nav a.active, .workflow-nav a.active { border-color: Highlight; } }

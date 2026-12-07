@@ -1,7 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import type { BfErrorCode, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentStatus } from '@babelforge/contracts';
-import { BfFailure, CoreService, type EditorSegment } from './core.service';
-import { applyTranslation, checkTarget } from './segments';
+import { BfFailure, CoreService, type EditorSegment, type InstallerMeta } from './core.service';
 
 export type ErrorKey = BfErrorCode | 'UNKNOWN';
 export type Phase = 'idle' | 'loading' | 'ready' | 'error';
@@ -59,7 +58,10 @@ export class Workbench {
 
   private logSeq = 0;
   private starting = false;
-  private buffered: PipelineEvent[] = [];
+  readonly jobAction = signal(false);
+  readonly jobActionError = signal<ErrorKey | null>(null);
+  readonly savingSegment = signal(false);
+  readonly segmentError = signal<ErrorKey | null>(null);
 
   constructor() {
     this.core.onPipeline((e) => this.onEvent(e));
@@ -185,9 +187,10 @@ export class Workbench {
   // --- Job ---
   async translate(): Promise<void> {
     const project = this.project().data;
-    if (!project) return;
+    if (!project || this.starting || this.job()?.state === 'running' || this.job()?.state === 'paused') return;
     this.starting = true;
-    this.buffered = [];
+    this.jobAction.set(true);
+    this.jobActionError.set(null);
     try {
       const id = await this.core.startJob(project.id, 'translate');
       if (this.job()?.id !== id) this.job.set(this.newJob(id, 'translate'));
@@ -195,48 +198,61 @@ export class Workbench {
       this.job.set({ ...this.newJob('-', 'translate'), state: 'failed', error: this.fail(e) });
     } finally {
       this.starting = false;
+      this.jobAction.set(false);
     }
   }
 
-  /** O contrato não tem pause/resume: pausar segura a exibição e o replay acontece ao retomar. */
-  pause(): void {
-    this.job.update((j) => (j && j.state === 'running' ? { ...j, state: 'paused' } : j));
-  }
-
-  resume(): void {
-    const j = this.job();
-    if (!j || j.state !== 'paused') return;
-    this.job.set({ ...j, state: 'running' });
-    const pending = this.buffered;
-    this.buffered = [];
-    for (const e of pending) this.onEvent(e);
-  }
-
-  async cancel(): Promise<void> {
-    const j = this.job();
-    if (!j || (j.state !== 'running' && j.state !== 'paused')) return;
+  async controlJob(action: 'pause' | 'resume' | 'cancel'): Promise<void> {
+    const job = this.job();
+    if (!job || this.jobAction()) return;
+    this.jobAction.set(true);
+    this.jobActionError.set(null);
     try {
-      await this.core.cancelJob(j.id);
-      this.buffered = [];
-      this.job.update((x) => (x && x.state !== 'cancelled' ? { ...x, state: 'cancelled' } : x));
-    } catch (e) {
-      this.fail(e);
+      switch (action) {
+        case 'pause':
+          await this.core.pauseJob(job.id);
+          break;
+        case 'resume':
+          this.job.set({ ...job, state: 'running' });
+          if (!(await this.core.resumeJob(job.id)) && this.job()?.state === 'running') this.job.set(job);
+          break;
+        case 'cancel':
+          if (await this.core.cancelJob(job.id)) {
+            this.job.update((current) => current?.id === job.id && ['running', 'paused'].includes(current.state)
+              ? { ...current, state: 'cancelled' } : current);
+          }
+          break;
+      }
+    } catch (error) {
+      if (action === 'resume' && this.job()?.state === 'running') this.job.set(job);
+      this.jobActionError.set(this.fail(error));
+    } finally {
+      this.jobAction.set(false);
     }
   }
 
   // --- Editor ---
-  editTarget(id: string, target: string): void {
-    this.segments.update((all) =>
-      all.map((s) => (s.id === id ? { ...s, target, status: target.trim() === '' ? 'untranslated' : s.status === 'reviewed' || s.status === 'translated' ? 'draft' : s.status === 'untranslated' ? 'draft' : s.status } : s)),
-    );
-    const seg = this.segments().find((s) => s.id === id);
-    if (seg && checkTarget(seg.source, seg.target).some((i) => i.severity === 'error')) {
-      this.log('warn', 'log.issue', { id });
+  async editTarget(id: string, target: string): Promise<boolean> {
+    const projectId = this.project().data?.id;
+    if (!projectId || this.savingSegment()) return false;
+    this.savingSegment.set(true);
+    this.segmentError.set(null);
+    try {
+      const { segment, issues } = await this.core.updateSegment(projectId, id, target);
+      if (this.project().data?.id === projectId) {
+        this.segments.update((all) => all.map((s) => s.id === id ? { ...segment, issues } : s));
+      }
+      return true;
+    } catch (error) {
+      this.segmentError.set(this.fail(error));
+      return false;
+    } finally {
+      this.savingSegment.set(false);
     }
   }
 
   // --- Instalador ---
-  async buildInstaller(outputTitle: string): Promise<string | null> {
+  async buildInstaller(outputTitle: string, meta?: InstallerMeta): Promise<string | null> {
     const project = this.project().data;
     if (!project) return null;
     // A pasta de saída também precisa vir do diálogo nativo.
@@ -250,7 +266,7 @@ export class Workbench {
     if (outputDir === null) return null;
     this.installer.set({ phase: 'loading' });
     try {
-      const r = await this.core.buildInstaller(project.id, outputDir);
+      const r = await this.core.buildInstaller(project.id, outputDir, meta);
       this.installer.set({ phase: 'ready', path: r.installerPath, sha256: r.sha256 });
       this.log('info', 'log.installer', { path: r.installerPath });
     } catch (e) {
@@ -304,21 +320,16 @@ export class Workbench {
     }
 
     let job = this.job();
-    if (e.type === 'job.started' && this.starting && !job) {
+    if (e.type === 'job.started' && this.starting && job?.id !== e.jobId) {
       job = this.newJob(e.jobId, e.kind);
       this.job.set(job);
     }
     if (!job || job.id !== e.jobId) return;
-    if (job.state === 'paused') {
-      this.buffered.push(e);
-      return;
-    }
     if (job.state !== 'running') return;
 
     switch (e.type) {
       case 'job.progress': {
         this.job.set({ ...job, progress: e.progress });
-        this.segments.update((s) => applyTranslation(s, Math.floor(e.progress * s.length)));
         break;
       }
       case 'batch.done':
@@ -336,7 +347,11 @@ export class Workbench {
           const projectId = this.project().data?.id;
           if (projectId) void this.loadSegments(projectId);
         }
-        else if (e.error?.code === 'CANCELLED') this.job.set({ ...job, state: 'cancelled' });
+        else if (e.error?.code === 'CANCELLED') {
+          this.job.set({ ...job, state: e.error.hint === 'paused' ? 'paused' : 'cancelled' });
+          const projectId = this.project().data?.id;
+          if (projectId) void this.loadSegments(projectId);
+        }
         else this.job.set({ ...job, state: 'failed', error: e.error?.code ?? 'UNKNOWN' });
         break;
       default:
