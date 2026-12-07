@@ -13,8 +13,13 @@ const validRequests: Record<string, unknown> = {
   'project.open': { projectId: 'p' },
   'job.start': { projectId: 'p', kind: 'translate' },
   'job.cancel': { jobId: 'job-1' },
+  'job.pause': { jobId: 'job-1' },
+  'job.resume': { jobId: 'job-1' },
+  'segments.list': { projectId: 'p', offset: 0, limit: 10, status: 'untranslated', search: 'mock' },
+  'segments.update': { projectId: 'p', segmentId: 'strings:line-1', target: 'x' },
+  'dialog.pickFolder': {},
   'validation.list': { projectId: 'p' },
-  'installer.build': { projectId: 'p', outputDir: '/out' },
+  'installer.build': { projectId: 'p', outputDir: '/out', title: 'T', authors: ['A'], license: 'CC-BY-4.0' },
 };
 
 describe('ipc router', () => {
@@ -61,6 +66,24 @@ describe('ipc router', () => {
     expect(a.error.message).not.toContain('/home/user');
     const b = (await dispatch('job.cancel', { jobId: 'j' })) as { ok: boolean };
     expect(b.ok).toBe(false);
+  });
+
+  it('keeps the contract code of errors thrown by the core, without the original message', async () => {
+    const core = new MockCoreService();
+    const dispatch = createRouter({
+      ...core.handlers,
+      'project.open': () => {
+        throw Object.assign(new Error('failed at /home/user/x'), { code: 'BUILD_FAILED' });
+      },
+      'job.cancel': () => {
+        throw Object.assign(new Error('x'), { code: 'NOT_A_CODE' });
+      },
+    });
+    const a = (await dispatch('project.open', { projectId: 'p' })) as { error: { code: string; message: string } };
+    expect(a.error.code).toBe('BUILD_FAILED');
+    expect(a.error.message).not.toContain('/home/user');
+    const b = (await dispatch('job.cancel', { jobId: 'j' })) as { error: { code: string } };
+    expect(b.error.code).toBe('SIDECAR_FAILED');
   });
 
   it('mock job emits pipeline events and can be cancelled', async () => {

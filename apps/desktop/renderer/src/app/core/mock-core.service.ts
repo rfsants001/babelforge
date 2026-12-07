@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import type { BfError, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, ValidationIssue } from '@babelforge/contracts';
-import { BfFailure, CoreService, type EditorSegment, type NewProject } from './core.service';
+import { BfFailure, CoreService, type EditorSegment, type NewProject, type SegmentQuery, type SegmentsPage } from './core.service';
 import { generateSegments } from './segments';
 
 const NOW = '2026-12-06T12:00:00.000Z';
@@ -103,6 +103,19 @@ export class MockCoreService extends CoreService {
     this.emit({ type: 'job.finished', jobId, ok: false, error: { code: 'CANCELLED', message: 'cancelled' } });
     return true;
   }
+  async pauseJob(jobId: string): Promise<boolean> {
+    await this.enter('pauseJob');
+    this.emit({ type: 'job.finished', jobId, ok: false, error: { code: 'CANCELLED', message: 'paused', hint: 'paused' } });
+    return true;
+  }
+  async resumeJob(): Promise<boolean> {
+    await this.enter('resumeJob');
+    return true;
+  }
+  async pickFolder(): Promise<string | null> {
+    await this.enter('pickFolder');
+    return '/mock/picked';
+  }
   async validate(): Promise<ValidationIssue[]> {
     await this.enter('validate');
     return [];
@@ -114,6 +127,19 @@ export class MockCoreService extends CoreService {
   async listSegments(): Promise<EditorSegment[]> {
     await this.enter('listSegments');
     return generateSegments(this.segmentCount);
+  }
+  async listSegmentsPage(_projectId: string, query: SegmentQuery = {}): Promise<SegmentsPage> {
+    await this.enter('listSegmentsPage');
+    const all = generateSegments(this.segmentCount);
+    const q = query.search?.toLowerCase();
+    const hits = all.filter((s) => (query.status === undefined || s.status === query.status) && (q === undefined || s.source.toLowerCase().includes(q)));
+    const offset = query.offset ?? 0;
+    return { total: hits.length, offset, segments: hits.slice(offset, offset + (query.limit ?? 100)), counts: { untranslated: all.length } };
+  }
+  async updateSegment(_projectId: string, segmentId: string, target: string): Promise<{ segment: EditorSegment; issues: ValidationIssue[] }> {
+    await this.enter('updateSegment');
+    const base = generateSegments(this.segmentCount).find((s) => s.id === segmentId) ?? generateSegments(1)[0]!;
+    return { segment: { ...base, target, status: 'reviewed' }, issues: [] };
   }
   onPipeline(cb: (event: PipelineEvent) => void): () => void {
     this.listeners.add(cb);

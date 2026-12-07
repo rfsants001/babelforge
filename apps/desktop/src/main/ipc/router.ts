@@ -1,4 +1,4 @@
-import { IpcChannels, type BfError, type IpcChannel, type IpcRequest, type IpcResponse } from '@babelforge/contracts';
+import { BfErrorCodeSchema, IpcChannels, type BfError, type IpcChannel, type IpcRequest, type IpcResponse } from '@babelforge/contracts';
 
 export type ChannelHandler<C extends IpcChannel> = (req: IpcRequest<C>) => Promise<IpcResponse<C>> | IpcResponse<C>;
 
@@ -43,8 +43,11 @@ export function createRouter(handlers: HandlerMap) {
     try {
       const handler = handlers[channel] as (req: unknown) => unknown;
       out = await handler(parsed.data);
-    } catch {
-      // Detalhes internos (paths, stack) não cruzam a fronteira.
+    } catch (e) {
+      // Detalhes internos (paths, stack) não cruzam a fronteira. Só erros do core (com `code`
+      // do contrato) mantêm o código, para a UI mostrar a mensagem i18n certa.
+      const code = BfErrorCodeSchema.safeParse((e as { code?: unknown } | null)?.code);
+      if (code.success) return fail({ code: code.data, message: `${channel} failed` });
       return fail({ code: 'SIDECAR_FAILED', message: `internal error handling ${channel}` });
     }
 

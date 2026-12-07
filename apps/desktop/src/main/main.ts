@@ -1,11 +1,15 @@
 import { join } from 'node:path';
-import { BrowserWindow, app, ipcMain, protocol, safeStorage, session } from 'electron';
+import { IpcEventChannels } from '@babelforge/contracts';
+import { BrowserWindow, app, dialog, ipcMain, protocol, safeStorage, session } from 'electron';
 import { WIRE_EVENT_PREFIX, WIRE_INVOKE } from '../shared/allowlist.js';
 import { MockCoreService } from './ipc/mock-core.js';
-import { createRouter } from './ipc/router.js';
+import { RealCore } from './ipc/real-core.js';
+import { createRouter, type HandlerMap } from './ipc/router.js';
+import { openAppRuntime, providerConfigFromEnv } from './real-runtime.js';
 import { APP_ORIGIN, APP_SCHEME, buildCsp, isAppUrl } from './security.js';
 import { SecretStore } from './secrets.js';
 import { serveAppFile } from './static-server.js';
+import { packagedTools, shouldUseMockCore } from './tools.js';
 
 const BACKGROUND = '#0f1115';
 const rendererRoot = join(__dirname, '..', 'renderer');
@@ -17,6 +21,9 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow: BrowserWindow | null = null;
 
 function emitToRenderer(event: string, payload: unknown): void {
+  // Só eventos do contrato, com payload válido, chegam ao renderer.
+  const spec = Object.hasOwn(IpcEventChannels, event) ? IpcEventChannels[event as keyof typeof IpcEventChannels] : undefined;
+  if (!spec?.safeParse(payload).success) return;
   mainWindow?.webContents.send(WIRE_EVENT_PREFIX + event, payload);
 }
 
@@ -70,13 +77,32 @@ function createWindow(): BrowserWindow {
 
 app.enableSandbox();
 
-app.whenReady().then(() => {
+async function pickFolder(title?: string): Promise<string | null> {
+  const opts: Electron.OpenDialogOptions = { properties: ['openDirectory', 'createDirectory'], ...(title ? { title } : {}) };
+  const res = mainWindow ? await dialog.showOpenDialog(mainWindow, opts) : await dialog.showOpenDialog(opts);
+  return res.canceled || res.filePaths[0] === undefined ? null : res.filePaths[0];
+}
+
+/** Core real (pipeline + SQLite); o mock só existe em dev/teste com BF_MOCK_CORE=1. */
+async function createCore(): Promise<{ handlers: HandlerMap; dispose(): void | Promise<void> }> {
+  if (shouldUseMockCore(process.env, app.isPackaged)) return new MockCoreService(emitToRenderer);
+
+  const dataDir = app.getPath('userData');
+  const secrets = SecretStore.inDir(dataDir, safeStorage);
+  // Sem cofre (ou sem key salva) o provider simplesmente roda sem key (ex.: Ollama local).
+  const apiKey = await secrets.get('openai-compatible').catch(() => undefined);
+  const { runtime, tools } = openAppRuntime({
+    dataDir,
+    tools: packagedTools(process.resourcesPath, app.isPackaged),
+    providers: providerConfigFromEnv(process.env, apiKey),
+  });
+  return new RealCore({ runtime, tools, dataDir, emit: emitToRenderer, pickFolder });
+}
+
+app.whenReady().then(async () => {
   hardenSession();
 
-  // Cofre pronto para as keys dos providers (consumido pelo core real na T-035b).
-  void SecretStore.inDir(app.getPath('userData'), safeStorage);
-
-  const core = new MockCoreService(emitToRenderer);
+  const core = await createCore();
   const dispatch = createRouter(core.handlers);
 
   ipcMain.handle(WIRE_INVOKE, (event, channel: unknown, payload: unknown) => {
@@ -85,7 +111,7 @@ app.whenReady().then(() => {
     return dispatch(channel, payload);
   });
 
-  app.on('before-quit', () => core.dispose());
+  app.on('before-quit', () => void core.dispose());
 
   mainWindow = createWindow();
   mainWindow.on('closed', () => {

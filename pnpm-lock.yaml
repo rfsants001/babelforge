@@ -248,10 +248,38 @@ importers:
         version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@1.8.0))(vite@8.3.8(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.15))
 
   apps/desktop:
+    dependencies:
+      better-sqlite3:
+        specifier: ^13.2.0
+        version: 13.2.0
     devDependencies:
       '@babelforge/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@babelforge/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@babelforge/game-library':
+        specifier: workspace:*
+        version: link:../../packages/game-library
+      '@babelforge/installer-builder':
+        specifier: workspace:*
+        version: link:../../packages/installer-builder
+      '@babelforge/patch-builder':
+        specifier: workspace:*
+        version: link:../../packages/patch-builder
+      '@babelforge/provider-mock':
+        specifier: workspace:*
+        version: link:../../providers/mock
+      '@babelforge/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@babelforge/validation':
+        specifier: workspace:*
+        version: link:../../packages/validation
+      '@babelforge/workspace':
+        specifier: workspace:*
+        version: link:../../packages/workspace
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7

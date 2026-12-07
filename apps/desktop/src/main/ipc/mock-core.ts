@@ -1,4 +1,4 @@
-import type { GameInstall, PipelineEvent, ProjectManifest } from '@babelforge/contracts';
+import type { GameInstall, PipelineEvent, ProjectManifest, SegmentView } from '@babelforge/contracts';
 import type { HandlerMap } from './router.js';
 
 /**
@@ -55,6 +55,14 @@ const MOCK_PROJECT: ProjectManifest = {
   createdAt: NOW,
   updatedAt: NOW,
 };
+
+const MOCK_SEGMENTS: SegmentView[] = Array.from({ length: 60 }, (_, i) => ({
+  id: `strings:line-${i + 1}`,
+  source: `Mock line ${i + 1}, {player}.`,
+  target: '',
+  status: 'untranslated' as const,
+  file: 'data/strings.json',
+}));
 
 export type EmitEvent = (event: 'pipeline', payload: PipelineEvent) => void;
 
@@ -146,6 +154,40 @@ export class MockCoreService {
       }
       return { ok: true, value: { cancelled: timer !== undefined } };
     },
+    'job.pause': (req) => {
+      const timer = this.timers.get(req.jobId);
+      if (timer) {
+        clearTimeout(timer);
+        this.timers.delete(req.jobId);
+        this.emit('pipeline', { type: 'job.finished', jobId: req.jobId, ok: false, error: { code: 'CANCELLED', message: 'paused', hint: 'paused' } });
+      }
+      return { ok: true, value: { paused: timer !== undefined } };
+    },
+    'job.resume': (req) => {
+      this.simulate(req.jobId, 'translate');
+      return { ok: true, value: { resumed: true } };
+    },
+    'segments.list': (req) => {
+      const q = req.search?.toLowerCase();
+      const hits = MOCK_SEGMENTS.filter(
+        (s) => (req.status === undefined || s.status === req.status) && (q === undefined || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
+      );
+      return {
+        ok: true,
+        value: {
+          total: hits.length,
+          offset: req.offset,
+          segments: hits.slice(req.offset, req.offset + req.limit),
+          counts: { untranslated: MOCK_SEGMENTS.length },
+        },
+      };
+    },
+    'segments.update': (req) => {
+      const base = MOCK_SEGMENTS.find((s) => s.id === req.segmentId);
+      if (!base) return { ok: false, error: { code: 'WORKSPACE_MISSING', message: 'segment not found' } };
+      return { ok: true, value: { segment: { ...base, target: req.target, status: 'reviewed' }, issues: [] } };
+    },
+    'dialog.pickFolder': () => ({ ok: true, value: { path: '/mock/picked' } }),
     'validation.list': () => ({
       ok: true,
       value: { issues: [{ rule: 'empty-target', severity: 'warning', message: 'mock issue', segmentId: 'seg-1' }] },

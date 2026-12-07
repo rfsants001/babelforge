@@ -1,0 +1,309 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveTools } from '@babelforge/runtime';
+import { createMockProvider, type MockProviderOptions } from '@babelforge/provider-mock';
+import type { BfError, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentView, ValidationIssue } from '@babelforge/contracts';
+import type { PipelineTools } from '@babelforge/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RealCore } from '../src/main/ipc/real-core.js';
+import { createRouter } from '../src/main/ipc/router.js';
+import { openAppRuntime } from '../src/main/real-runtime.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const GAME = join(here, '../../../fixtures/fixture-game-json/game');
+const SIDECARS = join(here, '../../../sidecars');
+
+let root: string;
+let patcherExe: string;
+let patcherBin: string;
+
+/** Minimal PE stub when the cross-compiled bf-patcher.exe is not around (same trick as the runtime tests). */
+async function peStub(dir: string): Promise<string> {
+  const stub = Buffer.alloc(0x200);
+  stub.write('MZ', 0, 'latin1');
+  stub.writeUInt32LE(0x80, 0x3c);
+  stub.write('PE\0\0', 0x80, 'latin1');
+  const path = join(dir, 'bf-patcher.exe');
+  await writeFile(path, stub);
+  return path;
+}
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'bf-desktop-'));
+  const tools = resolveTools();
+  patcherExe = existsSync(tools.patcherExe) ? tools.patcherExe : await peStub(root);
+  if (tools.patcherBin && existsSync(tools.patcherBin)) patcherBin = tools.patcherBin;
+  else {
+    execFileSync('cargo', ['build', '-p', 'bf-patcher'], { cwd: SIDECARS, stdio: 'ignore' });
+    patcherBin = join(SIDECARS, 'target/debug/bf-patcher');
+  }
+}, 900_000);
+afterAll(() => rm(root, { recursive: true, force: true }));
+
+type Res<T> = { ok: true; value: T } | { ok: false; error: BfError };
+
+interface Harness {
+  core: RealCore;
+  events: PipelineEvent[];
+  dir: string;
+  /** Next folders the fake native dialog will return. */
+  folders: (string | null)[];
+  call<T>(channel: string, payload?: unknown): Promise<Res<T>>;
+  value<T>(channel: string, payload?: unknown): Promise<T>;
+  finished(jobId: string): Promise<Extract<PipelineEvent, { type: 'job.finished' }>>;
+}
+
+function setup(name: string, provider: MockProviderOptions = {}): Harness {
+  const dir = join(root, name);
+  const tools: Partial<PipelineTools> = { patcherExe, patcherBin };
+  const mock = createMockProvider(provider);
+  const { runtime, tools: resolved } = openAppRuntime({
+    dataDir: dir,
+    dbPath: ':memory:',
+    tools,
+    providerFactory: (id) => (id === 'mock' ? mock : undefined),
+  });
+  const events: PipelineEvent[] = [];
+  const folders: (string | null)[] = [];
+  const core = new RealCore({
+    runtime,
+    tools: resolved,
+    dataDir: dir,
+    emit: (_e, p) => events.push(p),
+    pickFolder: async () => folders.shift() ?? null,
+  });
+  const dispatch = createRouter(core.handlers);
+  const call = async <T>(channel: string, payload: unknown = {}): Promise<Res<T>> => (await dispatch(channel, payload)) as Res<T>;
+  const value = async <T>(channel: string, payload?: unknown): Promise<T> => {
+    const r = await call<T>(channel, payload);
+    if (!r.ok) throw new Error(`${channel}: ${r.error.code} ${r.error.message}`);
+    return r.value;
+  };
+  const finished = async (jobId: string) => {
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const e = events.find((x): x is Extract<PipelineEvent, { type: 'job.finished' }> => x.type === 'job.finished' && x.jobId === jobId);
+      if (e) return e;
+      if (Date.now() > deadline) throw new Error(`timeout waiting for job ${jobId}`);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  };
+  return { core, events, dir, folders, call, value, finished };
+}
+
+async function openProject(h: Harness): Promise<{ game: GameInstall; project: ProjectManifest }> {
+  h.folders.push(GAME);
+  expect(await h.value<{ path: string }>('dialog.pickFolder', { title: 'game' })).toEqual({ path: GAME });
+  const game = await h.value<GameInstall>('library.addManual', { path: GAME });
+  const report = await h.value<CompatibilityReport>('project.inspect', { gameId: game.id });
+  expect(report.adapterId).toBe('fixture-json');
+  const project = await h.value<ProjectManifest>('project.create', {
+    gameId: game.id,
+    adapterId: report.adapterId,
+    name: 'Fixture PT-BR',
+    sourceLang: 'en',
+    targetLang: 'pt-BR',
+    providerChain: ['mock'],
+  });
+  return { game, project };
+}
+
+const stageNames = (events: PipelineEvent[], jobId: string): string[] =>
+  events.filter((e) => e.type === 'stage.done' && e.jobId === jobId).map((e) => (e as { stage: string }).stage);
+
+describe('router + RealCore: fixture -> installer .exe (mock provider)', () => {
+  it('addManual -> inspect -> create -> jobs -> segments -> installer.build', async () => {
+    const h = setup('full');
+    try {
+      const { game, project } = await openProject(h);
+      expect(project.name).toBe('Fixture PT-BR');
+      expect((await h.value<{ games: GameInstall[] }>('library.scan')).games.map((g) => g.id)).toContain(game.id);
+      expect(await h.value<ProjectManifest>('project.open', { projectId: project.id })).toMatchObject({ id: project.id });
+
+      const run = async (kind: string): Promise<string> => {
+        const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId: project.id, kind });
+        const end = await h.finished(jobId);
+        expect(end.ok, `${kind}: ${JSON.stringify(end.error)}`).toBe(true);
+        return jobId;
+      };
+
+      const translate = await run('translate');
+      expect(stageNames(h.events, translate)).toEqual(['extract', 'translate']);
+      const seq = h.events.filter((e) => e.jobId === translate).map((e) => e.type);
+      expect(seq[0]).toBe('job.started');
+      expect(seq).toContain('stage.start');
+      expect(seq).toContain('batch.done');
+      expect(seq.at(-1)).toBe('job.finished');
+
+      const page = await h.value<{ total: number; segments: SegmentView[]; counts: Record<string, number> }>('segments.list', {
+        projectId: project.id,
+        limit: 3,
+      });
+      expect(page.total).toBeGreaterThan(0);
+      expect(page.segments.length).toBeLessThanOrEqual(3);
+      expect(page.segments.every((s) => s.target.startsWith('[pt-BR] '))).toBe(true);
+      expect(Object.values(page.counts).reduce((a, b) => a + b, 0)).toBe(page.total);
+
+      const second = await h.value<{ segments: SegmentView[] }>('segments.list', { projectId: project.id, offset: 1, limit: 1 });
+      expect(second.segments[0]?.id).toBe(page.segments[1]?.id);
+      const found = await h.value<{ total: number }>('segments.list', { projectId: project.id, search: page.segments[0]?.source.slice(0, 6) });
+      expect(found.total).toBeGreaterThan(0);
+      expect((await h.value<{ total: number }>('segments.list', { projectId: project.id, status: 'blocked' })).total).toBe(0);
+
+      const first = page.segments[0] as SegmentView;
+      const edited = await h.value<{ segment: SegmentView; issues: ValidationIssue[] }>('segments.update', {
+        projectId: project.id,
+        segmentId: first.id,
+        target: '',
+      });
+      expect(edited.segment.status).toBe('reviewed');
+      expect(edited.issues.some((i) => i.rule === 'empty-target')).toBe(true);
+      const fixed = await h.value<{ segment: SegmentView; issues: ValidationIssue[] }>('segments.update', {
+        projectId: project.id,
+        segmentId: first.id,
+        target: first.target,
+      });
+      expect(fixed.segment).toMatchObject({ status: 'reviewed', target: first.target });
+      expect(fixed.issues).toEqual([]);
+      const reread = await h.value<{ segments: SegmentView[] }>('segments.list', { projectId: project.id, limit: 1, status: 'reviewed' });
+      expect(reread.segments[0]?.id).toBe(first.id);
+      expect((await h.value<{ issues: ValidationIssue[] }>('validation.list', { projectId: project.id })).issues).toEqual([]);
+
+      await run('validate');
+      await run('apply');
+      const build = await run('build');
+      expect(stageNames(h.events, build)).toEqual(['build', 'patch']);
+
+      const outDir = join(root, 'full-out');
+      const denied = await h.call('installer.build', { projectId: project.id, outputDir: outDir, title: 'T', authors: ['A'], license: 'CC-BY-4.0' });
+      expect(denied.ok).toBe(false);
+      h.folders.push(root);
+      await h.value('dialog.pickFolder', {});
+      const built = await h.value<{ installerPath: string; sha256: string }>('installer.build', {
+        projectId: project.id,
+        outputDir: outDir,
+        title: 'Fixture PT-BR installer',
+        authors: ['Rafa', 'Fulano'],
+        license: 'CC-BY-SA-4.0',
+      });
+      expect(built.installerPath.startsWith(outDir)).toBe(true);
+      expect((await readFile(built.installerPath)).toString('latin1', 0, 2)).toBe('MZ');
+      expect(built.sha256).toMatch(/^[a-f0-9]{64}$/);
+      const manifest = await h.value<ProjectManifest>('project.open', { projectId: project.id });
+      expect(manifest.credits).toEqual({ authors: ['Rafa', 'Fulano'], translationLicense: 'CC-BY-SA-4.0' });
+    } finally {
+      await h.core.dispose();
+    }
+  }, 180_000);
+
+  it('cancels a job through its AbortController', async () => {
+    const h = setup('cancel');
+    try {
+      const { project } = await openProject(h);
+      const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId: project.id, kind: 'translate' });
+      expect(await h.value('job.cancel', { jobId })).toEqual({ cancelled: true });
+      const end = await h.finished(jobId);
+      expect(end.ok).toBe(false);
+      expect(end.error?.code).toBe('CANCELLED');
+      expect(end.error?.hint).toBeUndefined();
+      expect(await h.value('job.cancel', { jobId })).toEqual({ cancelled: false });
+    } finally {
+      await h.core.dispose();
+    }
+  });
+
+  it('pauses (cancelled event with the paused hint) and resumes the same job', async () => {
+    const h = setup('pause');
+    try {
+      const { project } = await openProject(h);
+      const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId: project.id, kind: 'translate' });
+      expect(await h.value('job.pause', { jobId })).toEqual({ paused: true });
+      const paused = await h.finished(jobId);
+      expect(paused.error).toMatchObject({ code: 'CANCELLED', hint: 'paused' });
+
+      h.events.length = 0;
+      expect(await h.value('job.resume', { jobId })).toEqual({ resumed: true });
+      const done = await h.finished(jobId);
+      expect(done.ok).toBe(true);
+      expect((await h.value<{ total: number }>('segments.list', { projectId: project.id })).total).toBeGreaterThan(0);
+      expect(await h.value('job.resume', { jobId })).toEqual({ resumed: false });
+    } finally {
+      await h.core.dispose();
+    }
+  });
+
+  it('refuses a second job on the same project while one is running', async () => {
+    const h = setup('busy');
+    try {
+      const { project } = await openProject(h);
+      const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId: project.id, kind: 'translate' });
+      const second = await h.call('job.start', { projectId: project.id, kind: 'validate' });
+      expect(second.ok).toBe(false);
+      await h.finished(jobId);
+    } finally {
+      await h.core.dispose();
+    }
+  });
+});
+
+describe('errors leave as BfError with a code', () => {
+  it('provider failure surfaces as the provider error code on job.finished and stage.error', async () => {
+    const h = setup('provider-fail', { failOnBatch: 1 });
+    try {
+      const { project } = await openProject(h);
+      const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId: project.id, kind: 'translate' });
+      const end = await h.finished(jobId);
+      expect(end.ok).toBe(false);
+      expect(end.error?.code).toBe('PROVIDER_UNAVAILABLE');
+      const stageError = h.events.find((e) => e.type === 'stage.error' && e.jobId === jobId);
+      expect(stageError).toMatchObject({ stage: 'translate', error: { code: 'PROVIDER_UNAVAILABLE' } });
+    } finally {
+      await h.core.dispose();
+    }
+  });
+
+  it('unknown ids and unapproved paths come back as coded errors', async () => {
+    const h = setup('coded');
+    try {
+      expect(await h.call('project.inspect', { gameId: 'steam:42' })).toMatchObject({ ok: false, error: { code: 'GAME_NOT_FOUND' } });
+      expect(await h.call('job.start', { projectId: 'nope', kind: 'translate' })).toMatchObject({ ok: false, error: { code: 'WORKSPACE_MISSING' } });
+      expect(await h.call('job.resume', { jobId: 'nope' })).toMatchObject({ ok: false, error: { code: 'WORKSPACE_MISSING' } });
+      expect(await h.call('segments.list', { projectId: 'nope' })).toMatchObject({ ok: false, error: { code: 'WORKSPACE_MISSING' } });
+      expect(await h.call('library.addManual', { path: GAME })).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+      expect(await h.call('library.addManual', { path: 'relative/dir' })).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+      expect(await h.value('dialog.pickFolder', {})).toEqual({ path: null });
+      expect(await h.value('job.cancel', { jobId: 'nope' })).toEqual({ cancelled: false });
+    } finally {
+      await h.core.dispose();
+    }
+  });
+
+  it('rejects invalid input on the new channels before reaching the core', async () => {
+    const h = setup('invalid');
+    try {
+      const bad: [string, unknown][] = [
+        ['segments.list', { projectId: 'p', limit: 100_000 }],
+        ['segments.list', { projectId: 'p', offset: -1 }],
+        ['segments.list', { projectId: 'p', status: 'done' }],
+        ['segments.list', { projectId: 'p', search: 'x'.repeat(201) }],
+        ['segments.update', { projectId: 'p', segmentId: 's' }],
+        ['segments.update', { projectId: 'p', segmentId: 's', target: 42 }],
+        ['job.pause', {}],
+        ['job.resume', { jobId: '' }],
+        ['dialog.pickFolder', { title: 7 }],
+        ['installer.build', { projectId: 'p', outputDir: '/o' }],
+        ['installer.build', { projectId: 'p', outputDir: '/o', title: 'T', authors: [], license: 'CC-BY-4.0' }],
+        ['installer.build', { projectId: 'p', outputDir: '/o', title: 'T', authors: ['A'], license: 'not a license!' }],
+      ];
+      for (const [channel, payload] of bad) {
+        expect(await h.call(channel, payload), `${channel} ${JSON.stringify(payload)}`).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+      }
+    } finally {
+      await h.core.dispose();
+    }
+  });
+});

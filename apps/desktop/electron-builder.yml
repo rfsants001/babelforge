@@ -7,10 +7,34 @@ files:
   - dist/main/**
   - dist/preload/**
   - dist/renderer/**
+  - dist/migrations/**
+  - dist/templates/**
+  - dist/prompts/**
   - package.json
+  # better-sqlite3 (MIT) é a única dependência de runtime fora do bundle esbuild.
+  # Usa N-API com prebuilds por plataforma: o .node é ABI-estável, funciona no Electron sem rebuild.
+  # Só os prebuilds da plataforma-alvo e o JS entram no pacote (sem fontes do SQLite).
+  - node_modules/better-sqlite3/lib/**
+  - node_modules/better-sqlite3/package.json
+  - node_modules/better-sqlite3/prebuilds/win32-x64.node
+  - node_modules/better-sqlite3/prebuilds/linux-x64.node
 asar: true
-# Tudo (main, preload, zod, contracts) já vem bundlado pelo esbuild; sem node_modules em runtime.
+# .node não carrega de dentro do asar.
+asarUnpack:
+  - node_modules/better-sqlite3/prebuilds/**
+# Se um dia o better-sqlite3 voltar a depender do ABI do Node (build nativo), trocar por
+# `npmRebuild: true` (electron-builder install-app-deps) ou @electron/rebuild.
 npmRebuild: false
+# Ferramentas do pipeline ficam fora do asar, em <resources>/bin (ver src/main/tools.ts).
+extraResources:
+  - from: ../../sidecars/target/x86_64-pc-windows-msvc/release/bf-patcher.exe
+    to: bin/bf-patcher.exe
+  # Preenchidos pelo CI Windows antes do pack: GenPat.exe e a pasta do NSIS (makensis.exe + Bin/Stubs/Plugins/Include).
+  - from: resources/tools
+    to: bin
+    filter:
+      - "**/*"
+      - "!.gitkeep"
 win:
   target:
     - nsis

@@ -1,13 +1,37 @@
 import { z } from 'zod';
-import { GameIdSchema, LangTagSchema, ProviderIdSchema, Sha256Schema, resultSchema } from './base.js';
+import { GameIdSchema, LangTagSchema, ProviderIdSchema, Sha256Schema, SpdxSchema, resultSchema } from './base.js';
 import { CompatibilityReportSchema } from './adapter.js';
 import { GameInstallSchema } from './game.js';
 import { ProjectManifestSchema } from './project.js';
 import { PipelineEventSchema } from './events.js';
+import { SegmentStatusSchema } from './segment.js';
 import { ValidationIssueSchema } from './validation.js';
 
 export const JobKindSchema = z.enum(['translate', 'validate', 'apply', 'build', 'verify', 'patch-test', 'installer']);
 export type JobKind = z.infer<typeof JobKindSchema>;
+
+/** Segment as the editor grid needs it (no hashes or token lists). */
+export const SegmentViewSchema = z.object({
+  id: z.string().min(1),
+  source: z.string(),
+  target: z.string(),
+  status: SegmentStatusSchema,
+  file: z.string(),
+  speaker: z.string().optional(),
+  issues: z.array(ValidationIssueSchema).optional(),
+});
+export type SegmentView = z.infer<typeof SegmentViewSchema>;
+
+export const SEGMENTS_MAX_PAGE = 500;
+export const SEGMENT_TARGET_MAX = 20_000;
+
+/** What the installer wizard shows. `outputDir` is chosen via `dialog.pickFolder`. */
+export const InstallerMetaSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  authors: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
+  license: SpdxSchema,
+});
+export type InstallerMeta = z.infer<typeof InstallerMetaSchema>;
 
 /**
  * IPC channel allowlist with request/response schemas. Main validates before executing.
@@ -50,12 +74,51 @@ export const IpcChannels = {
     request: z.object({ jobId: z.string().min(1) }),
     response: resultSchema(z.object({ cancelled: z.boolean() })),
   },
+  'job.pause': {
+    request: z.object({ jobId: z.string().min(1) }),
+    response: resultSchema(z.object({ paused: z.boolean() })),
+  },
+  'job.resume': {
+    request: z.object({ jobId: z.string().min(1) }),
+    response: resultSchema(z.object({ resumed: z.boolean() })),
+  },
+  'segments.list': {
+    request: z.object({
+      projectId: z.string().min(1),
+      offset: z.number().int().min(0).default(0),
+      limit: z.number().int().min(1).max(SEGMENTS_MAX_PAGE).default(100),
+      status: SegmentStatusSchema.optional(),
+      search: z.string().max(200).optional(),
+    }),
+    response: resultSchema(
+      z.object({
+        /** Matches after status/search filters. */
+        total: z.number().int().nonnegative(),
+        offset: z.number().int().nonnegative(),
+        segments: z.array(SegmentViewSchema),
+        /** Whole project, ignoring filters. */
+        counts: z.partialRecord(SegmentStatusSchema, z.number().int().nonnegative()),
+      }),
+    ),
+  },
+  'segments.update': {
+    request: z.object({
+      projectId: z.string().min(1),
+      segmentId: z.string().min(1),
+      target: z.string().max(SEGMENT_TARGET_MAX),
+    }),
+    response: resultSchema(z.object({ segment: SegmentViewSchema, issues: z.array(ValidationIssueSchema) })),
+  },
+  'dialog.pickFolder': {
+    request: z.object({ title: z.string().max(200).optional() }),
+    response: resultSchema(z.object({ path: z.string().min(1).nullable() })),
+  },
   'validation.list': {
     request: z.object({ projectId: z.string().min(1) }),
     response: resultSchema(z.object({ issues: z.array(ValidationIssueSchema) })),
   },
   'installer.build': {
-    request: z.object({ projectId: z.string().min(1), outputDir: z.string().min(1) }),
+    request: z.object({ projectId: z.string().min(1), outputDir: z.string().min(1), ...InstallerMetaSchema.shape }),
     response: resultSchema(z.object({ installerPath: z.string(), sha256: Sha256Schema })),
   },
 } as const;

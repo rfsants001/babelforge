@@ -2,6 +2,7 @@ import type {
   BfError,
   CompatibilityReport,
   GameInstall,
+  InstallerMeta,
   JobKind,
   PipelineEvent,
   ProjectManifest,
@@ -26,7 +27,7 @@ export interface NewProject {
   providerChain: string[];
 }
 
-/** Segmento como a grade do editor o vê. O contrato IPC ainda não tem canal de segmentos (T-035b). */
+/** Segmento como a grade do editor o vê (vem do canal `segments.list`). */
 export interface EditorSegment {
   id: string;
   source: string;
@@ -34,7 +35,25 @@ export interface EditorSegment {
   status: SegmentStatus;
   speaker?: string;
   file: string;
+  issues?: ValidationIssue[];
 }
+
+export interface SegmentQuery {
+  offset?: number;
+  limit?: number;
+  status?: SegmentStatus;
+  search?: string;
+}
+
+export interface SegmentsPage {
+  total: number;
+  offset: number;
+  segments: EditorSegment[];
+  /** Contagem por status do projeto inteiro, ignorando filtros. */
+  counts: Partial<Record<SegmentStatus, number>>;
+}
+
+export type { InstallerMeta };
 
 /**
  * Fronteira do renderer com o core. Os componentes só falam com este serviço:
@@ -48,7 +67,16 @@ export abstract class CoreService {
   abstract startJob(projectId: string, kind: JobKind): Promise<string>;
   abstract cancelJob(jobId: string): Promise<boolean>;
   abstract validate(projectId: string): Promise<ValidationIssue[]>;
-  abstract buildInstaller(projectId: string, outputDir: string): Promise<{ installerPath: string; sha256: string }>;
+  /** Sem `meta`, usa título, autores e licença do projeto. */
+  abstract buildInstaller(projectId: string, outputDir: string, meta?: InstallerMeta): Promise<{ installerPath: string; sha256: string }>;
+  /** Todos os segmentos do projeto (pagina o canal `segments.list` por baixo). */
   abstract listSegments(projectId: string): Promise<EditorSegment[]>;
+  abstract listSegmentsPage(projectId: string, query?: SegmentQuery): Promise<SegmentsPage>;
+  /** Grava o alvo (status vira `reviewed`), revalida no main e devolve os problemas. */
+  abstract updateSegment(projectId: string, segmentId: string, target: string): Promise<{ segment: EditorSegment; issues: ValidationIssue[] }>;
+  abstract pauseJob(jobId: string): Promise<boolean>;
+  abstract resumeJob(jobId: string): Promise<boolean>;
+  /** Diálogo nativo de pasta; `null` se o usuário cancelar. */
+  abstract pickFolder(title?: string): Promise<string | null>;
   abstract onPipeline(cb: (event: PipelineEvent) => void): () => void;
 }

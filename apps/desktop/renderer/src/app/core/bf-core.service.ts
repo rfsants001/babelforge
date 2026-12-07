@@ -1,13 +1,36 @@
 import { Injectable, inject } from '@angular/core';
-import type { IpcChannel, IpcRequest, IpcResponse, PipelineEvent } from '@babelforge/contracts';
+import type { IpcChannel, IpcRequest, IpcResponse, PipelineEvent, ProjectManifest, SegmentView } from '@babelforge/contracts';
 import { BfApiService } from '../bf-api.service';
-import { BfFailure, CoreService, type EditorSegment, type NewProject } from './core.service';
-import { generateSegments } from './segments';
+import {
+  BfFailure,
+  CoreService,
+  type EditorSegment,
+  type InstallerMeta,
+  type NewProject,
+  type SegmentQuery,
+  type SegmentsPage,
+} from './core.service';
+
+/** Mesmo teto do contrato (`SEGMENTS_MAX_PAGE`), sem importar valores de zod no bundle. */
+const PAGE = 500;
+
+function toEditor(s: SegmentView): EditorSegment {
+  return {
+    id: s.id,
+    source: s.source,
+    target: s.target,
+    status: s.status,
+    file: s.file,
+    ...(s.speaker !== undefined ? { speaker: s.speaker } : {}),
+    ...(s.issues !== undefined ? { issues: s.issues } : {}),
+  };
+}
 
 /** Implementação de produção: cada chamada vira um canal IPC do contrato (`window.bf`). */
 @Injectable()
 export class BfCoreService extends CoreService {
   private readonly api = inject(BfApiService);
+  private readonly manifests = new Map<string, ProjectManifest>();
 
   private async call<C extends IpcChannel>(channel: C, req: IpcRequest<C>): Promise<Extract<IpcResponse<C>, { ok: true }>['value']> {
     const res = (await this.api.invoke(channel, req)) as { ok: boolean; value?: unknown; error?: ConstructorParameters<typeof BfFailure>[0] };
@@ -24,8 +47,10 @@ export class BfCoreService extends CoreService {
   inspect(gameId: string) {
     return this.call('project.inspect', { gameId });
   }
-  createProject(req: NewProject) {
-    return this.call('project.create', req);
+  async createProject(req: NewProject) {
+    const manifest = await this.call('project.create', req);
+    this.manifests.set(manifest.id, manifest);
+    return manifest;
   }
   async startJob(projectId: string, kind: Parameters<CoreService['startJob']>[1]) {
     return (await this.call('job.start', { projectId, kind })).jobId;
@@ -33,16 +58,58 @@ export class BfCoreService extends CoreService {
   async cancelJob(jobId: string) {
     return (await this.call('job.cancel', { jobId })).cancelled;
   }
+  async pauseJob(jobId: string) {
+    return (await this.call('job.pause', { jobId })).paused;
+  }
+  async resumeJob(jobId: string) {
+    return (await this.call('job.resume', { jobId })).resumed;
+  }
+  async pickFolder(title?: string) {
+    return (await this.call('dialog.pickFolder', title !== undefined ? { title } : {})).path;
+  }
   async validate(projectId: string) {
     return (await this.call('validation.list', { projectId })).issues;
   }
-  buildInstaller(projectId: string, outputDir: string) {
-    return this.call('installer.build', { projectId, outputDir });
+  buildInstaller(projectId: string, outputDir: string, meta?: InstallerMeta) {
+    return this.call('installer.build', { projectId, outputDir, ...(meta ?? this.defaultMeta(projectId)) });
   }
-  /** Sem canal de segmentos no contrato ainda: fixture local até a T-035b. */
-  listSegments(): Promise<EditorSegment[]> {
-    return Promise.resolve(generateSegments(2400));
+
+  /** Quando a tela não informa metadados, usa o que o projeto já declara. */
+  private defaultMeta(projectId: string): InstallerMeta {
+    const m = this.manifests.get(projectId);
+    const authors = m?.credits.authors.filter((a) => a.trim() !== '') ?? [];
+    return {
+      title: m?.name ?? 'Babelforge translation',
+      authors: authors.length > 0 ? authors : ['Babelforge'],
+      license: m?.credits.translationLicense ?? 'CC-BY-4.0',
+    };
   }
+
+  async listSegmentsPage(projectId: string, query: SegmentQuery = {}): Promise<SegmentsPage> {
+    const r = await this.call('segments.list', {
+      projectId,
+      offset: query.offset ?? 0,
+      limit: query.limit ?? 100,
+      ...(query.status !== undefined ? { status: query.status } : {}),
+      ...(query.search !== undefined ? { search: query.search } : {}),
+    });
+    return { total: r.total, offset: r.offset, counts: r.counts, segments: r.segments.map(toEditor) };
+  }
+
+  async listSegments(projectId: string): Promise<EditorSegment[]> {
+    const out: EditorSegment[] = [];
+    for (;;) {
+      const page = await this.listSegmentsPage(projectId, { offset: out.length, limit: PAGE });
+      out.push(...page.segments);
+      if (page.segments.length === 0 || out.length >= page.total) return out;
+    }
+  }
+
+  async updateSegment(projectId: string, segmentId: string, target: string) {
+    const r = await this.call('segments.update', { projectId, segmentId, target });
+    return { segment: toEditor(r.segment), issues: r.issues };
+  }
+
   onPipeline(cb: (event: PipelineEvent) => void): () => void {
     return this.api.on('pipeline', (payload) => {
       // O main já valida o evento com o schema Zod; aqui só o formato mínimo (sem zod no bundle).
