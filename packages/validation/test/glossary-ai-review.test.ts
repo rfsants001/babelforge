@@ -27,6 +27,18 @@ describe('glossary rule', () => {
     expect(glossaryRule.check(seg('Lady Ysolde waits.', 'Lady Ysolde espera.'), glossary)).toEqual([]);
   });
 
+  it('a longer term covers the shorter one inside it (longest match first)', () => {
+    const g = ctx({
+      glossary: [
+        { term: 'Hero', translation: 'herói', caseSensitive: false, kind: 'other' },
+        { term: 'Hero of Ashford', caseSensitive: true, kind: 'name' },
+      ],
+    });
+    expect(glossaryRule.check(seg('Open for the <b>Hero of Ashford</b>.', 'Abra para o <b>Hero of Ashford</b>.'), g)).toEqual([]);
+    // fora do termo maior, o menor continua valendo
+    expect(glossaryRule.check(seg('The Hero of Ashford is no hero.', 'O Hero of Ashford não é nada.'), g)).toHaveLength(1);
+  });
+
   it('never blocks apply', () => {
     const issues = validateSegments([seg('a writ', 'um mandado')], glossary);
     expect(issues.every((i) => i.severity === 'warning')).toBe(true);

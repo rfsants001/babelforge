@@ -10,6 +10,7 @@ For each item, compare `target` with `source` and decide:
 - `"ok"` when the translation is correct and natural, even if you would have worded it differently. Pure style preferences are NOT defects.
 - When `verdict` is `"fix"`, give `suggestion` (the full corrected target text, keeping every protected token exactly) and a short `comment` naming the defect.
 - When `verdict` is `"ok"`, you may add a short `comment` only for a noteworthy minor nuance; otherwise omit it.
+- Write every `comment` in the TARGET language: it is shown to the person editing the translation.
 - Use `context` (speaker, scene, notes) and `styleGuide` when present.
 
 OUTPUT FORMAT

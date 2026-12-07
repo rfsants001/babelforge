@@ -1,6 +1,6 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import type { BfError, GlossaryEntry, PipelineEvent, Result } from '@babelforge/contracts';
+import type { BfError, GlossaryEntry, PipelineEvent, Result, ValidationIssue } from '@babelforge/contracts';
 import { createLogger, type PipelineRequest, type PipelineResult, type StageName } from '@babelforge/core';
 import { createRuntime, type ProviderConfig, type Runtime } from '@babelforge/runtime';
 import { Args, parse, UsageError } from './args.js';
@@ -234,10 +234,31 @@ async function runPipelineCommand(command: string, args: Args, io: CliIo, out: O
       const from = target.existing ? (isPipeline ? (args.stage('from') ?? 'extract') : stageFrom) : 'inspect';
       result = await rt.pipeline.run(request(args, target, from, to), opts);
     }
-    return result.ok ? out.ok(command, result.value, summarize(result.value)) : out.fail(command, result.error);
+    if (!result.ok) return out.fail(command, result.error);
+    const lines = summarize(result.value);
+    // validate/review: no modo texto lista os problemas (o --json já aponta o arquivo em artifacts).
+    if ((command === 'validate' || command === 'review') && result.value.validation?.issues) lines.push(...issueLines(result.value.projectDir));
+    return out.ok(command, result.value, lines);
   } finally {
     rt.close();
   }
+}
+
+const MAX_ISSUE_LINES = 50;
+
+function issueLines(projectDir: string): string[] {
+  let issues: ValidationIssue[];
+  try {
+    issues = (JSON.parse(readFileSync(join(projectDir, '.babelforge', 'validation.json'), 'utf8')) as { issues: ValidationIssue[] }).issues;
+  } catch {
+    return [];
+  }
+  const lines = issues.slice(0, MAX_ISSUE_LINES).flatMap((i) => [
+    `  [${i.severity}] ${i.rule} ${i.segmentId}: ${i.message}`,
+    ...(i.suggestion ? [`      sugestão: ${i.suggestion}`] : []),
+  ]);
+  if (issues.length > MAX_ISSUE_LINES) lines.push(`  ... e mais ${issues.length - MAX_ISSUE_LINES} (use --json ou abra .babelforge/validation.json)`);
+  return lines;
 }
 
 async function runInspect(args: Args, io: CliIo, out: Output, signal: AbortSignal): Promise<number> {
