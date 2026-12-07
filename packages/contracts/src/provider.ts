@@ -28,6 +28,8 @@ export const TranslationRequestSchema = z.object({
     source: z.string(),
     context: SegmentContextSchema,
     protectedTokens: z.array(z.string()),
+    /** Correction re-prompt only: the rejected target and the validation messages it must fix. */
+    correction: z.object({ previousAttempt: z.string(), issues: z.array(z.string()) }).optional(),
   })),
   glossary: z.array(GlossaryEntrySchema),
   characters: z.array(CharacterSchema),

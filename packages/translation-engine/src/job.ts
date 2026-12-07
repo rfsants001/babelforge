@@ -6,8 +6,10 @@ import {
   type TranslationProvider,
   type TranslationRequest,
   type Usage,
+  type ValidationIssue,
 } from '@babelforge/contracts';
 import { planBatches, type PlanOptions, type PlannedBatch } from './batching.js';
+import { correctBatch, type CorrectionOptions } from './correction.js';
 import type { JobEvent, TranslationStores } from './stores.js';
 import { addUsage, applyTargets, checkItems, translateBatch } from './translate-batch.js';
 
@@ -21,6 +23,8 @@ export interface RunTranslationJobOptions extends PlanOptions {
   stores: TranslationStores;
   signal?: AbortSignal;
   onEvent?: (event: JobEvent) => void;
+  /** When set, translated segments are validated and `error`s go through the bounded correction loop. */
+  validation?: CorrectionOptions;
   promptVersion?: string;
   now?: () => string;
 }
@@ -32,6 +36,10 @@ export interface JobStats {
   /** Batches skipped because a done checkpoint (with cached result) already existed. */
   resumed: number;
   cacheHits: number;
+  /** Segments left `blocked` after the correction retries were exhausted. */
+  blocked: number;
+  /** Correction re-prompt calls made to the provider. */
+  corrections: number;
   usage?: Usage;
 }
 
@@ -90,7 +98,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
   const attempts = new Map(stores.checkpoints.listByJob(jobId).map((c) => [c.batchId, c.attempts]));
 
   const translatedById = new Map<string, Segment>();
-  const stats: JobStats = { total: batches.length, translated: 0, resumed: 0, cacheHits: 0 };
+  const stats: JobStats = { total: batches.length, translated: 0, resumed: 0, cacheHits: 0, blocked: 0, corrections: 0 };
   const outcome = (status: JobOutcome['status'], error?: BfError): JobOutcome => ({
     status,
     ...(error ? { error } : {}),
@@ -112,6 +120,8 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
     let model: string;
     let source: 'provider' | 'cache' | 'checkpoint';
     let usage: Usage | undefined;
+    let issuesById: Map<string, ValidationIssue[]> | undefined;
+    let blockedIds: ReadonlySet<string> = new Set();
 
     if (cached) {
       ({ items, model } = cached);
@@ -131,9 +141,25 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
       }
       ({ items, model } = res.value);
       usage = res.value.usage;
+      if (opts.validation) {
+        const fixed = await correctBatch(
+          provider, batch.batchId, batch.segments, items, opts, opts.validation, signal,
+          (p) => onEvent?.({ type: 'correction.progress', jobId, ...p }),
+        );
+        if (!fixed.ok) {
+          stores.checkpoints.upsert({ jobId, batchId: batch.batchId, state: 'failed', attempts: tries, usage: null });
+          return outcome(fixed.error.code === 'CANCELLED' ? 'cancelled' : 'failed', fixed.error);
+        }
+        items = fixed.value.items;
+        issuesById = fixed.value.issues;
+        blockedIds = fixed.value.blockedIds;
+        stats.corrections += fixed.value.attempts;
+        usage = addUsage(usage, fixed.value.usage);
+      }
       source = 'provider';
       stats.translated += 1;
-      stores.cache.set(key, JSON.stringify({ items, model, ...(usage ? { usage } : {}) }));
+      // Batches with blocked segments are not cached, so a re-run tries to correct them again.
+      if (blockedIds.size === 0) stores.cache.set(key, JSON.stringify({ items, model, ...(usage ? { usage } : {}) }));
       if (usage) {
         stores.usage.add({ jobId, provider: provider.info.id, model, at: now(), ...usage });
         const total = addUsage(stats.usage, usage);
@@ -142,7 +168,16 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
       stores.checkpoints.upsert({ jobId, batchId: batch.batchId, state: 'done', attempts: tries, usage: usage ?? null });
     }
 
-    const applied = applyTargets(batch.segments, items, `${provider.info.id}/${model}`);
+    const applied = applyTargets(batch.segments, items, `${provider.info.id}/${model}`).map((s) => {
+      const issues = issuesById?.get(s.id);
+      const blocked = blockedIds.has(s.id);
+      if (blocked) stats.blocked += 1;
+      return {
+        ...s,
+        ...(blocked ? { status: 'blocked' as const } : {}),
+        ...(issues?.length ? { issues } : {}),
+      };
+    });
     for (const s of applied) translatedById.set(s.id, s);
     finished += 1;
     onEvent?.({

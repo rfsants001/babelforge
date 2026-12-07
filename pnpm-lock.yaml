@@ -396,6 +396,9 @@ importers:
       '@babelforge/storage':
         specifier: workspace:*
         version: link:../storage
+      '@babelforge/validation':
+        specifier: workspace:*
+        version: link:../validation
     devDependencies:
       '@babelforge/provider-mock':
         specifier: workspace:*

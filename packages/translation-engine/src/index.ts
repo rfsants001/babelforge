@@ -13,3 +13,5 @@ export type {
   UsageRecord,
   UsageStore,
 } from './stores.js';
+export { correctBatch, DEFAULT_MAX_RETRIES } from './correction.js';
+export type { CorrectedBatch, CorrectionOptions, CorrectionProgress } from './correction.js';

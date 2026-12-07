@@ -52,4 +52,13 @@ export type JobEvent =
       segments: Segment[];
       usage?: Usage;
     }
+  | {
+      type: 'correction.progress';
+      jobId: string;
+      batchId: string;
+      attempt: number;
+      maxRetries: number;
+      /** Segments re-prompted in this attempt. */
+      pending: number;
+    }
   | { type: 'job.progress'; jobId: string; done: number; total: number; fraction: number };

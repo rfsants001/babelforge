@@ -59,6 +59,24 @@
             "items": {
               "type": "string"
             }
+          },
+          "correction": {
+            "type": "object",
+            "properties": {
+              "previousAttempt": {
+                "type": "string"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "previousAttempt",
+              "issues"
+            ]
           }
         },
         "required": [
