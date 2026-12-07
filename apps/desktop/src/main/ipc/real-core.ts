@@ -45,7 +45,8 @@ const fail = (error: BfError): { ok: false; error: BfError } => ({ ok: false, er
 
 /** Estágios que cada tipo de job percorre (todos rodam no mesmo pipeline do core). */
 export const JOB_STAGES: Record<JobKind, readonly [StageName, StageName]> = {
-  translate: ['extract', 'translate'],
+  // A revisão por IA só roda quando o projeto tem revisor; sem ele o estágio não faz nada.
+  translate: ['extract', 'review'],
   validate: ['validate', 'validate'],
   apply: ['apply', 'apply'],
   build: ['build', 'patch'],
@@ -250,12 +251,10 @@ export class RealCore {
             (req.status === undefined || s.status === req.status) &&
             (!q || s.id.toLowerCase().includes(q) || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
         );
-        return {
-          total: hits.length,
-          offset: req.offset,
-          segments: hits.slice(req.offset, req.offset + req.limit).map(toView),
-          counts,
-        };
+        // Avisos atuais da página (glossário, revisão por IA com sugestão...), como no segments.update.
+        const ctx = await this.validationContext(await this.projectDirOf(req.projectId));
+        const page = hits.slice(req.offset, req.offset + req.limit).map((s) => toView({ ...s, issues: validateSegments([s], ctx) }));
+        return { total: hits.length, offset: req.offset, segments: page, counts };
       }),
 
     'segments.update': (req) =>
@@ -293,6 +292,66 @@ export class RealCore {
         const projectDir = await this.projectDirOf(req.projectId);
         const index = await this.segmentIndex(projectDir);
         return { issues: validateSegments(index.segments, await this.validationContext(projectDir)) };
+      }),
+
+    'project.updateSettings': (req) =>
+      this.guard('WORKSPACE_MISSING', async () => {
+        const projectDir = await this.projectDirOf(req.projectId);
+        this.assertIdle(projectDir);
+        const current = await this.readManifest(projectDir);
+        const { reviewer: _old, ...translation } = current.translation;
+        void _old;
+        const reviewer = req.reviewer === undefined ? current.translation.reviewer : (req.reviewer ?? undefined);
+        const manifest = ProjectManifestSchema.parse({
+          ...current,
+          translation: {
+            ...translation,
+            ...(reviewer !== undefined ? { reviewer } : {}),
+            ...(req.styleGuide !== undefined ? { styleGuide: req.styleGuide } : {}),
+          },
+          updatedAt: new Date().toISOString(),
+        });
+        await writeJson(join(projectDir, 'babelforge.project.json'), manifest);
+        return manifest;
+      }),
+
+    'glossary.list': (req) =>
+      this.guard('WORKSPACE_MISSING', async () => {
+        const r = await this.pipeline.glossary.list(await this.projectDirOf(req.projectId));
+        if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
+        return r.value;
+      }),
+
+    'glossary.suggest': (req) =>
+      this.guard('PROVIDER_UNAVAILABLE', async () => {
+        const projectDir = await this.projectDirOf(req.projectId);
+        this.assertIdle(projectDir);
+        // O glossário vem antes da tradução: extrai os textos se ainda não foram extraídos (incremental).
+        const extracted = await this.pipeline.run({ projectDir, from: 'extract', to: 'extract' });
+        if (!extracted.ok) throw new CoreError(extracted.error.code, extracted.error.message, extracted.error.hint);
+        this.segCache.delete(projectDir);
+        const r = await this.pipeline.glossary.suggest(projectDir, req.providerId);
+        if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
+        return r.value;
+      }),
+
+    'glossary.accept': (req) =>
+      this.guard('WORKSPACE_MISSING', async () => {
+        const projectDir = await this.projectDirOf(req.projectId);
+        this.assertIdle(projectDir);
+        const r = await this.pipeline.glossary.accept(projectDir, req.terms);
+        if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
+        this.segCache.delete(projectDir);
+        return r.value;
+      }),
+
+    'glossary.save': (req) =>
+      this.guard('VALIDATION_FAILED', async () => {
+        const projectDir = await this.projectDirOf(req.projectId);
+        this.assertIdle(projectDir);
+        const r = await this.pipeline.glossary.save(projectDir, req.entries);
+        if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
+        return { glossary: r.value };
       }),
 
     'provider.status': (req) =>

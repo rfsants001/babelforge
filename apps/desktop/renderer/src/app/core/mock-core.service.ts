@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import type { BfError, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, ProviderStatus, ValidationIssue } from '@babelforge/contracts';
-import { BfFailure, CoreService, type EditorSegment, type NewProject, type SegmentQuery, type SegmentsPage } from './core.service';
+import { BfFailure, CoreService, type EditorSegment, type GlossaryEntry, type GlossaryState, type ProjectSettings, type NewProject, type SegmentQuery, type SegmentsPage } from './core.service';
 import { checkTarget, generateSegments } from './segments';
 
 const NOW = '2026-12-06T12:00:00.000Z';
@@ -115,6 +115,43 @@ export class MockCoreService extends CoreService {
   async pickFolder(): Promise<string | null> {
     this.calls.push('pickFolder');
     return '/mock/picked';
+  }
+  glossary: GlossaryEntry[] = [];
+  glossarySuggestions: GlossaryEntry[] = [];
+  reviewer: string | undefined;
+  async updateProjectSettings(_projectId: string, settings: ProjectSettings): Promise<ProjectManifest> {
+    await this.enter('updateProjectSettings');
+    if (settings.reviewer !== undefined) this.reviewer = settings.reviewer ?? undefined;
+    const base = await this.createProject({ gameId: 'steam:1', adapterId: 'fixture-json', name: 'Mock', sourceLang: 'en', targetLang: 'pt-BR', providerChain: ['ollama'] });
+    return {
+      ...base,
+      translation: { ...base.translation, ...(this.reviewer ? { reviewer: this.reviewer } : {}), ...(settings.styleGuide !== undefined ? { styleGuide: settings.styleGuide } : {}) },
+    };
+  }
+  async listGlossary(): Promise<GlossaryState> {
+    await this.enter('listGlossary');
+    return { glossary: this.glossary, suggestions: this.glossarySuggestions, ...(this.glossarySuggestions.length ? { suggestedBy: 'mock' } : {}) };
+  }
+  async suggestGlossary(): Promise<{ candidates: number; suggestions: GlossaryEntry[] }> {
+    await this.enter('suggestGlossary');
+    this.glossarySuggestions = [
+      { term: 'Velmora', kind: 'place', caseSensitive: true },
+      { term: 'writ', translation: 'salvo-conduto', kind: 'item', caseSensitive: false },
+    ];
+    return { candidates: 2, suggestions: this.glossarySuggestions };
+  }
+  async acceptGlossary(_projectId: string, terms?: string[]): Promise<{ added: GlossaryEntry[]; remaining: number }> {
+    await this.enter('acceptGlossary');
+    const want = terms ? new Set(terms) : undefined;
+    const added = this.glossarySuggestions.filter((s) => !want || want.has(s.term));
+    this.glossary = [...this.glossary, ...added];
+    this.glossarySuggestions = this.glossarySuggestions.filter((s) => !added.includes(s));
+    return { added, remaining: this.glossarySuggestions.length };
+  }
+  async saveGlossary(_projectId: string, entries: GlossaryEntry[]): Promise<GlossaryEntry[]> {
+    await this.enter('saveGlossary');
+    this.glossary = entries;
+    return entries;
   }
   /** Os testes trocam para simular IA fora do ar ou modelo não baixado. */
   providerState: ProviderStatus['status'] = 'ready';

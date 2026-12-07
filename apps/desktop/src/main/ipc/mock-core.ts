@@ -1,4 +1,4 @@
-import type { GameInstall, PipelineEvent, ProjectManifest, SegmentView } from '@babelforge/contracts';
+import type { GameInstall, GlossaryEntry, PipelineEvent, ProjectManifest, SegmentView } from '@babelforge/contracts';
 import type { HandlerMap } from './router.js';
 
 /**
@@ -68,6 +68,8 @@ export type EmitEvent = (event: 'pipeline', payload: PipelineEvent) => void;
 
 export class MockCoreService {
   private jobSeq = 0;
+  private glossary: GlossaryEntry[] = [];
+  private suggestions: GlossaryEntry[] = [];
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly emit: EmitEvent = () => undefined) {}
@@ -192,6 +194,40 @@ export class MockCoreService {
       ok: true,
       value: { issues: [{ rule: 'empty-target', severity: 'warning', message: 'mock issue', segmentId: 'seg-1' }] },
     }),
+    'project.updateSettings': (req) => {
+      const { reviewer: _old, ...translation } = MOCK_PROJECT.translation;
+      void _old;
+      return {
+        ok: true,
+        value: {
+          ...MOCK_PROJECT,
+          translation: {
+            ...translation,
+            ...(req.reviewer ? { reviewer: req.reviewer } : {}),
+            ...(req.styleGuide !== undefined ? { styleGuide: req.styleGuide } : {}),
+          },
+        },
+      };
+    },
+    'glossary.list': () => ({ ok: true, value: { glossary: this.glossary, suggestions: this.suggestions, ...(this.suggestions.length ? { suggestedBy: 'mock' } : {}) } }),
+    'glossary.suggest': () => {
+      this.suggestions = [
+        { term: 'Velmora', kind: 'place', caseSensitive: true },
+        { term: 'writ', translation: 'salvo-conduto', kind: 'item', caseSensitive: false },
+      ];
+      return { ok: true, value: { candidates: 2, suggestions: this.suggestions } };
+    },
+    'glossary.accept': (req) => {
+      const want = req.terms ? new Set(req.terms) : undefined;
+      const added = this.suggestions.filter((s) => (want ? want.has(s.term) : true) && !this.glossary.some((g) => g.term === s.term));
+      this.glossary = [...this.glossary, ...added];
+      this.suggestions = want === undefined ? [] : this.suggestions.filter((s) => !want.has(s.term));
+      return { ok: true, value: { added, remaining: this.suggestions.length } };
+    },
+    'glossary.save': (req) => {
+      this.glossary = req.entries;
+      return { ok: true, value: { glossary: this.glossary } };
+    },
     'provider.status': (req) => ({ ok: true, value: { providerId: req.providerId, model: 'mock-1', status: 'ready' } }),
     'installer.build': (req) => ({
       ok: true,

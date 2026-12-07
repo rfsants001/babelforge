@@ -21,6 +21,11 @@ const validRequests: Record<string, unknown> = {
   'validation.list': { projectId: 'p' },
   'provider.status': { providerId: 'ollama' },
   'installer.build': { projectId: 'p', outputDir: '/out', title: 'T', authors: ['A'], license: 'CC-BY-4.0' },
+  'project.updateSettings': { projectId: 'p', reviewer: 'codex', styleGuide: 'Trate o jogador por você.' },
+  'glossary.list': { projectId: 'p' },
+  'glossary.suggest': { projectId: 'p', providerId: 'mock' },
+  'glossary.accept': { projectId: 'p' },
+  'glossary.save': { projectId: 'p', entries: [{ term: 'writ', translation: 'salvo-conduto', caseSensitive: false, kind: 'item' }] },
 };
 
 describe('ipc router', () => {

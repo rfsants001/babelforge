@@ -5,7 +5,9 @@ import {
   BfFailure,
   CoreService,
   type EditorSegment,
+  type GlossaryEntry,
   type InstallerMeta,
+  type ProjectSettings,
   type NewProject,
   type SegmentQuery,
   type SegmentsPage,
@@ -66,6 +68,21 @@ export class BfCoreService extends CoreService {
   }
   async pickFolder(title?: string) {
     return (await this.call('dialog.pickFolder', title !== undefined ? { title } : {})).path;
+  }
+  updateProjectSettings(projectId: string, settings: ProjectSettings) {
+    return this.call('project.updateSettings', { projectId, ...settings });
+  }
+  listGlossary(projectId: string) {
+    return this.call('glossary.list', { projectId });
+  }
+  suggestGlossary(projectId: string, providerId: string) {
+    return this.call('glossary.suggest', { projectId, providerId });
+  }
+  acceptGlossary(projectId: string, terms?: string[]) {
+    return this.call('glossary.accept', { projectId, ...(terms ? { terms } : {}) });
+  }
+  async saveGlossary(projectId: string, entries: GlossaryEntry[]) {
+    return (await this.call('glossary.save', { projectId, entries })).glossary;
   }
   providerStatus(providerId: string) {
     return this.call('provider.status', { providerId });

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { GameIdSchema, LangTagSchema, ProviderIdSchema, Sha256Schema, SpdxSchema, resultSchema } from './base.js';
 import { CompatibilityReportSchema } from './adapter.js';
 import { GameInstallSchema } from './game.js';
-import { ProjectManifestSchema } from './project.js';
+import { GlossaryEntrySchema, ProjectManifestSchema } from './project.js';
 import { PipelineEventSchema } from './events.js';
 import { SegmentStatusSchema } from './segment.js';
 import { ValidationIssueSchema } from './validation.js';
@@ -124,6 +124,36 @@ export const IpcChannels = {
   'validation.list': {
     request: z.object({ projectId: z.string().min(1) }),
     response: resultSchema(z.object({ issues: z.array(ValidationIssueSchema) })),
+  },
+  /** Project settings the UI can change: AI reviewer (null = no review) and style guide. */
+  'project.updateSettings': {
+    request: z.object({
+      projectId: z.string().min(1),
+      reviewer: ProviderIdSchema.nullable().optional(),
+      styleGuide: z.string().max(4000).optional(),
+    }),
+    response: resultSchema(ProjectManifestSchema),
+  },
+  'glossary.list': {
+    request: z.object({ projectId: z.string().min(1) }),
+    response: resultSchema(
+      z.object({ glossary: z.array(GlossaryEntrySchema), suggestions: z.array(GlossaryEntrySchema), suggestedBy: z.string().optional() }),
+    ),
+  },
+  /** Asks the provider for a proposal (candidates + 2 example lines each); nothing enters the glossary yet. */
+  'glossary.suggest': {
+    request: z.object({ projectId: z.string().min(1), providerId: z.string().min(1).max(200) }),
+    response: resultSchema(z.object({ candidates: z.number().int().nonnegative(), suggestions: z.array(GlossaryEntrySchema) })),
+  },
+  /** Moves suggestions into glossary.json: all of them, or only `terms`. */
+  'glossary.accept': {
+    request: z.object({ projectId: z.string().min(1), terms: z.array(z.string().min(1).max(200)).max(500).optional() }),
+    response: resultSchema(z.object({ added: z.array(GlossaryEntrySchema), remaining: z.number().int().nonnegative() })),
+  },
+  /** Replaces the whole glossary (editor). */
+  'glossary.save': {
+    request: z.object({ projectId: z.string().min(1), entries: z.array(GlossaryEntrySchema).max(5000) }),
+    response: resultSchema(z.object({ glossary: z.array(GlossaryEntrySchema) })),
   },
   'provider.status': {
     request: z.object({ providerId: z.string().min(1).max(200) }),

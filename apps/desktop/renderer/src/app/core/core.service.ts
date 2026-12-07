@@ -2,6 +2,7 @@ import type {
   BfError,
   CompatibilityReport,
   GameInstall,
+  GlossaryEntry,
   InstallerMeta,
   JobKind,
   PipelineEvent,
@@ -54,7 +55,20 @@ export interface SegmentsPage {
   counts: Partial<Record<SegmentStatus, number>>;
 }
 
-export type { InstallerMeta, ProviderStatus };
+export type { GlossaryEntry, InstallerMeta, ProviderStatus };
+
+export interface GlossaryState {
+  glossary: GlossaryEntry[];
+  /** Proposta da IA ainda não aceita. */
+  suggestions: GlossaryEntry[];
+  suggestedBy?: string;
+}
+
+export interface ProjectSettings {
+  /** Provider que revisa a tradução; `null` desliga a revisão por IA. */
+  reviewer?: string | null;
+  styleGuide?: string;
+}
 
 /**
  * Fronteira do renderer com o core. Os componentes só falam com este serviço:
@@ -81,5 +95,14 @@ export abstract class CoreService {
   abstract pickFolder(title?: string): Promise<string | null>;
   /** Prontidão do provider de IA (`ready`, `unreachable`, `model_missing`, `unconfigured`); responde em até ~5 s. */
   abstract providerStatus(providerId: string): Promise<ProviderStatus>;
+  /** Revisor por IA e guia de estilo do projeto. */
+  abstract updateProjectSettings(projectId: string, settings: ProjectSettings): Promise<ProjectManifest>;
+  abstract listGlossary(projectId: string): Promise<GlossaryState>;
+  /** Pede uma proposta de glossário à IA (extrai os textos antes, se preciso). Nada entra sem `acceptGlossary`. */
+  abstract suggestGlossary(projectId: string, providerId: string): Promise<{ candidates: number; suggestions: GlossaryEntry[] }>;
+  /** Aceita todas as sugestões, ou só `terms`. */
+  abstract acceptGlossary(projectId: string, terms?: string[]): Promise<{ added: GlossaryEntry[]; remaining: number }>;
+  /** Substitui o glossário inteiro (editor). */
+  abstract saveGlossary(projectId: string, entries: GlossaryEntry[]): Promise<GlossaryEntry[]>;
   abstract onPipeline(cb: (event: PipelineEvent) => void): () => void;
 }

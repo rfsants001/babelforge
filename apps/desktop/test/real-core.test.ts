@@ -133,7 +133,7 @@ describe('router + RealCore: fixture -> installer .exe (mock provider)', () => {
       };
 
       const translate = await run('translate');
-      expect(stageNames(h.events, translate)).toEqual(['extract', 'translate']);
+      expect(stageNames(h.events, translate)).toEqual(['extract', 'translate', 'review']);
       const seq = h.events.filter((e) => e.jobId === translate).map((e) => e.type);
       expect(seq[0]).toBe('job.started');
       expect(seq).toContain('stage.start');
@@ -245,6 +245,38 @@ describe('router + RealCore: fixture -> installer .exe (mock provider)', () => {
       const second = await h.call('job.start', { projectId: project.id, kind: 'validate' });
       expect(second.ok).toBe(false);
       await h.finished(jobId);
+    } finally {
+      await h.core.dispose();
+    }
+  });
+});
+
+describe('router + RealCore: glossary and project settings (T-052/T-053)', () => {
+  it('suggests, accepts and saves the glossary; the editor page shows the glossary warning', async () => {
+    const h = setup('glossary');
+    try {
+      const { project } = await openProject(h);
+      const projectId = project.id;
+      const sug = await h.value<{ candidates: number; suggestions: { term: string }[] }>('glossary.suggest', { projectId, providerId: 'mock' });
+      expect(sug.candidates).toBeGreaterThan(0);
+      expect(await h.value<{ glossary: unknown[] }>('glossary.list', { projectId })).toMatchObject({ glossary: [], suggestedBy: 'mock' });
+      const acc = await h.value<{ added: { term: string }[] }>('glossary.accept', { projectId, terms: ['writ'] });
+      expect(acc.added.map((e) => e.term)).toEqual(['writ']);
+
+      const settings = await h.value<ProjectManifest>('project.updateSettings', { projectId, styleGuide: 'Trate o jogador por você, sem marcar gênero.' });
+      expect(settings.translation.styleGuide).toContain('sem marcar gênero');
+      const cleared = await h.value<ProjectManifest>('project.updateSettings', { projectId, reviewer: 'mock' });
+      expect(cleared.translation.reviewer).toBe('mock');
+      expect((await h.value<ProjectManifest>('project.updateSettings', { projectId, reviewer: null })).translation.reviewer).toBeUndefined();
+
+      const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId, kind: 'translate' });
+      expect((await h.finished(jobId)).ok).toBe(true);
+      const page = await h.value<{ segments: SegmentView[] }>('segments.list', { projectId, search: 'writ', offset: 0, limit: 50 });
+      expect(page.segments.length).toBeGreaterThan(0);
+      expect(page.segments.flatMap((s) => s.issues ?? [])).toContainEqual(expect.objectContaining({ rule: 'glossary', severity: 'warning' }));
+
+      const saved = await h.call('glossary.save', { projectId, entries: [{ term: 'x', caseSensitive: false, kind: 'other' }, { term: 'X', caseSensitive: false, kind: 'other' }] });
+      expect(saved).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
     } finally {
       await h.core.dispose();
     }
