@@ -227,7 +227,7 @@ export class RealCore {
       this.guard('WORKSPACE_MISSING', async () => {
         const view = this.pipeline.jobs.get(req.jobId);
         if (!view) throw new CoreError('WORKSPACE_MISSING', `job not found: ${req.jobId}`);
-        if (this.running.has(req.jobId)) throw new CoreError('VALIDATION_FAILED', 'job is already running');
+        if (this.running.has(req.jobId)) throw new CoreError('JOB_ALREADY_RUNNING', 'job is already running');
         if (view.status === 'completed') return { resumed: false };
         this.assertIdle(view.projectDir);
         this.launch(req.jobId, view.projectDir, (opts) => this.pipeline.resume(req.jobId, opts));
@@ -348,6 +348,12 @@ export class RealCore {
     job.done = run({
       signal: ac.signal,
       onEvent: (e) => {
+        // O job sai de `running` ANTES do evento terminal chegar à UI: quem reage a
+        // `job.finished` (ex.: retomar/iniciar outro job) não pode cair em "já rodando".
+        if (e.type === 'job.finished' && this.running.get(jobId) === job) {
+          this.running.delete(jobId);
+          this.segCache.delete(projectDir);
+        }
         // Pausa = cancelamento retomável; a dica deixa a UI diferenciar os dois.
         if (e.type === 'job.finished' && job.paused && e.error?.code === 'CANCELLED') {
           this.emit('pipeline', { ...e, error: { ...e.error, hint: 'paused' } });
@@ -358,14 +364,14 @@ export class RealCore {
     })
       .catch(() => undefined)
       .finally(() => {
-        this.running.delete(jobId);
+        if (this.running.get(jobId) === job) this.running.delete(jobId);
         this.segCache.delete(projectDir);
       });
   }
 
   private assertIdle(projectDir: string): void {
     for (const job of this.running.values()) {
-      if (job.projectDir === projectDir) throw new CoreError('VALIDATION_FAILED', 'a job is already running for this project');
+      if (job.projectDir === projectDir) throw new CoreError('JOB_ALREADY_RUNNING', 'a job is already running for this project');
     }
   }
 
@@ -411,7 +417,7 @@ export class RealCore {
 
   /** Caminho vindo do renderer só vale se estiver dentro de uma pasta escolhida no diálogo nativo (PathGuard). */
   private async assertApproved(path: string): Promise<void> {
-    if (!isAbsolute(path)) throw new CoreError('VALIDATION_FAILED', 'path must be absolute');
+    if (!isAbsolute(path)) throw new CoreError('PATH_NOT_APPROVED', 'path must be absolute');
     const target = resolve(path);
     // 1) lexical: só cria algo se já estiver sob uma pasta aprovada; 2) realpath (symlink/junction) via PathGuard.
     const lexical = this.approved.some((root) => {
@@ -424,7 +430,7 @@ export class RealCore {
         if (await PathGuard.isInside(root, target)) return;
       }
     }
-    throw new CoreError('VALIDATION_FAILED', 'path was not selected through the folder dialog', 'use dialog.pickFolder first');
+    throw new CoreError('PATH_NOT_APPROVED', 'path was not selected through the folder dialog', 'use dialog.pickFolder first');
   }
 
   // --- segmentos ----------------------------------------------------------

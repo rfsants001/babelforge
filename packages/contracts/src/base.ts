@@ -41,6 +41,8 @@ export const BfErrorCodeSchema = z.enum([
   'SIDECAR_FAILED', 'CANCELLED',
   // Model replied but violated the strict JSON protocol (bad JSON, missing/extra/duplicate ids).
   'PROVIDER_BAD_RESPONSE',
+  // Desktop/core: a job is already running for the project; path not approved via the folder dialog.
+  'JOB_ALREADY_RUNNING', 'PATH_NOT_APPROVED',
 ]);
 export type BfErrorCode = z.infer<typeof BfErrorCodeSchema>;
 

@@ -276,7 +276,9 @@
               "INSTALLER_FAILED",
               "SIDECAR_FAILED",
               "CANCELLED",
-              "PROVIDER_BAD_RESPONSE"
+              "PROVIDER_BAD_RESPONSE",
+              "JOB_ALREADY_RUNNING",
+              "PATH_NOT_APPROVED"
             ]
           },
           "message": {

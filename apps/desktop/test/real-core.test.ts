@@ -273,8 +273,8 @@ describe('errors leave as BfError with a code', () => {
       expect(await h.call('job.start', { projectId: 'nope', kind: 'translate' })).toMatchObject({ ok: false, error: { code: 'WORKSPACE_MISSING' } });
       expect(await h.call('job.resume', { jobId: 'nope' })).toMatchObject({ ok: false, error: { code: 'WORKSPACE_MISSING' } });
       expect(await h.call('segments.list', { projectId: 'nope' })).toMatchObject({ ok: false, error: { code: 'WORKSPACE_MISSING' } });
-      expect(await h.call('library.addManual', { path: GAME })).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
-      expect(await h.call('library.addManual', { path: 'relative/dir' })).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+      expect(await h.call('library.addManual', { path: GAME })).toMatchObject({ ok: false, error: { code: 'PATH_NOT_APPROVED' } });
+      expect(await h.call('library.addManual', { path: 'relative/dir' })).toMatchObject({ ok: false, error: { code: 'PATH_NOT_APPROVED' } });
       expect(await h.value('dialog.pickFolder', {})).toEqual({ path: null });
       expect(await h.value('job.cancel', { jobId: 'nope' })).toEqual({ cancelled: false });
     } finally {
