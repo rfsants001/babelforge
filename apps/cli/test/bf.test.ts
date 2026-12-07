@@ -64,7 +64,7 @@ describe('bf pipeline (binary)', () => {
     expect(r.stderr).toBe('');
     expect(r.result).toMatchObject({ type: 'result', ok: true, command: 'pipeline', exitCode: 0 });
     const stages = r.lines.filter((l) => l['type'] === 'stage.start').map((l) => l['stage']);
-    expect(stages).toEqual(['inspect', 'project', 'extract', 'translate', 'validate', 'apply', 'build', 'patch', 'verify', 'installer']);
+    expect(stages).toEqual(['inspect', 'project', 'extract', 'translate', 'review', 'validate', 'apply', 'build', 'patch', 'verify', 'installer']);
     expect(r.lines[0]).toMatchObject({ type: 'job.started' });
     expect(r.lines.at(-2)).toMatchObject({ type: 'job.finished', ok: true });
     const exe = r.result.data.artifacts.installerFile as string;
@@ -126,5 +126,30 @@ describe('bf exit codes', () => {
     const help = bf('--help');
     expect(help.code).toBe(0);
     expect(help.stdout).toContain('Exit codes');
+  });
+});
+
+describe('bf glossary (binary)', () => {
+  const gwork = (): string => join(root, 'gwork');
+
+  it('suggest accepts the game folder, creates the project and nothing enters the glossary before accept', () => {
+    const s = bf('glossary', 'suggest', '-p', FIXTURE, '--work', gwork(), '--provider', 'mock', '--json');
+    expect(s.code).toBe(0);
+    expect(s.result.data.candidates).toBeGreaterThan(0);
+    expect(s.result.data.suggestions.length).toBeGreaterThan(0);
+    const before = bf('glossary', 'list', '-p', gwork(), '--json');
+    expect(before.result.data.glossary).toEqual([]);
+    expect(before.result.data.suggestions.length).toBe(s.result.data.suggestions.length);
+
+    const a = bf('glossary', 'accept', '-p', gwork(), '--all', '--json');
+    expect(a.code).toBe(0);
+    expect(a.result.data.remaining).toBe(0);
+    const after = bf('glossary', 'list', '-p', gwork(), '--json');
+    expect(after.result.data.glossary.length).toBe(a.result.data.added.length);
+  }, 120_000);
+
+  it('list/accept without an existing project is a usage error', () => {
+    expect(bf('glossary', 'list', '-p', join(root, 'nope')).code).toBe(2);
+    expect(bf('glossary', 'accept', '-p', FIXTURE, '--work', join(root, 'nope'), '--all').code).toBe(2);
   });
 });

@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import type { BfError, PipelineEvent, Result } from '@babelforge/contracts';
+import type { BfError, GlossaryEntry, PipelineEvent, Result } from '@babelforge/contracts';
 import { createLogger, type PipelineRequest, type PipelineResult, type StageName } from '@babelforge/core';
 import { createRuntime, type ProviderConfig, type Runtime } from '@babelforge/runtime';
 import { Args, parse, UsageError } from './args.js';
@@ -21,18 +21,22 @@ Uso: bf <comando> [-p <projeto|jogo>] [opções]   (todos aceitam --json)
   inspect   <jogo>                               engine, adapter e relatório de compatibilidade
   extract   -p <proj>                            extrai segmentos
   translate -p <proj> [--provider id] [--batch N] [--resume [--job id]]
+  review    -p <proj> --reviewer id              revisão por IA (outro modelo); vira aviso com sugestão
   validate  -p <proj>                            regras de validação (bloqueantes impedem o apply)
   build     -p <proj>                            apply + build + verify do adapter
   patch     -p <proj> [--out <dir>]              gera o .bfpatch
   installer -p <proj> [--out <arquivo.exe>]      verifica o patch numa cópia e gera o instalador
   pipeline  -p <proj> [--to <estágio>] [--resume] ciclo completo (padrão: --to installer)
   jobs      [-p <proj>] [<id>]                   estado dos jobs (SQLite)
+  glossary  list|suggest|accept -p <proj>        glossário: suggest --provider id; accept [--term T]... | --all
 
 -p aceita um projeto (babelforge.project.json) ou a pasta de um jogo; nesse caso o workspace
 vai para --work <dir> (padrão ./.babelforge/projects/<jogo>) e os estágios anteriores rodam antes.
-Estágios: inspect project extract translate validate apply build patch verify installer.
+Estágios: inspect project extract translate review validate apply build patch verify installer
+(review só roda com --reviewer ou um revisor salvo no projeto).
 
 Opções: --source en --target pt-BR --provider mock|openai-compatible|claude-code|codex --base-url --model
+        --reviewer id --style-guide "texto" (ficam salvos no projeto)
         --api-key-env VAR --batch N --retries N --author nome --anchor arquivo --db arquivo
         --genpat/--makensis/--patcher-exe/--patcher-bin caminho  --verbose  --json
 
@@ -52,6 +56,7 @@ const hasProject = (dir: string): boolean => existsSync(join(dir, 'babelforge.pr
 const STAGE_COMMANDS: Record<string, [StageName, StageName]> = {
   extract: ['extract', 'extract'],
   translate: ['translate', 'translate'],
+  review: ['review', 'review'],
   validate: ['validate', 'validate'],
   build: ['apply', 'build'],
   patch: ['patch', 'patch'],
@@ -173,6 +178,8 @@ async function resolveTarget(args: Args, io: CliIo, opts: { inspectFallback: boo
 
 function request(args: Args, target: Target, from: StageName | undefined, to: StageName): PipelineRequest {
   const provider = args.str('provider');
+  const reviewer = args.str('reviewer');
+  const styleGuide = args.str('style-guide');
   const batch = args.int('batch', 1);
   const retries = args.int('retries', 0);
   const authors = args.list('author');
@@ -184,6 +191,8 @@ function request(args: Args, target: Target, from: StageName | undefined, to: St
     ...(target.gamePath ? { gamePath: target.gamePath } : {}),
     languages: { source: args.str('source') ?? 'en', target: args.str('target') ?? 'pt-BR' },
     ...(provider ? { provider } : {}),
+    ...(reviewer ? { reviewer } : {}),
+    ...(styleGuide !== undefined ? { styleGuide } : {}),
     ...(from ? { from } : {}),
     to,
     ...(batch !== undefined ? { batchSize: batch } : {}),
@@ -198,6 +207,7 @@ function request(args: Args, target: Target, from: StageName | undefined, to: St
 function summarize(r: PipelineResult): string[] {
   const lines = [`job ${r.jobId}: ${r.stages.length ? r.stages.join(' > ') : 'nada a fazer'}`];
   if (r.translation) lines.push(`tradução: ${r.translation.translated} lote(s) novos, ${r.translation.resumed} retomados, ${r.translation.cacheHits} do cache`);
+  if (r.review) lines.push(`revisão (${r.review.reviewer}): ${r.review.reviewed} segmento(s), ${r.review.flagged} com sugestão de correção`);
   if (r.validation) lines.push(`validação: ${r.validation.issues} problema(s), ${r.validation.blocked} bloqueado(s)`);
   if (r.artifacts.patchFile) lines.push(`patch: ${r.artifacts.patchFile}`);
   if (r.artifacts.installerFile) lines.push(`instalador: ${r.artifacts.installerFile}`);
@@ -284,6 +294,58 @@ async function runJobs(args: Args, io: CliIo, out: Output): Promise<number> {
   }
 }
 
+async function runGlossary(args: Args, io: CliIo, out: Output, signal: AbortSignal): Promise<number> {
+  const sub = args.positionals[0] ?? 'list';
+  // suggest aceita a pasta do jogo (cria o projeto em --work); list/accept exigem projeto existente.
+  const target = await resolveTarget(args, io, { inspectFallback: true, positional: false });
+  if (!target || (!target.existing && (sub !== 'suggest' || !target.gamePath))) {
+    return out.usage('glossary', 'glossary exige -p <projeto> (ou a pasta do jogo, no suggest)');
+  }
+  const { projectDir } = target;
+  const rt = openRuntime(args, io, ':memory:');
+  try {
+    const g = rt.pipeline.glossary;
+    const show = (e: GlossaryEntry): string =>
+      `${e.term} -> ${e.translation ?? '(não traduzir)'}  [${e.kind}]${e.notes ? `  ${e.notes}` : ''}`;
+    if (sub === 'list') {
+      const r = await g.list(projectDir);
+      if (!r.ok) return out.fail('glossary', r.error);
+      return out.ok('glossary', r.value, [
+        `glossário (${r.value.glossary.length}):`,
+        ...r.value.glossary.map((e) => `  ${show(e)}`),
+        ...(r.value.suggestions.length ? [`sugestões pendentes de ${r.value.suggestedBy} (${r.value.suggestions.length}):`, ...r.value.suggestions.map((e) => `  ${show(e)}`)] : []),
+      ]);
+    }
+    if (sub === 'suggest') {
+      const provider = args.str('provider');
+      if (!provider) return out.usage('glossary', 'glossary suggest exige --provider <id>');
+      // O glossário vem antes da tradução: extrai os textos se preciso (incremental).
+      const extracted = await rt.pipeline.run(
+        target.existing ? { projectDir, from: 'extract', to: 'extract' } : request(args, target, 'inspect', 'extract'),
+        { signal },
+      );
+      if (!extracted.ok) return out.fail('glossary', extracted.error);
+      const r = await g.suggest(projectDir, provider, signal);
+      if (!r.ok) return out.fail('glossary', r.error);
+      return out.ok('glossary', r.value, [
+        `${r.value.candidates} candidato(s) enviados; ${r.value.suggestions.length} sugestão(ões):`,
+        ...r.value.suggestions.map((e) => `  ${show(e)}`),
+        'nada entrou no glossário ainda: revise e rode `bf glossary accept -p <proj> --all` ou `--term <termo>`',
+      ]);
+    }
+    if (sub === 'accept') {
+      const terms = args.list('term');
+      if (!args.flag('all') && terms.length === 0) return out.usage('glossary', 'glossary accept exige --all ou --term <termo>');
+      const r = await g.accept(projectDir, args.flag('all') ? undefined : terms);
+      if (!r.ok) return out.fail('glossary', r.error);
+      return out.ok('glossary', r.value, [`${r.value.added.length} termo(s) adicionados; ${r.value.remaining} sugestão(ões) pendentes`]);
+    }
+    return out.usage('glossary', `subcomando desconhecido: ${sub} (list|suggest|accept)`);
+  } finally {
+    rt.close();
+  }
+}
+
 /** Runs one invocation and returns the process exit code. Never throws. */
 export async function runCli(argv: readonly string[], io: CliIo, signal: AbortSignal = new AbortController().signal): Promise<number> {
   const wantsJson = argv.includes('--json');
@@ -304,9 +366,11 @@ export async function runCli(argv: readonly string[], io: CliIo, signal: AbortSi
       case 'scan': return await runScan(args, io, out, signal);
       case 'inspect': return await runInspect(args, io, out, signal);
       case 'jobs': return await runJobs(args, io, out);
+      case 'glossary': return await runGlossary(args, io, out, signal);
       case 'pipeline':
       case 'extract':
       case 'translate':
+      case 'review':
       case 'validate':
       case 'build':
       case 'patch':
