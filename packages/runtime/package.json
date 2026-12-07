@@ -24,6 +24,7 @@
     "@babelforge/contracts": "workspace:*",
     "@babelforge/core": "workspace:*",
     "@babelforge/engine-detector": "workspace:*",
+    "@babelforge/provider-cli-agent": "workspace:*",
     "@babelforge/provider-mock": "workspace:*",
     "@babelforge/provider-openai-compatible": "workspace:*",
     "@babelforge/storage": "workspace:*"

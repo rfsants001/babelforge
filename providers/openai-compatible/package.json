@@ -12,15 +12,15 @@
     }
   },
   "files": [
-    "dist",
-    "prompts"
+    "dist"
   ],
   "scripts": {
     "build": "tsc -b",
     "test": "vitest run"
   },
   "dependencies": {
-    "@babelforge/contracts": "workspace:*"
+    "@babelforge/contracts": "workspace:*",
+    "@babelforge/provider-kit": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

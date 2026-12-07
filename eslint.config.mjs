@@ -12,9 +12,9 @@ const adapterProviderRule = {
     {
       patterns: [
         {
-          // Só contracts e adapter-kit entre os pacotes do workspace.
-          group: [BF, '!@babelforge/contracts', '!@babelforge/adapter-kit'],
-          message: 'adapters/providers só podem importar @babelforge/contracts e @babelforge/adapter-kit.',
+          // Só contracts e os kits entre os pacotes do workspace.
+          group: [BF, '!@babelforge/contracts', '!@babelforge/adapter-kit', '!@babelforge/provider-kit'],
+          message: 'adapters/providers só podem importar @babelforge/contracts, @babelforge/adapter-kit e @babelforge/provider-kit.',
         },
         {
           group: ['**/packages/*', '**/apps/*', '**/adapters/*', '**/providers/*'],

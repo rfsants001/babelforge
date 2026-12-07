@@ -12,6 +12,7 @@
     { "path": "../engine-detector" },
     { "path": "../storage" },
     { "path": "../../adapters/fixture-json" },
+    { "path": "../../providers/cli-agent" },
     { "path": "../../providers/mock" },
     { "path": "../../providers/openai-compatible" }
   ]

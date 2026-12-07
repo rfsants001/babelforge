@@ -35,7 +35,7 @@ await build({ ...common, entryPoints: [`${root}src/preload/preload.ts`], outfile
 const assets = {
   migrations: `${repo}packages/storage/migrations`,
   templates: `${repo}packages/installer-builder/templates`,
-  prompts: `${repo}providers/openai-compatible/prompts`,
+  prompts: `${repo}packages/provider-kit/prompts`,
 };
 for (const [name, from] of Object.entries(assets)) {
   await mkdir(`${root}dist/${name}`, { recursive: true });

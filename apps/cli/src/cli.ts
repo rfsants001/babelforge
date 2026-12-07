@@ -32,7 +32,7 @@ Uso: bf <comando> [-p <projeto|jogo>] [opções]   (todos aceitam --json)
 vai para --work <dir> (padrão ./.babelforge/projects/<jogo>) e os estágios anteriores rodam antes.
 Estágios: inspect project extract translate validate apply build patch verify installer.
 
-Opções: --source en --target pt-BR --provider mock|openai-compatible --base-url --model
+Opções: --source en --target pt-BR --provider mock|openai-compatible|claude-code|codex --base-url --model
         --api-key-env VAR --batch N --retries N --author nome --anchor arquivo --db arquivo
         --genpat/--makensis/--patcher-exe/--patcher-bin caminho  --verbose  --json
 
@@ -110,7 +110,13 @@ interface Target {
 
 function providerConfig(args: Args, env: NodeJS.ProcessEnv): ProviderConfig {
   const model = args.str('model');
-  if (args.str('provider') !== 'openai-compatible' && model === undefined) return {};
+  const provider = args.str('provider');
+  const timeoutMs = args.int('timeout-ms', 1);
+  // Agentes CLI: usam o login/assinatura do próprio CLI; aqui só modelo e timeout.
+  if (provider === 'claude-code' || provider === 'codex') {
+    return { cliAgents: { [provider]: { ...(model ? { model } : {}), ...(timeoutMs ? { timeoutMs } : {}) } } };
+  }
+  if (provider !== 'openai-compatible' && model === undefined) return {};
   if (model === undefined) throw new UsageError('--provider openai-compatible exige --model');
   const baseUrl = args.str('base-url');
   const keyVar = args.str('api-key-env');
@@ -119,7 +125,7 @@ function providerConfig(args: Args, env: NodeJS.ProcessEnv): ProviderConfig {
   return {
     openaiCompatible: {
       model,
-      timeoutMs: args.int('timeout-ms', 1) ?? 120_000,
+      timeoutMs: timeoutMs ?? 120_000,
       ...(baseUrl ? { baseUrl } : {}),
       ...(apiKey ? { apiKey } : {}),
     },

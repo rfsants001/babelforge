@@ -12,6 +12,7 @@ import {
   type PipelineTools,
 } from '@babelforge/core';
 import { createDefaultRegistry } from '@babelforge/engine-detector';
+import { createCliAgentProvider, type CliAgentOptions, type CliAgentProfile } from '@babelforge/provider-cli-agent';
 import { createMockProvider, type MockProviderOptions } from '@babelforge/provider-mock';
 import { createOpenAICompatibleProvider, type OpenAICompatibleOptions } from '@babelforge/provider-openai-compatible';
 import { openDatabase } from '@babelforge/storage';
@@ -24,7 +25,12 @@ import { openDatabase } from '@babelforge/storage';
 export interface ProviderConfig {
   mock?: MockProviderOptions;
   openaiCompatible?: OpenAICompatibleOptions;
+  /** Agentes CLI da assinatura da pessoa (`claude-code`, `codex`): sempre disponíveis, isto só ajusta modelo/timeout. */
+  cliAgents?: Partial<Record<CliAgentProfile, Omit<CliAgentOptions, 'profile'>>>;
 }
+
+/** Um lote de agente CLI leva bem mais que uma chamada HTTP (o CLI sobe, autentica e raciocina). */
+export const CLI_AGENT_TIMEOUT_MS = 300_000;
 
 /** One instance per id for the lifetime of the factory, so stateful providers (mock call counts) behave. */
 export function createProviderFactory(config: ProviderConfig = {}): (id: string) => TranslationProvider | undefined {
@@ -35,6 +41,8 @@ export function createProviderFactory(config: ProviderConfig = {}): (id: string)
     let provider: TranslationProvider | undefined;
     if (id === 'mock') provider = createMockProvider(config.mock);
     else if (id === 'openai-compatible' && config.openaiCompatible) provider = createOpenAICompatibleProvider(config.openaiCompatible);
+    else if (id === 'claude-code' || id === 'codex')
+      provider = createCliAgentProvider({ timeoutMs: CLI_AGENT_TIMEOUT_MS, ...config.cliAgents?.[id], profile: id });
     if (provider) cache.set(id, provider);
     return provider;
   };

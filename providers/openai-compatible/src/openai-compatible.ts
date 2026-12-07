@@ -1,7 +1,4 @@
-import { readFileSync } from 'node:fs';
 import {
-  TranslationResponseSchema,
-  type BfError,
   type HealthCheckResult,
   type ProviderInfo,
   type Result,
@@ -10,9 +7,9 @@ import {
   type TranslationResponse,
   type Usage,
 } from '@babelforge/contracts';
+import { buildUserMessage, estimateTokens, fail, readTranslation, SYSTEM_PROMPT } from '@babelforge/provider-kit';
 
-export const PROMPT_VERSION = 'translate.v1';
-const SYSTEM_PROMPT = readFileSync(new URL(`../prompts/${PROMPT_VERSION}.md`, import.meta.url), 'utf8').trim();
+export { parseModelJson, PROMPT_VERSION } from '@babelforge/provider-kit';
 
 export interface OpenAICompatibleOptions {
   /** Default: Ollama local. */
@@ -45,42 +42,6 @@ export function isLocalBaseUrl(baseUrl: string): boolean {
   const a = Number(m[1]);
   const b = Number(m[2]);
   return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
-}
-
-function fail(code: BfError['code'], message: string, hint?: string): Result<never> {
-  return { ok: false, error: hint ? { code, message, hint } : { code, message } };
-}
-
-/** Extracts a JSON value from model text, tolerating ```json fences and surrounding prose. */
-export function parseModelJson(text: string): unknown {
-  const trimmed = text.trim();
-  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
-  const candidates = [fence?.[1]?.trim(), trimmed];
-  const first = trimmed.indexOf('{');
-  const last = trimmed.lastIndexOf('}');
-  if (first >= 0 && last > first) candidates.push(trimmed.slice(first, last + 1));
-  for (const c of candidates) {
-    if (!c) continue;
-    try {
-      return JSON.parse(c) as unknown;
-    } catch {
-      /* try next candidate */
-    }
-  }
-  throw new Error('resposta do modelo não contém JSON válido');
-}
-
-/** Game text goes in as DATA inside a JSON document (SECURITY T5). */
-function buildUserMessage(req: TranslationRequest): string {
-  return JSON.stringify({
-    sourceLang: req.sourceLang,
-    targetLang: req.targetLang,
-    styleGuide: req.styleGuide,
-    glossary: req.glossary,
-    characters: req.characters,
-    previousTranslations: req.previousTranslations,
-    segments: req.segments,
-  });
 }
 
 function readUsage(body: unknown): Usage | undefined {
@@ -136,9 +97,6 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
     }
   }
 
-  const estimate = (req: TranslationRequest): number =>
-    Math.ceil((SYSTEM_PROMPT.length + buildUserMessage(req).length) / 4);
-
   return {
     info,
 
@@ -186,39 +144,9 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
         ?.content;
       if (typeof content !== 'string') return fail('PROVIDER_BAD_RESPONSE', 'resposta sem choices[0].message.content');
 
-      let parsed: unknown;
-      try {
-        parsed = parseModelJson(content);
-      } catch (e) {
-        return fail('PROVIDER_BAD_RESPONSE', e instanceof Error ? e.message : 'JSON inválido');
-      }
-
-      const usage = readUsage(res.value);
-      const candidate = TranslationResponseSchema.safeParse({
-        batchId: req.batchId,
-        items: (parsed as { items?: unknown } | null)?.items,
-        model: options.model,
-        ...(usage ? { usage } : {}),
-      });
-      if (!candidate.success) {
-        return fail('PROVIDER_BAD_RESPONSE', `JSON fora do schema: ${candidate.error.issues[0]?.message ?? 'inválido'}`);
-      }
-
-      const expected = new Set(req.segments.map((s) => s.id));
-      const seen = new Set<string>();
-      const problems: string[] = [];
-      for (const item of candidate.data.items) {
-        if (!expected.has(item.id)) problems.push(`id extra: ${item.id}`);
-        else if (seen.has(item.id)) problems.push(`id duplicado: ${item.id}`);
-        seen.add(item.id);
-      }
-      for (const id of expected) if (!seen.has(id)) problems.push(`id faltando: ${id}`);
-      if (problems.length > 0) {
-        return fail('PROVIDER_BAD_RESPONSE', problems.slice(0, 5).join('; '), 'o engine tenta de novo com lote menor');
-      }
-      return { ok: true, value: candidate.data };
+      return readTranslation(req, content, options.model, readUsage(res.value));
     },
 
-    estimateTokens: estimate,
+    estimateTokens,
   };
 }
