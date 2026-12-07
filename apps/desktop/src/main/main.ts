@@ -9,7 +9,7 @@ import { openAppRuntime, providerConfigFromEnv } from './real-runtime.js';
 import { APP_ORIGIN, APP_SCHEME, buildCsp, isAppUrl } from './security.js';
 import { SecretStore } from './secrets.js';
 import { serveAppFile } from './static-server.js';
-import { packagedTools, shouldUseMockCore } from './tools.js';
+import { packagedTools, shouldMockProvider, shouldUseMockCore } from './tools.js';
 
 const BACKGROUND = '#0f1115';
 const rendererRoot = join(__dirname, '..', 'renderer');
@@ -95,6 +95,7 @@ async function createCore(): Promise<{ handlers: HandlerMap; dispose(): void | P
     dataDir,
     tools: packagedTools(process.resourcesPath, app.isPackaged),
     providers: providerConfigFromEnv(process.env, apiKey),
+    mockProvider: shouldMockProvider(process.env, app.isPackaged),
   });
   return new RealCore({ runtime, tools, dataDir, emit: emitToRenderer, pickFolder });
 }

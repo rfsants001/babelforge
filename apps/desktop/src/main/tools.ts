@@ -29,3 +29,8 @@ export function packagedTools(
 export function shouldUseMockCore(env: NodeJS.ProcessEnv, isPackaged: boolean): boolean {
   return !isPackaged && env['BF_MOCK_CORE'] === '1';
 }
+
+/** Provider mock no lugar do `ollama` da UI: só em dev/teste com BF_MOCK_PROVIDER=1 (smoke E2E). */
+export function shouldMockProvider(env: NodeJS.ProcessEnv, isPackaged: boolean): boolean {
+  return !isPackaged && env['BF_MOCK_PROVIDER'] === '1';
+}

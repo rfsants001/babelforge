@@ -12,6 +12,8 @@ export interface RealRuntimeOptions {
   logger?: Logger;
   /** Padrão `<dataDir>/babelforge.db`; `:memory:` nos testes. */
   dbPath?: string;
+  /** Só dev/teste (smoke E2E): o id `ollama` da UI passa a apontar para o provider `mock`. */
+  mockProvider?: boolean;
 }
 
 /**
@@ -23,7 +25,7 @@ export function openAppRuntime(o: RealRuntimeOptions): { runtime: Runtime; tools
   const runtime = createRuntime({
     dbPath: o.dbPath ?? join(o.dataDir, 'babelforge.db'),
     tools,
-    providerFactory: aliasProviders(o.providerFactory ?? createProviderFactory(o.providers)),
+    providerFactory: aliasProviders(o.providerFactory ?? createProviderFactory(o.providers), o.mockProvider === true),
     ...(o.logger ? { logger: o.logger } : {}),
   });
   return { runtime, tools };
@@ -44,6 +46,8 @@ export function providerConfigFromEnv(env: NodeJS.ProcessEnv, apiKey?: string): 
 /** Ids da UI (`ollama`, `openai-compatible:lmstudio`) apontam para o provider openai-compatible configurado. */
 export function aliasProviders(
   base: (id: string) => TranslationProvider | undefined,
+  mockForUi = false,
 ): (id: string) => TranslationProvider | undefined {
+  if (mockForUi) return (id) => base(id === 'ollama' || id.startsWith('openai-compatible:') ? 'mock' : id);
   return (id) => base(id) ?? (id === 'ollama' || id.startsWith('openai-compatible:') ? base('openai-compatible') : undefined);
 }

@@ -307,7 +307,8 @@ export class RealCore {
             updatedAt: new Date().toISOString(),
           }),
         );
-        const patched = await this.pipeline.run({ projectDir, from: 'patch', to: 'patch' });
+        // A UI só dispara `translate`: validate/apply/build ainda não rodaram, então o patch parte de `validate`.
+        const patched = await this.pipeline.run({ projectDir, from: 'validate', to: 'patch' });
         if (!patched.ok) throw new CoreError(patched.error.code, patched.error.message, patched.error.hint);
         const { patchFile } = PatchInfoSchema.parse(await readJson(join(projectDir, '.babelforge', 'patch.json')));
 

@@ -15,7 +15,8 @@
     "test": "vitest run",
     "dev": "pnpm run build && electron .",
     "pack:linux": "pnpm run build && electron-builder --linux dir",
-    "pack:win": "pnpm run build && electron-builder --win nsis"
+    "pack:win": "pnpm run build && electron-builder --win nsis",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0"
@@ -30,6 +31,7 @@
     "@babelforge/runtime": "workspace:*",
     "@babelforge/validation": "workspace:*",
     "@babelforge/workspace": "workspace:*",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^22.20.7",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",

@@ -113,7 +113,7 @@ export class MockCoreService extends CoreService {
     return true;
   }
   async pickFolder(): Promise<string | null> {
-    await this.enter('pickFolder');
+    this.calls.push('pickFolder');
     return '/mock/picked';
   }
   async validate(): Promise<ValidationIssue[]> {

@@ -3,9 +3,9 @@ import { dirname, join } from 'node:path';
 
 /** Subconjunto de `safeStorage` do Electron (injetável em testes). */
 export interface SafeStorageLike {
-  isEncryptionAvailable(): boolean;
-  encryptString(plain: string): Buffer;
-  decryptString(cipher: Buffer): string;
+  isAsyncEncryptionAvailable(): Promise<boolean>;
+  encryptStringAsync(plain: string): Promise<Buffer>;
+  decryptStringAsync(cipher: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>;
   /** Linux: 'basic_text' significa sem cofre real (texto quase puro). */
   getSelectedStorageBackend?(): string;
 }
@@ -27,8 +27,8 @@ export class SecretStore {
     return new SecretStore(join(dir, 'secrets.json'), storage);
   }
 
-  private assertAvailable(): void {
-    if (!this.storage.isEncryptionAvailable()) {
+  private async assertAvailable(): Promise<void> {
+    if (!(await this.storage.isAsyncEncryptionAvailable())) {
       throw new Error('secure storage unavailable: refusing to handle secrets');
     }
     if (this.storage.getSelectedStorageBackend?.() === 'basic_text') {
@@ -62,20 +62,20 @@ export class SecretStore {
 
   async set(name: string, value: string): Promise<void> {
     SecretStore.assertName(name);
-    this.assertAvailable();
+    await this.assertAvailable();
     const data = await this.load();
-    data[name] = this.storage.encryptString(value).toString('base64');
+    data[name] = (await this.storage.encryptStringAsync(value)).toString('base64');
     await this.save(data);
   }
 
   /** Devolve o segredo decifrado ou `undefined`; nunca devolve o conteúdo bruto do arquivo. */
   async get(name: string): Promise<string | undefined> {
     SecretStore.assertName(name);
-    this.assertAvailable();
+    await this.assertAvailable();
     const enc = (await this.load())[name];
     if (enc === undefined) return undefined;
     // Entrada que não seja ciphertext válido faz decryptString lançar: não há fallback.
-    return this.storage.decryptString(Buffer.from(enc, 'base64'));
+    return (await this.storage.decryptStringAsync(Buffer.from(enc, 'base64'))).result;
   }
 
   async has(name: string): Promise<boolean> {

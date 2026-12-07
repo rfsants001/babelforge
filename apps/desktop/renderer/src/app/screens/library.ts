@@ -16,7 +16,7 @@ import { StateView } from '../ui/state-view';
       </div>
       <div class="actions">
         <button type="button" class="btn" (click)="wb.loadLibrary()">{{ i18n.t('library.rescan') }}</button>
-        <button type="button" class="btn primary" [attr.aria-expanded]="adding()" (click)="adding.set(!adding())">
+        <button type="button" class="btn primary" [attr.aria-expanded]="adding()" (click)="toggleAdd()">
           {{ i18n.t('library.addFolder') }}
         </button>
       </div>
@@ -102,6 +102,16 @@ export class Library implements OnInit {
 
   protected pct(v: number): number {
     return Math.round(v * 100);
+  }
+
+  protected async toggleAdd(): Promise<void> {
+    if (this.adding()) {
+      this.adding.set(false);
+      return;
+    }
+    this.adding.set(true);
+    const picked = await this.wb.pickFolder(this.i18n.t('library.pathLabel'));
+    if (picked !== null) this.path.set(picked);
   }
 
   protected async add(): Promise<void> {

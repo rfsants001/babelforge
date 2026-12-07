@@ -8,12 +8,12 @@ import { SecretStore, type SafeStorageLike } from '../src/main/secrets.js';
 function fakeStorage(opts: { available?: boolean; backend?: string } = {}): SafeStorageLike {
   const MAGIC = Buffer.from('ENC1');
   return {
-    isEncryptionAvailable: () => opts.available ?? true,
+    isAsyncEncryptionAvailable: () => Promise.resolve(opts.available ?? true),
     getSelectedStorageBackend: () => opts.backend ?? 'gnome_libsecret',
-    encryptString: (p) => Buffer.concat([MAGIC, Buffer.from([...Buffer.from(p)].map((b) => b ^ 0x5a))]),
-    decryptString: (c) => {
-      if (!c.subarray(0, 4).equals(MAGIC)) throw new Error('not ciphertext');
-      return Buffer.from([...c.subarray(4)].map((b) => b ^ 0x5a)).toString();
+    encryptStringAsync: (p) => Promise.resolve(Buffer.concat([MAGIC, Buffer.from([...Buffer.from(p)].map((b) => b ^ 0x5a))])),
+    decryptStringAsync: (c) => {
+      if (!c.subarray(0, 4).equals(MAGIC)) return Promise.reject(new Error('not ciphertext'));
+      return Promise.resolve({ result: Buffer.from([...c.subarray(4)].map((b) => b ^ 0x5a)).toString(), shouldReEncrypt: false });
     },
   };
 }

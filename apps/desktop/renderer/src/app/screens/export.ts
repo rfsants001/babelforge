@@ -81,7 +81,9 @@ export class Export {
   protected readonly outputDir = signal('Babelforge/out');
   protected readonly valid = computed(() => this.title().trim() !== '' && this.outputDir().trim() !== '');
 
-  protected generate(): void {
-    if (this.valid()) void this.wb.buildInstaller(this.outputDir().trim());
+  protected async generate(): Promise<void> {
+    if (!this.valid()) return;
+    const chosen = await this.wb.buildInstaller(this.i18n.t('export.outputDir'));
+    if (chosen !== null) this.outputDir.set(chosen);
   }
 }

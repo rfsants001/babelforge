@@ -52,6 +52,13 @@ jobs:
           command: check licenses
           arguments: --config sidecars/deny.toml
 
+      - name: smoke E2E do desktop (Electron + Playwright)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb nsis libnss3 libgbm1 libasound2t64 libgtk-3-0t64
+          cargo build --manifest-path sidecars/Cargo.toml -p bf-patcher
+          BF_PATCHER_BIN="$PWD/sidecars/target/debug/bf-patcher" xvfb-run -a pnpm --filter @babelforge/desktop e2e
+
   windows:
     runs-on: windows-latest
     steps:

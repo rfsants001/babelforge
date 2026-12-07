@@ -78,6 +78,16 @@ export class Workbench {
     }
   }
 
+  /** Diálogo nativo: só pastas escolhidas aqui são aceitas pelo main (PathGuard). */
+  async pickFolder(title?: string): Promise<string | null> {
+    try {
+      return await this.core.pickFolder(title);
+    } catch (e) {
+      this.library.set({ ...this.library(), phase: 'error', error: this.fail(e) });
+      return null;
+    }
+  }
+
   async addFolder(path: string): Promise<void> {
     this.library.set({ ...this.library(), phase: 'loading' });
     try {
@@ -226,9 +236,18 @@ export class Workbench {
   }
 
   // --- Instalador ---
-  async buildInstaller(outputDir: string): Promise<void> {
+  async buildInstaller(outputTitle: string): Promise<string | null> {
     const project = this.project().data;
-    if (!project) return;
+    if (!project) return null;
+    // A pasta de saída também precisa vir do diálogo nativo.
+    let outputDir: string | null;
+    try {
+      outputDir = await this.core.pickFolder(outputTitle);
+    } catch (e) {
+      this.installer.set({ phase: 'error', error: this.fail(e) });
+      return null;
+    }
+    if (outputDir === null) return null;
     this.installer.set({ phase: 'loading' });
     try {
       const r = await this.core.buildInstaller(project.id, outputDir);
@@ -237,6 +256,7 @@ export class Workbench {
     } catch (e) {
       this.installer.set({ phase: 'error', error: this.fail(e) });
     }
+    return outputDir;
   }
 
   // --- Logs ---
@@ -310,7 +330,12 @@ export class Workbench {
         });
         break;
       case 'job.finished':
-        if (e.ok) this.job.set({ ...job, state: 'finished', progress: 1 });
+        if (e.ok) {
+          this.job.set({ ...job, state: 'finished', progress: 1 });
+          // O core grava os segmentos durante o job: recarrega a grade com o que foi persistido.
+          const projectId = this.project().data?.id;
+          if (projectId) void this.loadSegments(projectId);
+        }
         else if (e.error?.code === 'CANCELLED') this.job.set({ ...job, state: 'cancelled' });
         else this.job.set({ ...job, state: 'failed', error: e.error?.code ?? 'UNKNOWN' });
         break;
