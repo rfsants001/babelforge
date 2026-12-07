@@ -1,0 +1,109 @@
+<header class="page-head">
+  <div>
+    <h1 #heading tabindex="-1">{{ i18n.t('glossary.title') }}</h1>
+    <p class="sub">{{ i18n.t('glossary.before') }}</p>
+  </div>
+  <a class="btn" routerLink="/projects">{{ i18n.t('nav.projects') }}</a>
+</header>
+
+@if (wb.project().data; as project) {
+  @if (session(); as state) {
+    <p class="panel" role="status">
+      @if (state.pending() === 'suggest') {
+        {{ i18n.t('glossary.wait') }}
+      } @else if (state.pending(); as action) {
+        {{ i18n.t('glossary.pending.' + action) }}
+      } @else if (state.notice(); as notice) {
+        {{ i18n.t('glossary.notice.' + notice) }}
+      }
+    </p>
+    @if (state.error(); as error) {
+      @if (error.action === 'load') {
+        <bf-state kind="error" [code]="error.code">
+          <button class="btn" type="button" (click)="reload(project.id)">{{ i18n.t('common.retry') }}</button>
+        </bf-state>
+      } @else if (!fieldError() || !edit()) {
+        <bf-state kind="error" [code]="error.code" />
+      }
+    }
+    @if (state.data()) {
+      <section class="panel" aria-labelledby="glossary-suggestions">
+        <h2 id="glossary-suggestions">{{ i18n.t('glossary.suggestions') }}</h2>
+        <p>{{ i18n.t('glossary.approval') }}</p>
+        @if (project.translation.providerChain[0]; as provider) {
+          <button class="btn" type="button" [attr.aria-disabled]="busy() || null" (click)="suggest(project.id, provider)">{{ i18n.t('glossary.ask') }}</button>
+        }
+        @if (state.discarded().size) {
+          <button class="btn" type="button" [disabled]="busy()" (click)="restore(project.id)">{{ i18n.t('glossary.undoDiscard') }}</button>
+        }
+        @if (state.notice() === 'suggested' && suggestions().length === 0) {
+          <p>{{ i18n.t('glossary.noSuggestions') }}</p>
+        }
+        @if (suggestions().length) {
+          <div class="actions">
+            <button class="btn primary" type="button" [disabled]="busy()" (click)="accept(project.id, true)">{{ i18n.t('glossary.acceptAll') }}</button>
+            <button class="btn" type="button" [disabled]="busy() || selection().size === 0" (click)="accept(project.id, false)">{{ i18n.t('glossary.acceptSelected') }}</button>
+          </div>
+          <ul class="entries">
+            @for (entry of suggestions(); track entry.term) {
+              <li>
+                <label class="check">
+                  <input type="checkbox" [checked]="selection().has(entry.term)" [disabled]="busy()"
+                         (change)="select(entry.term, $any($event.target).checked)" />
+                  <span><strong>{{ entry.term }}</strong> — {{ entry.translation ?? i18n.t('glossary.keep') }}</span>
+                </label>
+                <div class="actions">
+                  <button #editSuggestion type="button" class="btn" [disabled]="busy()"
+                          (click)="begin('suggestion', editSuggestion, entry)">{{ i18n.t('glossary.editSuggestion') }}</button>
+                  <button #discardSuggestion type="button" class="btn" [disabled]="busy()"
+                          (click)="discard(project.id, entry, discardSuggestion)">{{ i18n.t('glossary.discard') }}</button>
+                </div>
+                @if (edit()?.mode === 'suggestion' && edit()?.original === entry.term) {
+                  <bf-glossary-form [entry]="entry" [fixedTerm]="true" [duplicate]="fieldError()" [busy]="busy()"
+                                    (saveEntry)="save(project.id, $event)" (dismiss)="finish()" />
+                }
+              </li>
+            }
+          </ul>
+        }
+      </section>
+      <section class="panel" aria-labelledby="glossary-saved">
+        <h2 id="glossary-saved">{{ i18n.t('glossary.saved') }}</h2>
+        <button #add type="button" class="btn" [disabled]="busy()" (click)="begin('add', add)">{{ i18n.t('glossary.add') }}</button>
+        @if (edit()?.mode === 'add' && edit(); as form) {
+          <bf-glossary-form [entry]="form.entry" [duplicate]="fieldError()" [busy]="busy()"
+                            (saveEntry)="save(project.id, $event)" (dismiss)="finish()" />
+        }
+        @if (!saved().length) {
+          <p>{{ i18n.t('glossary.empty') }}</p>
+        }
+        <ul class="entries">
+          @for (entry of saved(); track entry.term) {
+            <li>
+              <p><strong>{{ entry.term }}</strong> — {{ entry.translation ?? i18n.t('glossary.keep') }}</p>
+              <div class="actions">
+                <button #editSaved type="button" class="btn" [disabled]="busy()" (click)="begin('edit', editSaved, entry)">{{ i18n.t('glossary.edit') }}</button>
+                <button #removeSaved type="button" class="btn" [disabled]="busy()" (click)="confirmRemoval(entry, removeSaved)">{{ i18n.t('glossary.remove') }}</button>
+              </div>
+              @if (edit()?.mode === 'edit' && edit()?.original === entry.term) {
+                <bf-glossary-form [entry]="entry" [duplicate]="fieldError()" [busy]="busy()"
+                                  (saveEntry)="save(project.id, $event)" (dismiss)="finish()" />
+              }
+              @if (removal()?.term === entry.term) {
+                <p role="status">{{ i18n.t('glossary.confirmRemove', { term: entry.term }) }}</p>
+                <div class="actions">
+                  <button type="button" class="btn danger" [disabled]="busy()" (click)="remove(project.id)">{{ i18n.t('glossary.confirm') }}</button>
+                  <button type="button" class="btn" (click)="finish()">{{ i18n.t('project.cancel') }}</button>
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+} @else {
+  <bf-state kind="empty" title="project.none" hint="project.noneHint">
+    <a class="btn" routerLink="/library">{{ i18n.t('nav.library') }}</a>
+  </bf-state>
+}

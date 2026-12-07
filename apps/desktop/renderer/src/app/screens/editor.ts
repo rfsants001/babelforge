@@ -23,6 +23,7 @@ const PAGE_SIZE = 20;
           <span class="sr-only">{{ i18n.t('editor.filterStatus') }}</span>
           <select class="input" [value]="status()" (change)="filterStatus($any($event.target).value)" [attr.aria-label]="i18n.t('editor.filterStatus')">
             <option value="all">{{ i18n.t('editor.allStatuses') }}</option>
+            <option value="ai-review">{{ i18n.t('review.flagged') }}</option>
             @for (s of statuses; track s) {
               <option [value]="s">{{ i18n.t('status.' + s) }}</option>
             }
@@ -35,6 +36,11 @@ const PAGE_SIZE = 20;
       </div>
     </header>
 
+    @if (wb.projectIgnoredReviews().size) {
+      <div class="cta-row">
+        <button type="button" class="btn" (click)="restoreReviews()">{{ i18n.t('review.restore') }}</button>
+      </div>
+    }
     @if (wb.segmentError(); as error) {
       <bf-state kind="error" [code]="error" />
     }
@@ -53,6 +59,7 @@ const PAGE_SIZE = 20;
         <bf-state kind="empty" title="editor.noMatch" hint="editor.noMatchHint" />
       } @else {
         <p class="editor-note" id="editor-keys">{{ i18n.t('editor.keyboard') }}</p>
+        <p class="editor-note">{{ i18n.t('review.exportHint') }}</p>
         @if (pageCount() > 1) {
           <nav class="cta-row editor-pages" [attr.aria-label]="i18n.t('editor.pages')">
             <button type="button" class="btn" [attr.aria-disabled]="page() === 0 || null" (click)="changePage(-1)">
@@ -96,6 +103,25 @@ const PAGE_SIZE = 20;
                 @for (i of issues(s); track $index) {
                   <span class="issue" [class]="'sev-' + i.severity">{{ i18n.t('issue.' + i.rule) }}</span>
                 }
+                @for (warning of glossaryWarnings(s); track $index) {
+                  <p class="review-message">{{ warning.message }}</p>
+                }
+                @if (visibleReview(s); as review) {
+                  <section class="review-note" [attr.aria-label]="i18n.t('issue.ai-review')">
+                    <strong>{{ i18n.t('issue.ai-review') }}</strong>
+                    <p class="review-message">{{ review.message }}</p>
+                    @if (review.suggestion !== undefined) {
+                      <p class="segment-text">{{ review.suggestion }}</p>
+                    }
+                    <div class="actions">
+                      @if (review.suggestion !== undefined) {
+                        <button #apply type="button" class="btn" [disabled]="wb.savingSegment() || editing() === s.id"
+                                (click)="applyReview(s.id, review.suggestion, apply)">{{ i18n.t('review.apply') }}</button>
+                      }
+                      <button #ignore type="button" class="btn" (click)="ignoreReview(s.id, ignore)">{{ i18n.t('review.ignore') }}</button>
+                    </div>
+                  </section>
+                }
               </div>
               <div class="cell-st" role="cell">
                 <span class="cell-label" aria-hidden="true">{{ i18n.t('editor.status') }}</span>
@@ -119,7 +145,7 @@ export class Editor {
   protected readonly statuses = STATUSES;
   protected readonly pageSize = PAGE_SIZE;
   private readonly pageIndex = signal(0);
-  protected readonly status = signal<SegmentStatus | 'all'>('all');
+  protected readonly status = signal<SegmentStatus | 'all' | 'ai-review'>('all');
   protected readonly query = signal('');
   protected readonly editing = signal<string | null>(null);
   private readonly input = viewChild<ElementRef<HTMLTextAreaElement>>('editInput');
@@ -128,7 +154,7 @@ export class Editor {
     const st = this.status();
     const q = this.query().trim().toLowerCase();
     return this.wb.segments().filter(
-      (s) => (st === 'all' || s.status === st) && (q === '' || s.id.includes(q) || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
+      (s) => (st === 'all' || (st === 'ai-review' ? Boolean(this.visibleReview(s)) : s.status === st)) && (q === '' || s.id.includes(q) || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
     );
   });
 
@@ -136,7 +162,7 @@ export class Editor {
   protected readonly page = computed(() => Math.min(this.pageIndex(), Math.max(0, this.pageCount() - 1)));
   protected readonly visibleRows = computed(() => this.rows().slice(this.page() * PAGE_SIZE, (this.page() + 1) * PAGE_SIZE));
 
-  protected filterStatus(status: SegmentStatus | 'all'): void {
+  protected filterStatus(status: SegmentStatus | 'all' | 'ai-review'): void {
     this.status.set(status);
     this.pageIndex.set(0);
   }
@@ -159,7 +185,37 @@ export class Editor {
 
   protected tokens = splitTokens;
   protected issues(s: EditorSegment) {
-    return s.issues ?? checkTarget(s.source, s.target);
+    return (s.issues ?? checkTarget(s.source, s.target)).filter((issue) => issue.rule !== 'ai-review');
+  }
+
+  protected glossaryWarnings(segment: EditorSegment) {
+    return segment.issues?.filter((issue) => issue.rule === 'glossary') ?? [];
+  }
+
+  protected visibleReview(segment: EditorSegment) {
+    if (this.wb.projectIgnoredReviews().has(segment.id)) return undefined;
+    return segment.issues?.find((issue) => issue.rule === 'ai-review');
+  }
+
+  protected async applyReview(segmentId: string, target: string, trigger: HTMLButtonElement): Promise<void> {
+    const row = trigger.closest('.seg-row');
+    if (await this.wb.editTarget(segmentId, target)) this.focusRow(row);
+    else trigger.focus();
+  }
+
+  protected ignoreReview(segmentId: string, trigger: HTMLButtonElement): void {
+    const row = trigger.closest('.seg-row');
+    this.wb.ignoreReview(segmentId);
+    this.focusRow(row);
+  }
+
+  protected restoreReviews(): void {
+    this.wb.restoreReviews();
+    this.focusRow(null);
+  }
+
+  private focusRow(row: Element | null): void {
+    requestAnimationFrame(() => (row?.isConnected ? row.querySelector<HTMLElement>('.cell-btn') : this.filter()?.nativeElement)?.focus());
   }
 
   private previousRow: Element | null = null;
@@ -174,7 +230,7 @@ export class Editor {
   protected endEdit(restoreFocus = true): void {
     const row = this.previousRow;
     this.editing.set(null);
-    if (restoreFocus) requestAnimationFrame(() => (row?.isConnected ? row.querySelector<HTMLElement>('.cell-btn') : this.filter()?.nativeElement)?.focus());
+    if (restoreFocus) this.focusRow(row);
   }
 
   protected async commit(s: EditorSegment, value: string, restoreFocus = true): Promise<void> {

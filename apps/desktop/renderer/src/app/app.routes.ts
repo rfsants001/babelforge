@@ -3,6 +3,7 @@ import { Routes } from '@angular/router';
 import { Placeholder } from './placeholder';
 import { SCREENS, type ScreenId } from './screens';
 import { Compatibility } from './screens/compatibility';
+import { Glossary } from './screens/glossary';
 import { Editor } from './screens/editor';
 import { Export } from './screens/export';
 import { Library } from './screens/library';
@@ -16,6 +17,7 @@ export const IMPLEMENTED: Partial<Record<ScreenId, Type<unknown>>> = {
   projects: Project,
   progress: Project,
   editor: Editor,
+  glossary: Glossary,
   export: Export,
   logs: Logs,
 };

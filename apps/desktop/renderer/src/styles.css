@@ -286,3 +286,7 @@ h3 { font-size: 14px; margin: 16px 0 8px; color: var(--bf-text-dim); }
 
 .library-status { margin: 0 var(--bf-gutter); }
 .library-status:not(:empty) { padding-block: 12px; font-weight: 600; }
+
+.review-note { border-inline-start: 2px solid var(--bf-highlight); padding-inline-start: 10px; margin-block: 4px; }
+.review-note p, .review-message { margin-block: 4px 8px; }
+.review-message { color: var(--bf-text-dim); }

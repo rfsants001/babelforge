@@ -201,6 +201,44 @@ describe('Projeto e progresso', () => {
   });
 });
 
+describe('Glossário', () => {
+  it('adds only selected suggestions after approval', async () => {
+    const { el, core, harness } = await toProject();
+    await harness.navigateByUrl('/glossary');
+    await settle(harness);
+    button(el(), 'Sugerir termos').click();
+    await settle(harness);
+    expect(core.glossary).toEqual([]);
+    const first = el().querySelector<HTMLInputElement>('#glossary-suggestions ~ .entries input[type=checkbox]');
+    expect(first).not.toBeNull();
+    first?.click();
+    await settle(harness);
+    button(el(), 'Aceitar marcadas').click();
+    await settle(harness);
+    expect(core.glossary.map((entry) => entry.term)).toEqual(['Velmora']);
+    expect(core.glossarySuggestions.map((entry) => entry.term)).toEqual(['writ']);
+  });
+
+  it('shows a duplicate term error beside the field', async () => {
+    const { el, core, harness } = await toProject();
+    core.glossary = [{ term: 'Velmora', kind: 'place', caseSensitive: false }];
+    await harness.navigateByUrl('/glossary');
+    await settle(harness);
+    button(el(), 'Adicionar termo').click();
+    await settle(harness);
+    const term = el().querySelector<HTMLInputElement>('#glossary-term')!;
+    term.value = 'VELMORA';
+    term.dispatchEvent(new Event('input'));
+    el().querySelector<HTMLInputElement>('bf-glossary-form input[type=checkbox]')?.click();
+    await settle(harness);
+    el().querySelector('bf-glossary-form form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle(harness);
+    expect(term.getAttribute('aria-invalid')).toBe('true');
+    expect(el().querySelector('#glossary-term-error')?.textContent).toContain('já está no glossário');
+    expect(core.calls).not.toContain('saveGlossary');
+  });
+});
+
 describe('Editor', () => {
   it('paginates the grid, filters by status and searches', async () => {
     const { el, harness, wb } = await toProject();
@@ -244,6 +282,28 @@ describe('Editor', () => {
     expect(wb.segments()[1]?.target).toBe('Voce achou a chave.');
     expect(wb.segments()[1]?.status).toBe('reviewed');
     expect(el().querySelector('.issue.sev-error')?.textContent).toContain('Token protegido alterado');
+  });
+
+  it('filters AI review warnings and applies the suggested translation', async () => {
+    const { el, core, harness, wb } = await toProject();
+    await harness.navigateByUrl('/editor');
+    await settle(harness);
+    const original = wb.segments()[0]!;
+    wb.segments.update(([first, ...rest]) => [{
+      ...first!, issues: [{ rule: 'ai-review', severity: 'warning', segmentId: original.id,
+        message: 'Use um cumprimento mais natural.', suggestion: 'Que bom ver você, {player}!' }],
+    }, ...rest]);
+    await settle(harness);
+    const filter = el().querySelector<HTMLSelectElement>('select')!;
+    filter.value = 'ai-review';
+    filter.dispatchEvent(new Event('change'));
+    await settle(harness);
+    expect(el().textContent).toContain('Use um cumprimento mais natural.');
+    button(el(), 'Aplicar sugestão').click();
+    await settle(harness);
+    expect(core.calls).toContain('updateSegment');
+    expect(wb.segments()[0]?.target).toBe('Que bom ver você, {player}!');
+    expect(el().textContent).not.toContain('Aplicar sugestão');
   });
 
   it('highlights protected tokens in the source column', async () => {

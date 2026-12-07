@@ -1,0 +1,31 @@
+<details>
+  <summary>{{ i18n.t('review.settings') }}</summary>
+  <form (submit)="$event.preventDefault(); save()">
+    <div class="field">
+      <label for="reviewer">{{ i18n.t('review.reviewer') }}</label>
+      <select id="reviewer" class="input" aria-describedby="reviewer-hint" [value]="reviewer()"
+              (change)="reviewer.set($any($event.target).value); saved.set(false)">
+        <option value="">{{ i18n.t('review.off') }}</option>
+        @for (id of options(); track id) {
+          <option [value]="id" [selected]="id === reviewer()">{{ id === 'ollama' ? 'Ollama' : id }}</option>
+        }
+      </select>
+      <p id="reviewer-hint">{{ i18n.t('review.different') }}</p>
+      @if (translators().includes(reviewer())) {
+        <p role="status">{{ i18n.t('review.same') }}</p>
+      }
+    </div>
+    <div class="field">
+      <label for="style-guide">{{ i18n.t('review.style') }}</label>
+      <textarea id="style-guide" class="input" rows="4" maxlength="4000" aria-describedby="style-hint" [value]="styleGuide()"
+                (input)="styleGuide.set($any($event.target).value); saved.set(false)"></textarea>
+      <p id="style-hint">{{ i18n.t('review.styleHint') }}</p>
+    </div>
+    @if (busy()) { <p>{{ i18n.t('review.busy') }}</p> }
+    <div class="cta-row">
+      <button class="btn" type="submit" [attr.aria-disabled]="busy() || saving() || null">{{ i18n.t('review.save') }}</button>
+    </div>
+    <p role="status">{{ saving() ? i18n.t('review.saving') : saved() ? i18n.t('review.saved') : '' }}</p>
+    @if (error(); as code) { <p role="alert">{{ i18n.t('error.' + code) }}</p> }
+  </form>
+</details>

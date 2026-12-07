@@ -1,0 +1,45 @@
+<form (submit)="$event.preventDefault(); submit()" (keydown.escape)="dismiss.emit()">
+  <div class="field">
+    <label for="glossary-term">{{ i18n.t('glossary.term') }}</label>
+    <input #termField id="glossary-term" class="input" required [readOnly]="fixedTerm()" [value]="draft().term"
+           [attr.aria-invalid]="duplicate() && !termChanged() || null"
+           [attr.aria-describedby]="duplicate() && !termChanged() ? 'glossary-term-error' : null"
+           (input)="patch({ term: $any($event.target).value }); termChanged.set(true)" />
+    @if (duplicate() && !termChanged()) {
+      <p class="reason" id="glossary-term-error" role="alert">{{ i18n.t('glossary.duplicate') }}</p>
+    }
+  </div>
+  <label class="check">
+    <input type="checkbox" [checked]="keep()" (change)="keep.set($any($event.target).checked)" />
+    {{ i18n.t('glossary.keep') }}
+  </label>
+  @if (!keep()) {
+    <div class="field">
+      <label for="glossary-translation">{{ i18n.t('glossary.translation') }}</label>
+      <input #translationField id="glossary-translation" class="input" required [value]="draft().translation ?? ''"
+             (input)="patch({ translation: $any($event.target).value })" />
+    </div>
+  }
+  <div class="field">
+    <label for="glossary-kind">{{ i18n.t('glossary.kind') }}</label>
+    <select id="glossary-kind" class="input" (change)="patch({ kind: $any($event.target).value })">
+      @for (kind of kinds; track kind) {
+        <option [value]="kind" [selected]="kind === draft().kind">{{ i18n.t('glossary.kind.' + kind) }}</option>
+      }
+    </select>
+  </div>
+  <label class="check">
+    <input type="checkbox" [checked]="draft().caseSensitive" (change)="patch({ caseSensitive: $any($event.target).checked })" />
+    {{ i18n.t('glossary.case') }}
+  </label>
+  <div class="field">
+    <label for="glossary-notes">{{ i18n.t('glossary.notes') }}</label>
+    <textarea id="glossary-notes" class="input" rows="2" [value]="draft().notes ?? ''" (input)="patch({ notes: $any($event.target).value })"></textarea>
+  </div>
+  <div class="actions">
+    <button type="submit" class="btn primary" [attr.aria-disabled]="busy() || null">
+      {{ i18n.t(fixedTerm() ? 'glossary.saveSuggestion' : 'glossary.save') }}
+    </button>
+    <button type="button" class="btn" (click)="dismiss.emit()">{{ i18n.t('project.cancel') }}</button>
+  </div>
+</form>

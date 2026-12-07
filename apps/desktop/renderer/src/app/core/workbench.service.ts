@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import type { BfErrorCode, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentStatus } from '@babelforge/contracts';
-import { BfFailure, CoreService, type EditorSegment, type InstallerMeta } from './core.service';
+import { BfFailure, CoreService, type EditorSegment, type InstallerMeta, type ProjectSettings } from './core.service';
 
 export type ErrorKey = BfErrorCode | 'UNKNOWN';
 export type Phase = 'idle' | 'loading' | 'ready' | 'error';
@@ -21,6 +21,7 @@ export interface JobView {
   kind: string;
   state: JobState;
   progress: number;
+  stage?: string;
   batches: number;
   tokensIn: number;
   tokensOut: number;
@@ -60,6 +61,11 @@ export class Workbench {
   private starting = false;
   readonly jobAction = signal(false);
   readonly jobActionError = signal<ErrorKey | null>(null);
+  private readonly ignoredReviews = signal<ReadonlySet<string>>(new Set());
+  readonly projectIgnoredReviews = computed(() => {
+    const prefix = this.project().data?.id + ':';
+    return new Set([...this.ignoredReviews()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
+  });
   readonly savingSegment = signal(false);
   readonly segmentError = signal<ErrorKey | null>(null);
 
@@ -189,6 +195,8 @@ export class Workbench {
     const project = this.project().data;
     if (!project || this.starting || this.job()?.state === 'running' || this.job()?.state === 'paused') return;
     this.starting = true;
+    const prefix = project.id + ':';
+    this.ignoredReviews.update((ignored) => new Set([...ignored].filter((key) => !key.startsWith(prefix))));
     this.jobAction.set(true);
     this.jobActionError.set(null);
     try {
@@ -275,6 +283,22 @@ export class Workbench {
     return outputDir;
   }
 
+  async saveSettings(projectId: string, settings: ProjectSettings): Promise<ProjectManifest> {
+    const manifest = await this.core.updateProjectSettings(projectId, settings);
+    if (this.project().data?.id === projectId) this.project.set({ phase: 'ready', data: manifest });
+    return manifest;
+  }
+
+  ignoreReview(segmentId: string): void {
+    const projectId = this.project().data?.id;
+    this.ignoredReviews.update((ignored) => new Set([...ignored, projectId + ':' + segmentId]));
+  }
+
+  restoreReviews(): void {
+    const prefix = this.project().data?.id + ':';
+    this.ignoredReviews.update((ignored) => new Set([...ignored].filter((key) => !key.startsWith(prefix))));
+  }
+
   // --- Logs ---
   log(level: LogLevel, key: string, params: Record<string, string | number> = {}): void {
     const line: LogLine = { id: ++this.logSeq, at: new Date().toISOString().slice(11, 19), level, key, params };
@@ -328,6 +352,9 @@ export class Workbench {
     if (job.state !== 'running') return;
 
     switch (e.type) {
+      case 'stage.start':
+        this.job.set({ ...job, stage: e.stage });
+        break;
       case 'job.progress': {
         this.job.set({ ...job, progress: e.progress });
         break;

@@ -1,13 +1,15 @@
 import { Component, computed, inject, resource } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CoreService } from '../core/core.service';
+import { GlossaryStore } from '../core/glossary.service';
 import { STATUSES, Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
+import { ReviewSettings } from './review-settings';
 import { StateView } from '../ui/state-view';
 
 @Component({
   selector: 'bf-project',
-  imports: [StateView, RouterLink],
+  imports: [StateView, RouterLink, ReviewSettings],
   template: `
     <header class="page-head">
       <div>
@@ -29,6 +31,11 @@ import { StateView } from '../ui/state-view';
           <dt>{{ i18n.t('project.languages') }}</dt>
           <dd class="mono">{{ p.languages.source }} <span aria-label="{{ i18n.t('project.to') }}">&rarr;</span> {{ p.languages.target }}</dd>
         </dl>
+        <div class="cta-row">
+          <a class="btn" routerLink="/glossary">{{ i18n.t('glossary.title') }}</a>
+        </div>
+        <p class="dim">{{ i18n.t('glossary.before') }}</p>
+        <bf-review-settings [project]="p" [busy]="active() || wb.jobAction()" />
       </section>
       <section class="panel" aria-labelledby="h-ai">
         <h2 id="h-ai">{{ i18n.t('provider.heading') }}</h2>
@@ -42,8 +49,11 @@ import { StateView } from '../ui/state-view';
             <p>{{ i18n.t('provider.model', { model: configuredModel }) }}</p>
           }
         </div>
+        @if (glossaryBusy()) {
+          <p id="glossary-busy" role="status">{{ i18n.t('glossary.waitToTranslate') }}</p>
+        }
         <div class="cta-row">
-          <button type="button" class="btn primary" aria-describedby="provider-readiness"
+          <button type="button" class="btn primary" [attr.aria-describedby]="glossaryBusy() ? 'provider-readiness glossary-busy' : 'provider-readiness'"
                   [attr.aria-disabled]="!canTranslate() || null" (click)="canTranslate() && wb.translate()">{{ i18n.t('project.translate') }}</button>
           @if (providerId() && readiness() !== 'ready') {
             <button type="button" class="btn" [attr.aria-disabled]="provider.isLoading() || null"
@@ -58,6 +68,9 @@ import { StateView } from '../ui/state-view';
           <div class="heat" role="progressbar" [attr.aria-valuenow]="pct()" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="i18n.t('project.progress')">
             <span class="heat-fill" [style.width.%]="pct()"></span>
           </div>
+          @if (j.state === 'running' && j.stage === 'review') {
+            <p role="status">{{ i18n.t('review.running') }}</p>
+          }
           <p class="heat-meta">
             <strong>{{ pct() }}%</strong>
             <span role="status" class="state-pill" [class]="'job-' + j.state">{{ i18n.t('job.' + j.state) }}</span>
@@ -115,6 +128,7 @@ import { StateView } from '../ui/state-view';
 })
 export class Project {
   private readonly core = inject(CoreService);
+  private readonly glossary = inject(GlossaryStore);
   protected readonly wb = inject(Workbench);
   protected readonly i18n = inject(I18nService);
   protected readonly providerId = computed(() => this.wb.project().data?.translation.providerChain[0]);
@@ -132,7 +146,12 @@ export class Project {
     const state = this.readiness();
     return state === 'model_missing' && !this.model() ? 'provider.model_missing.generic' : 'provider.' + state + '.hint';
   });
-  protected readonly canTranslate = computed(() => this.readiness() === 'ready' && !this.active() && !this.wb.jobAction());
+  protected readonly glossaryBusy = computed(() => {
+    const id = this.wb.project().data?.id;
+    const pending = id ? this.glossary.session(id).pending() : null;
+    return pending !== null && pending !== 'load';
+  });
+  protected readonly canTranslate = computed(() => this.readiness() === 'ready' && !this.active() && !this.wb.jobAction() && !this.glossaryBusy());
   protected readonly statuses = STATUSES;
   protected readonly pct = computed(() => Math.round((this.wb.job()?.progress ?? 0) * 100));
   protected readonly active = computed(() => {
