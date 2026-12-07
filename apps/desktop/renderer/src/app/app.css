@@ -1,6 +1,6 @@
 .shell {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 236px 1fr;
   height: 100vh;
 }
 
@@ -9,16 +9,22 @@
   flex-direction: column;
   background: var(--bf-surface);
   border-right: 1px solid var(--bf-border);
-  padding: 16px 8px;
+  padding: 20px 0 16px;
   overflow-y: auto;
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--bf-font-head);
   font-weight: 700;
-  font-size: 16px;
-  padding: 0 12px 16px;
-  color: var(--bf-accent);
+  font-size: 18px;
+  letter-spacing: 0.02em;
+  padding: 0 20px 20px;
+  color: var(--bf-text);
 }
+.brand svg { width: 22px; height: 22px; flex: none; }
 
 ul {
   list-style: none;
@@ -29,8 +35,8 @@ ul {
 
 a {
   display: block;
-  padding: 8px 12px;
-  border-radius: var(--bf-radius);
+  padding: 8px 20px 8px 17px;
+  border-left: 3px solid transparent;
   color: var(--bf-text-dim);
   text-decoration: none;
 }
@@ -40,9 +46,12 @@ a:hover {
   color: var(--bf-text);
 }
 
+a.soon { opacity: 0.6; }
+
 a.active {
-  background: var(--bf-accent);
-  color: var(--bf-accent-contrast);
+  border-left-color: var(--bf-accent);
+  background: linear-gradient(90deg, rgba(255, 157, 46, 0.16), transparent);
+  color: var(--bf-text);
   font-weight: 600;
 }
 
@@ -50,7 +59,7 @@ a.active {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px 0;
+  padding: 8px 20px 0;
   color: var(--bf-text-dim);
 }
 

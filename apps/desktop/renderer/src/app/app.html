@@ -1,10 +1,17 @@
 <div class="shell">
   <nav class="side" aria-label="Babelforge">
-    <div class="brand">{{ i18n.t('app.name') }}</div>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M3 8h14l-1.5 3H9l-1 2H5z" fill="var(--bf-text-dim)" />
+        <path d="M8 14h8v3H8z" fill="var(--bf-text-dim)" />
+        <path d="M18 3l1 2.5L21.5 6.5 19 7.5 18 10l-1-2.5-2.5-1L17 5.5z" fill="var(--bf-accent)" />
+      </svg>
+      {{ i18n.t('app.name') }}
+    </div>
     <ul>
       @for (id of screens; track id) {
         <li>
-          <a [routerLink]="['/', id]" routerLinkActive="active">{{ i18n.t('nav.' + id) }}</a>
+          <a [routerLink]="['/', id]" routerLinkActive="active" [class.soon]="!mvp.has(id)">{{ i18n.t('nav.' + id) }}</a>
         </li>
       }
     </ul>

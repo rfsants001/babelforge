@@ -70,7 +70,9 @@ describe('ipc router', () => {
     const dispatch = createRouter(core.handlers);
     await dispatch('job.start', { projectId: 'p', kind: 'translate' });
     vi.advanceTimersByTime(600);
-    expect(events).toEqual(['job.started', 'job.progress', 'job.finished']);
+    expect(events[0]).toBe('job.started');
+    expect(events).toContain('batch.done');
+    expect(events.at(-1)).toBe('job.finished');
     const r = (await dispatch('job.start', { projectId: 'p', kind: 'validate' })) as { value: { jobId: string } };
     const c = (await dispatch('job.cancel', { jobId: r.value.jobId })) as { value: { cancelled: boolean } };
     expect(c.value.cancelled).toBe(true);

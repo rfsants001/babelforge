@@ -1,9 +1,27 @@
+import { Type } from '@angular/core';
 import { Routes } from '@angular/router';
 import { Placeholder } from './placeholder';
-import { SCREENS } from './screens';
+import { SCREENS, type ScreenId } from './screens';
+import { Compatibility } from './screens/compatibility';
+import { Editor } from './screens/editor';
+import { Export } from './screens/export';
+import { Library } from './screens/library';
+import { Logs } from './screens/logs';
+import { Project } from './screens/project';
+
+/** Telas do MVP (T-035a). As demais seguem como placeholder. */
+export const IMPLEMENTED: Partial<Record<ScreenId, Type<unknown>>> = {
+  library: Library,
+  compatibility: Compatibility,
+  projects: Project,
+  progress: Project,
+  editor: Editor,
+  export: Export,
+  logs: Logs,
+};
 
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
-  ...SCREENS.map((screen) => ({ path: screen, component: Placeholder, data: { screen } })),
-  { path: '**', redirectTo: 'dashboard' },
+  { path: '', pathMatch: 'full', redirectTo: 'library' },
+  ...SCREENS.map((screen) => ({ path: screen, component: IMPLEMENTED[screen] ?? Placeholder, data: { screen } })),
+  { path: '**', redirectTo: 'library' },
 ];

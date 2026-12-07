@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { SCREEN_EN, SCREEN_PT } from './i18n-strings';
 import { SCREENS } from './screens';
 
 export type Lang = 'pt-BR' | 'en';
@@ -39,8 +40,8 @@ const prefix = (p: string, d: Record<string, string>): Record<string, string> =>
   Object.fromEntries(Object.entries(d).map(([k, v]) => [`${p}.${k}`, v]));
 
 export const DICTIONARY: Record<Lang, Record<string, string>> = {
-  'pt-BR': { ...prefix('nav', NAV_PT), 'common.soon': 'em breve', 'app.name': 'Babelforge', 'common.language': 'Idioma' },
-  en: { ...prefix('nav', NAV_EN), 'common.soon': 'coming soon', 'app.name': 'Babelforge', 'common.language': 'Language' },
+  'pt-BR': { ...prefix('nav', NAV_PT), ...SCREEN_PT, 'common.soon': 'em breve', 'app.name': 'Babelforge', 'common.language': 'Idioma' },
+  en: { ...prefix('nav', NAV_EN), ...SCREEN_EN, 'common.soon': 'coming soon', 'app.name': 'Babelforge', 'common.language': 'Language' },
 };
 
 /** Dicionário simples PT-BR/EN. Chave ausente devolve a própria chave (visível, nunca quebra). */
@@ -48,8 +49,10 @@ export const DICTIONARY: Record<Lang, Record<string, string>> = {
 export class I18nService {
   readonly lang = signal<Lang>('pt-BR');
 
-  t(key: string): string {
-    return DICTIONARY[this.lang()][key] ?? key;
+  /** Traduz `key`; `{nome}` no texto é trocado por `params.nome`. */
+  t(key: string, params?: Record<string, string | number>): string {
+    const text = DICTIONARY[this.lang()][key] ?? key;
+    return params ? text.replace(/\{(\w+)\}/g, (m, k: string) => String(params[k] ?? m)) : text;
   }
 
   setLang(lang: Lang): void {

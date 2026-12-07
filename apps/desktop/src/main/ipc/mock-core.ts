@@ -18,6 +18,28 @@ const MOCK_GAME: GameInstall = {
   detectedAt: NOW,
 };
 
+const MOCK_GAMES: GameInstall[] = [
+  MOCK_GAME,
+  {
+    id: 'epic:lanternfall',
+    store: 'epic',
+    title: 'Lanternfall (mock)',
+    installDir: '/mock/epic/Lanternfall',
+    executables: ['Game.exe'],
+    sizeBytes: 2_345_678_901,
+    detectedAt: NOW,
+  },
+  {
+    id: 'gog:2048',
+    store: 'gog',
+    title: 'Iron Orchard (mock)',
+    installDir: '/mock/gog/Iron Orchard',
+    executables: ['IronOrchard.exe'],
+    sizeBytes: 8_765_432_100,
+    detectedAt: NOW,
+  },
+];
+
 const MOCK_PROJECT: ProjectManifest = {
   schemaVersion: 1,
   id: '01JZ0000000000000000000000',
@@ -43,26 +65,61 @@ export class MockCoreService {
   constructor(private readonly emit: EmitEvent = () => undefined) {}
 
   readonly handlers: HandlerMap = {
-    'library.scan': () => ({ ok: true, value: { games: [MOCK_GAME] } }),
+    'library.scan': () => ({ ok: true, value: { games: MOCK_GAMES } }),
     'library.addManual': (req) => ({
       ok: true,
       value: { ...MOCK_GAME, id: 'manual:mock', store: 'manual', title: 'Manual game (mock)', installDir: req.path },
     }),
-    'project.inspect': (req) => ({
-      ok: true,
-      value: {
+    'project.inspect': (req) => {
+      const base = {
         gameId: req.gameId,
-        adapterId: 'fixture-json',
-        engine: { engine: 'fixture-json', confidence: 0.95, evidences: [] },
-        protection: { encrypted: [], anticheat: [], signed: [], verdict: 'clear' },
-        level: 'L2',
-        strategy: 'overlay-new-files',
-        estimatedSegments: 1200,
-        estimatedChars: 48_000,
-        blockers: [],
+        protection: { encrypted: [], anticheat: [], signed: [], verdict: 'clear' as const },
         warnings: ['mock data'],
-      },
-    }),
+      };
+      if (req.gameId === 'gog:2048') {
+        return {
+          ok: true,
+          value: {
+            ...base,
+            adapterId: null,
+            engine: {
+              engine: 'unknown' as const,
+              confidence: 0.2,
+              evidences: [{ kind: 'file' as const, path: 'IronOrchard.exe', detail: 'EAC bootstrap', weight: 0.2 }],
+            },
+            protection: {
+              encrypted: [],
+              anticheat: [{ kind: 'file' as const, path: 'EasyAntiCheat/', detail: 'Easy Anti-Cheat', weight: 0.9 }],
+              signed: [],
+              verdict: 'blocked' as const,
+            },
+            level: null,
+            strategy: null,
+            blockers: [{ code: 'PROTECTED_ANTICHEAT' as const, message: 'Easy Anti-Cheat detected' }],
+          },
+        };
+      }
+      return {
+        ok: true,
+        value: {
+          ...base,
+          adapterId: 'fixture-json',
+          engine: {
+            engine: 'fixture-json' as const,
+            confidence: 0.95,
+            evidences: [
+              { kind: 'file' as const, path: 'data/strings.json', detail: 'known key layout', weight: 0.6 },
+              { kind: 'dir' as const, path: 'data/', weight: 0.35 },
+            ],
+          },
+          level: 'L2' as const,
+          strategy: 'overlay-new-files' as const,
+          estimatedSegments: 1200,
+          estimatedChars: 48_000,
+          blockers: [],
+        },
+      };
+    },
     'project.create': (req) => ({
       ok: true,
       value: {
@@ -106,11 +163,24 @@ export class MockCoreService {
 
   private simulate(jobId: string, kind: string): void {
     this.emit('pipeline', { type: 'job.started', jobId, kind });
-    const timer = setTimeout(() => {
-      this.timers.delete(jobId);
-      this.emit('pipeline', { type: 'job.progress', jobId, progress: 1 });
-      this.emit('pipeline', { type: 'job.finished', jobId, ok: true });
-    }, 500);
-    this.timers.set(jobId, timer);
+    const steps = 5;
+    let step = 0;
+    const tick = (): void => {
+      step += 1;
+      this.emit('pipeline', { type: 'job.progress', jobId, progress: step / steps });
+      this.emit('pipeline', {
+        type: 'batch.done',
+        jobId,
+        batchId: `batch-${step}`,
+        usage: { inputTokens: 1200, outputTokens: 900 },
+      });
+      if (step < steps) {
+        this.timers.set(jobId, setTimeout(tick, 100));
+      } else {
+        this.timers.delete(jobId);
+        this.emit('pipeline', { type: 'job.finished', jobId, ok: true });
+      }
+    };
+    this.timers.set(jobId, setTimeout(tick, 100));
   }
 }

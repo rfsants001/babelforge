@@ -2,13 +2,15 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { routes } from './app.routes';
+import { CoreService } from './core/core.service';
+import { MockCoreService } from './core/mock-core.service';
 import { SCREENS } from './screens';
 
 describe('App shell', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter(routes)],
+      providers: [provideRouter(routes), { provide: CoreService, useClass: MockCoreService }],
     }).compileComponents();
   });
 
