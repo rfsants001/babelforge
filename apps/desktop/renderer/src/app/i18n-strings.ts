@@ -183,6 +183,11 @@ export const SCREEN_PT: Record<string, string> = {
   'project.none': 'Nenhum projeto aberto',
   'project.noneHint': 'Crie um projeto a partir do relatório de compatibilidade de um jogo.',
 
+  'editor.keyboard': 'Enter salva, Shift+Enter insere uma quebra de linha e Esc cancela a edição.',
+  'editor.pages': 'Páginas do editor',
+  'editor.previous': 'Página anterior',
+  'editor.next': 'Próxima página',
+  'editor.page': 'Página {current} de {total}',
   'editor.title': 'Editor',
   'editor.count': 'Segmentos',
   'editor.filterStatus': 'Filtrar por status',
@@ -420,6 +425,11 @@ export const SCREEN_EN: Record<string, string> = {
   'project.none': 'No project open',
   'project.noneHint': "Create a project from a game's compatibility report.",
 
+  'editor.keyboard': 'Enter saves, Shift+Enter inserts a line break, and Esc cancels editing.',
+  'editor.pages': 'Editor pages',
+  'editor.previous': 'Previous page',
+  'editor.next': 'Next page',
+  'editor.page': 'Page {current} of {total}',
   'editor.title': 'Editor',
   'editor.count': 'Segments',
   'editor.filterStatus': 'Filter by status',

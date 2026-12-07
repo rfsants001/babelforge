@@ -22,8 +22,9 @@ export class App {
   }
 
   protected focusMain(main: HTMLElement): void {
-    main.scrollTop = 0;
-    (main.querySelector<HTMLElement>('h1') ?? main).focus();
+    const heading = main.querySelector<HTMLElement>('h1') ?? main;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView?.({ block: 'start' });
   }
 
   constructor() {

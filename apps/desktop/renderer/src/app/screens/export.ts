@@ -45,7 +45,7 @@ export const LICENSES = ['CC-BY-4.0', 'CC-BY-SA-4.0', 'CC-BY-NC-4.0', 'CC0-1.0',
           <input id="ex-out" class="input mono" [value]="outputDir()" readonly [placeholder]="i18n.t('flow.outputHint')" />
         </div>
         <div class="cta-row">
-          <button type="submit" class="btn primary" [disabled]="!valid() || choosing() || wb.installer().phase === 'loading'">{{ i18n.t('export.generate') }}</button>
+          <button type="submit" class="btn primary" [attr.aria-disabled]="!valid() || choosing() || wb.installer().phase === 'loading' || null">{{ i18n.t('export.generate') }}</button>
         </div>
       </form>
 

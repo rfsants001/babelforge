@@ -1,4 +1,3 @@
-import { CdkFixedSizeVirtualScroll, CdkVirtualForOf, CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { SegmentStatus } from '@babelforge/contracts';
@@ -8,12 +7,11 @@ import { STATUSES, Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { StateView } from '../ui/state-view';
 
-export const ROW_HEIGHT = 56;
+const PAGE_SIZE = 20;
 
 @Component({
   selector: 'bf-editor',
-  imports: [CdkVirtualScrollViewport, CdkFixedSizeVirtualScroll, CdkVirtualForOf, StateView, RouterLink],
-  host: { class: 'editor-host' },
+  imports: [StateView, RouterLink],
   template: `
     <header class="page-head">
       <div>
@@ -23,7 +21,7 @@ export const ROW_HEIGHT = 56;
       <div class="actions filters">
         <label>
           <span class="sr-only">{{ i18n.t('editor.filterStatus') }}</span>
-          <select class="input" [value]="status()" (change)="status.set($any($event.target).value)" [attr.aria-label]="i18n.t('editor.filterStatus')">
+          <select class="input" [value]="status()" (change)="filterStatus($any($event.target).value)" [attr.aria-label]="i18n.t('editor.filterStatus')">
             <option value="all">{{ i18n.t('editor.allStatuses') }}</option>
             @for (s of statuses; track s) {
               <option [value]="s">{{ i18n.t('status.' + s) }}</option>
@@ -32,7 +30,7 @@ export const ROW_HEIGHT = 56;
         </label>
         <label>
           <span class="sr-only">{{ i18n.t('editor.search') }}</span>
-          <input type="search" class="input" [value]="query()" (input)="query.set($any($event.target).value)" [placeholder]="i18n.t('editor.search')" [attr.aria-label]="i18n.t('editor.search')" />
+          <input #searchInput type="search" class="input" [value]="query()" (input)="filterQuery($any($event.target).value)" [placeholder]="i18n.t('editor.search')" [attr.aria-label]="i18n.t('editor.search')" />
         </label>
       </div>
     </header>
@@ -51,47 +49,67 @@ export const ROW_HEIGHT = 56;
     } @else if (wb.segments().length === 0) {
       <bf-state kind="empty" title="editor.noSegments" />
     } @else {
-      <div class="seg-grid" role="table" [attr.aria-rowcount]="rows().length + 1" [attr.aria-label]="i18n.t('editor.title')">
-        <div class="seg-row seg-head" role="row">
-          <span role="columnheader">{{ i18n.t('editor.source') }}</span>
-          <span role="columnheader">{{ i18n.t('editor.target') }}</span>
-          <span role="columnheader">{{ i18n.t('editor.status') }}</span>
-          <span role="columnheader">{{ i18n.t('editor.speaker') }}</span>
-        </div>
-        @if (rows().length === 0) {
-          <bf-state kind="empty" title="editor.noMatch" hint="editor.noMatchHint" />
-        } @else {
-          <cdk-virtual-scroll-viewport [itemSize]="rowHeight" class="seg-viewport">
-            <div *cdkVirtualFor="let s of rows(); let index = index; trackBy: trackId" class="seg-row" role="row" [attr.aria-rowindex]="index + 2" [style.height.px]="rowHeight">
-              <span class="cell-src" role="cell" [title]="s.source">
-                @for (p of tokens(s.source); track $index) {
-                  <span [class.tok]="p.token">{{ p.text }}</span>
-                }
-              </span>
-              <span class="cell-dst" role="cell">
+      @if (rows().length === 0) {
+        <bf-state kind="empty" title="editor.noMatch" hint="editor.noMatchHint" />
+      } @else {
+        <p class="editor-note" id="editor-keys">{{ i18n.t('editor.keyboard') }}</p>
+        @if (pageCount() > 1) {
+          <nav class="cta-row editor-pages" [attr.aria-label]="i18n.t('editor.pages')">
+            <button type="button" class="btn" [attr.aria-disabled]="page() === 0 || null" (click)="changePage(-1)">
+              {{ i18n.t('editor.previous') }}
+            </button>
+            <span role="status">{{ i18n.t('editor.page', { current: page() + 1, total: pageCount() }) }}</span>
+            <button type="button" class="btn" [attr.aria-disabled]="page() === pageCount() - 1 || null" (click)="changePage(1)">
+              {{ i18n.t('editor.next') }}
+            </button>
+          </nav>
+        }
+        <div class="seg-grid" role="table" [attr.aria-rowcount]="rows().length + 1" [attr.aria-label]="i18n.t('editor.title')">
+          <div class="seg-row seg-head" role="row" aria-rowindex="1">
+            <span role="columnheader">{{ i18n.t('editor.source') }}</span>
+            <span role="columnheader">{{ i18n.t('editor.target') }}</span>
+            <span role="columnheader">{{ i18n.t('editor.status') }}</span>
+            <span role="columnheader">{{ i18n.t('editor.speaker') }}</span>
+          </div>
+          @for (s of visibleRows(); track s.id; let index = $index) {
+            <div class="seg-row" role="row" [attr.aria-rowindex]="page() * pageSize + index + 2">
+              <div class="cell-src" role="cell">
+                <span class="cell-label" aria-hidden="true">{{ i18n.t('editor.source') }}</span>
+                <span class="segment-text">@for (p of tokens(s.source); track $index) {<span [class.tok]="p.token">{{ p.text }}</span>}</span>
+              </div>
+              <div class="cell-dst" role="cell">
+                <span class="cell-label" aria-hidden="true">{{ i18n.t('editor.target') }}</span>
                 @if (editing() === s.id) {
-                  <input #editInput class="input edit" [value]="s.target" [attr.aria-label]="i18n.t('editor.editTarget')" (keydown.enter)="commit(s, $any($event.target).value)" (keydown.escape)="endEdit()" (blur)="commit(s, $any($event.target).value, false)" [readOnly]="wb.savingSegment()" />
+                  <textarea #editInput class="input edit" [value]="s.target" [attr.aria-label]="i18n.t('editor.editTarget')"
+                            aria-describedby="editor-keys" (keydown.enter)="onEnter(s, $event)" (keydown.escape)="endEdit()"
+                            (blur)="commit(s, $any($event.target).value, false)" [readOnly]="wb.savingSegment()"></textarea>
                 } @else {
-                  <button type="button" class="cell-btn" [attr.aria-label]="i18n.t('editor.editTarget') + ': ' + s.id" (click)="startEdit(s.id, $any($event.currentTarget))" [disabled]="wb.savingSegment()">
+                  <button type="button" class="cell-btn" [attr.aria-label]="(s.target || i18n.t('editor.emptyTarget')) + ' — ' + i18n.t('editor.editTarget') + ' (' + s.id + ')'"
+                          (click)="startEdit(s.id, $any($event.currentTarget))" [disabled]="wb.savingSegment()">
                     @if (s.target === '') {
                       <span class="dim">{{ i18n.t('editor.emptyTarget') }}</span>
                     } @else {
-                      @for (p of tokens(s.target); track $index) {
-                        <span [class.tok]="p.token">{{ p.text }}</span>
-                      }
+                      @for (p of tokens(s.target); track $index) {<span [class.tok]="p.token">{{ p.text }}</span>}
                     }
                   </button>
                 }
                 @for (i of issues(s); track $index) {
-                  <span class="issue" tabindex="0" [class]="'sev-' + i.severity" [title]="i18n.t('issue.' + i.rule)">{{ i18n.t('issue.' + i.rule) }}</span>
+                  <span class="issue" [class]="'sev-' + i.severity">{{ i18n.t('issue.' + i.rule) }}</span>
                 }
-              </span>
-              <span class="cell-st" role="cell"><span class="dot" [class]="'st-' + s.status" aria-hidden="true"></span>{{ i18n.t('status.' + s.status) }}</span>
-              <span class="cell-sp dim" role="cell">{{ s.speaker ?? '' }}</span>
+              </div>
+              <div class="cell-st" role="cell">
+                <span class="cell-label" aria-hidden="true">{{ i18n.t('editor.status') }}</span>
+                <span class="dot" [class]="'st-' + s.status" aria-hidden="true"></span>{{ i18n.t('status.' + s.status) }}
+              </div>
+              <div class="cell-sp dim" role="cell">
+                @if (s.speaker) {
+                  <span class="cell-label" aria-hidden="true">{{ i18n.t('editor.speaker') }}</span>{{ s.speaker }}
+                }
+              </div>
             </div>
-          </cdk-virtual-scroll-viewport>
-        }
-      </div>
+          }
+        </div>
+      }
     }
   `,
 })
@@ -99,11 +117,12 @@ export class Editor {
   protected readonly wb = inject(Workbench);
   protected readonly i18n = inject(I18nService);
   protected readonly statuses = STATUSES;
-  protected readonly rowHeight = ROW_HEIGHT;
+  protected readonly pageSize = PAGE_SIZE;
+  private readonly pageIndex = signal(0);
   protected readonly status = signal<SegmentStatus | 'all'>('all');
   protected readonly query = signal('');
   protected readonly editing = signal<string | null>(null);
-  private readonly input = viewChild<ElementRef<HTMLInputElement>>('editInput');
+  private readonly input = viewChild<ElementRef<HTMLTextAreaElement>>('editInput');
 
   protected readonly rows = computed(() => {
     const st = this.status();
@@ -113,24 +132,49 @@ export class Editor {
     );
   });
 
-  protected trackId = (_: number, s: EditorSegment): string => s.id;
+  protected readonly pageCount = computed(() => Math.ceil(this.rows().length / PAGE_SIZE));
+  protected readonly page = computed(() => Math.min(this.pageIndex(), Math.max(0, this.pageCount() - 1)));
+  protected readonly visibleRows = computed(() => this.rows().slice(this.page() * PAGE_SIZE, (this.page() + 1) * PAGE_SIZE));
+
+  protected filterStatus(status: SegmentStatus | 'all'): void {
+    this.status.set(status);
+    this.pageIndex.set(0);
+  }
+
+  protected filterQuery(query: string): void {
+    this.query.set(query);
+    this.pageIndex.set(0);
+  }
+
+  protected changePage(step: number): void {
+    const next = this.page() + step;
+    if (next >= 0 && next < this.pageCount()) this.pageIndex.set(next);
+  }
+
+  protected onEnter(segment: EditorSegment, event: Event): void {
+    if ((event as KeyboardEvent).shiftKey || (event as KeyboardEvent).isComposing) return;
+    event.preventDefault();
+    void this.commit(segment, (event.target as HTMLTextAreaElement).value);
+  }
+
   protected tokens = splitTokens;
   protected issues(s: EditorSegment) {
     return s.issues ?? checkTarget(s.source, s.target);
   }
 
-  private previousButton: HTMLButtonElement | null = null;
+  private previousRow: Element | null = null;
+  private readonly filter = viewChild<ElementRef<HTMLInputElement>>('searchInput');
 
   protected startEdit(id: string, button: HTMLButtonElement): void {
-    this.previousButton = button;
+    this.previousRow = button.closest('.seg-row');
     this.editing.set(id);
     requestAnimationFrame(() => this.input()?.nativeElement.focus());
   }
 
   protected endEdit(restoreFocus = true): void {
-    const row = this.input()?.nativeElement.closest('.seg-row') ?? this.previousButton?.closest('.seg-row');
+    const row = this.previousRow;
     this.editing.set(null);
-    if (restoreFocus) requestAnimationFrame(() => row?.querySelector<HTMLElement>('.cell-btn')?.focus());
+    if (restoreFocus) requestAnimationFrame(() => (row?.isConnected ? row.querySelector<HTMLElement>('.cell-btn') : this.filter()?.nativeElement)?.focus());
   }
 
   protected async commit(s: EditorSegment, value: string, restoreFocus = true): Promise<void> {

@@ -12,7 +12,7 @@ import { StateView } from '../ui/state-view';
   imports: [HomeIntro, WorkflowCards, StateView],
   template: `
     @if (home()) {
-      <bf-home-intro [adding]="adding()" [busy]="choosing() || wb.library().phase === 'loading'" (addFolder)="toggleAdd()" />
+      <bf-home-intro [adding]="adding()" [busy]="choosing() || wb.library().phase === 'loading'" (addFolder)="toggleAdd($event)" />
     } @else {
       <header class="page-head">
         <div>
@@ -21,7 +21,7 @@ import { StateView } from '../ui/state-view';
         </div>
         <div class="actions">
           <button type="button" class="btn" (click)="wb.loadLibrary()">{{ i18n.t('library.rescan') }}</button>
-          <button type="button" class="btn primary" [attr.aria-expanded]="adding()" (click)="toggleAdd()">
+          <button #addButton type="button" class="btn primary" [attr.aria-expanded]="adding()" (click)="toggleAdd(addButton)">
             {{ i18n.t('library.addFolder') }}
           </button>
         </div>
@@ -118,13 +118,16 @@ export class Library implements OnInit {
     return Math.round(v * 100);
   }
 
-  protected async toggleAdd(): Promise<void> {
+  private addTrigger: HTMLButtonElement | undefined;
+
+  protected async toggleAdd(trigger: HTMLButtonElement): Promise<void> {
     if (this.adding()) {
       this.adding.set(false);
       this.path.set('');
       return;
     }
     if (this.choosing()) return;
+    this.addTrigger = trigger;
     this.choosing.set(true);
     try {
       const picked = await this.wb.pickFolder(this.i18n.t('library.pathLabel'));
@@ -132,6 +135,8 @@ export class Library implements OnInit {
         this.path.set(picked);
         this.adding.set(true);
         requestAnimationFrame(() => this.confirm()?.nativeElement.focus());
+      } else {
+        trigger.focus();
       }
     } finally {
       this.choosing.set(false);
@@ -147,6 +152,7 @@ export class Library implements OnInit {
       this.added.set(true);
       this.path.set('');
       this.adding.set(false);
+      this.addTrigger?.focus();
     }
   }
 

@@ -12,5 +12,5 @@ export class HomeIntro {
   protected readonly i18n = inject(I18nService);
   readonly adding = input.required<boolean>();
   readonly busy = input.required<boolean>();
-  readonly addFolder = output<void>();
+  readonly addFolder = output<HTMLButtonElement>();
 }

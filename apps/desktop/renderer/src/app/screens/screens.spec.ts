@@ -202,14 +202,18 @@ describe('Projeto e progresso', () => {
 });
 
 describe('Editor', () => {
-  it('virtualizes the grid, filters by status and searches', async () => {
+  it('paginates the grid, filters by status and searches', async () => {
     const { el, harness, wb } = await toProject();
     await harness.navigateByUrl('/editor');
     await settle(harness);
     expect(wb.segments().length).toBe(300);
-    const rendered = el().querySelectorAll('.seg-viewport .seg-row').length;
-    expect(rendered).toBeGreaterThan(0);
-    expect(rendered).toBeLessThan(300);
+    const rendered = el().querySelectorAll('.seg-row[aria-rowindex]').length - 1;
+    expect(rendered).toBe(20);
+    const next = button(el(), 'Próxima página');
+    next.click();
+    await settle(harness);
+    expect(el().textContent).toContain('Página 2 de 15');
+    expect(el().querySelector('[aria-rowindex="22"]')).not.toBeNull();
 
     const select = el().querySelector('select') as HTMLSelectElement;
     select.value = 'blocked';
@@ -232,7 +236,7 @@ describe('Editor', () => {
     await settle(harness);
     (el().querySelectorAll('.cell-btn')[1] as HTMLButtonElement).click();
     await settle(harness);
-    const input = el().querySelector('input.edit') as HTMLInputElement;
+    const input = el().querySelector('textarea.edit') as HTMLTextAreaElement;
     expect(input).toBeTruthy();
     input.value = 'Voce achou a chave.'; // perdeu os tokens de cor e %d
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
