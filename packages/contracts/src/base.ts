@@ -39,6 +39,8 @@ export const BfErrorCodeSchema = z.enum([
   'PROVIDER_UNAVAILABLE', 'PROVIDER_RATE_LIMIT', 'BUDGET_EXCEEDED',
   'BUILD_FAILED', 'VERIFY_FAILED', 'PATCH_TEST_FAILED', 'INSTALLER_FAILED',
   'SIDECAR_FAILED', 'CANCELLED',
+  // Model replied but violated the strict JSON protocol (bad JSON, missing/extra/duplicate ids).
+  'PROVIDER_BAD_RESPONSE',
 ]);
 export type BfErrorCode = z.infer<typeof BfErrorCodeSchema>;
 

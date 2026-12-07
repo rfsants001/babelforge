@@ -275,7 +275,8 @@
               "PATCH_TEST_FAILED",
               "INSTALLER_FAILED",
               "SIDECAR_FAILED",
-              "CANCELLED"
+              "CANCELLED",
+              "PROVIDER_BAD_RESPONSE"
             ]
           },
           "message": {
