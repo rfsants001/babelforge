@@ -1,13 +1,29 @@
 import {
+  type GlossarySuggestRequest,
+  type GlossarySuggestResponse,
   type HealthCheckResult,
   type ProviderInfo,
   type Result,
+  type ReviewRequest,
+  type ReviewResponse,
   type TranslationProvider,
   type TranslationRequest,
   type TranslationResponse,
   type Usage,
 } from '@babelforge/contracts';
-import { buildUserMessage, estimateTokens, fail, readTranslation, SYSTEM_PROMPT } from '@babelforge/provider-kit';
+import {
+  buildGlossaryMessage,
+  buildReviewMessage,
+  buildUserMessage,
+  estimateTokens,
+  fail,
+  GLOSSARY_SYSTEM_PROMPT,
+  readGlossarySuggestion,
+  readReview,
+  readTranslation,
+  REVIEW_SYSTEM_PROMPT,
+  SYSTEM_PROMPT,
+} from '@babelforge/provider-kit';
 
 export { parseModelJson, PROMPT_VERSION } from '@babelforge/provider-kit';
 
@@ -97,6 +113,32 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
     }
   }
 
+  /** Uma chamada de chat com JSON mode: prompt de sistema + dados JSON como mensagem do usuário. */
+  async function chat(system: string, user: string, signal?: AbortSignal): Promise<Result<{ content: string; usage?: Usage }>> {
+    const res = await request(
+      '/chat/completions',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          model: options.model,
+          temperature: 0,
+          stream: false,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+        }),
+      },
+      signal,
+    );
+    if (!res.ok) return res;
+    const content = (res.value as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0]?.message?.content;
+    if (typeof content !== 'string') return fail('PROVIDER_BAD_RESPONSE', 'resposta sem choices[0].message.content');
+    const usage = readUsage(res.value);
+    return { ok: true, value: { content, ...(usage ? { usage } : {}) } };
+  }
+
   return {
     info,
 
@@ -121,30 +163,18 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
     },
 
     async translate(req: TranslationRequest, signal?: AbortSignal): Promise<Result<TranslationResponse>> {
-      const res = await request(
-        '/chat/completions',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            model: options.model,
-            temperature: 0,
-            stream: false,
-            response_format: { type: 'json_object' },
-            messages: [
-              { role: 'system', content: SYSTEM_PROMPT },
-              { role: 'user', content: buildUserMessage(req) },
-            ],
-          }),
-        },
-        signal,
-      );
-      if (!res.ok) return res;
+      const reply = await chat(SYSTEM_PROMPT, buildUserMessage(req), signal);
+      return reply.ok ? readTranslation(req, reply.value.content, options.model, reply.value.usage) : reply;
+    },
 
-      const content = (res.value as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0]?.message
-        ?.content;
-      if (typeof content !== 'string') return fail('PROVIDER_BAD_RESPONSE', 'resposta sem choices[0].message.content');
+    async review(req: ReviewRequest, signal?: AbortSignal): Promise<Result<ReviewResponse>> {
+      const reply = await chat(REVIEW_SYSTEM_PROMPT, buildReviewMessage(req), signal);
+      return reply.ok ? readReview(req, reply.value.content, options.model, reply.value.usage) : reply;
+    },
 
-      return readTranslation(req, content, options.model, readUsage(res.value));
+    async suggestGlossary(req: GlossarySuggestRequest, signal?: AbortSignal): Promise<Result<GlossarySuggestResponse>> {
+      const reply = await chat(GLOSSARY_SYSTEM_PROMPT, buildGlossaryMessage(req), signal);
+      return reply.ok ? readGlossarySuggestion(req, reply.value.content, options.model, reply.value.usage) : reply;
     },
 
     estimateTokens,

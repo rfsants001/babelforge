@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import {
+  GlossaryEntrySchema,
   ReviewResponseSchema,
   TranslationResponseSchema,
   type BfError,
+  type GlossaryEntry,
+  type GlossarySuggestRequest,
+  type GlossarySuggestResponse,
   type Result,
   type ReviewRequest,
   type ReviewResponse,
@@ -20,6 +24,9 @@ export const SYSTEM_PROMPT = readFileSync(new URL(`../prompts/${PROMPT_VERSION}.
 
 export const REVIEW_PROMPT_VERSION = 'review.v1';
 export const REVIEW_SYSTEM_PROMPT = readFileSync(new URL(`../prompts/${REVIEW_PROMPT_VERSION}.md`, import.meta.url), 'utf8').trim();
+
+export const GLOSSARY_PROMPT_VERSION = 'glossary.v1';
+export const GLOSSARY_SYSTEM_PROMPT = readFileSync(new URL(`../prompts/${GLOSSARY_PROMPT_VERSION}.md`, import.meta.url), 'utf8').trim();
 
 /** JSON Schema da resposta do modelo (para CLIs que aceitam saída estruturada). */
 export const RESPONSE_JSON_SCHEMA = {
@@ -174,4 +181,58 @@ export function readReview(req: ReviewRequest, text: string, model: string, usag
   const problems = [...extra, ...missing, ...dup];
   if (problems.length > 0) return fail('PROVIDER_BAD_RESPONSE', problems.slice(0, 5).join('; '));
   return { ok: true, value: candidate.data };
+}
+
+/** JSON Schema da sugestão de glossário (strict). */
+export const GLOSSARY_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          term: { type: 'string' },
+          translation: { type: 'string' },
+          kind: { type: 'string', enum: ['name', 'place', 'item', 'ui', 'other'] },
+          caseSensitive: { type: 'boolean' },
+          notes: { type: 'string' },
+        },
+        required: ['term', 'translation', 'kind', 'caseSensitive', 'notes'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['items'],
+  additionalProperties: false,
+} as const;
+
+export function buildGlossaryMessage(req: GlossarySuggestRequest): string {
+  return JSON.stringify({ sourceLang: req.sourceLang, targetLang: req.targetLang, styleGuide: req.styleGuide, candidates: req.candidates });
+}
+
+/**
+ * Lê a sugestão: só termos pedidos (o modelo não inventa entradas), sem duplicados;
+ * `translation` vazia = "não traduzir" (campo ausente no glossário).
+ */
+export function readGlossarySuggestion(req: GlossarySuggestRequest, text: string, model: string, usage?: Usage): Result<GlossarySuggestResponse> {
+  let parsed: unknown;
+  try {
+    parsed = parseModelJson(text);
+  } catch (e) {
+    return fail('PROVIDER_BAD_RESPONSE', e instanceof Error ? e.message : 'JSON inválido');
+  }
+  const raw = (parsed as { items?: unknown } | null)?.items;
+  if (!Array.isArray(raw)) return fail('PROVIDER_BAD_RESPONSE', 'JSON fora do schema: items ausente');
+  const asked = new Set(req.candidates.map((c) => c.term));
+  const seen = new Set<string>();
+  const items: GlossaryEntry[] = [];
+  for (const r of raw as Record<string, unknown>[]) {
+    const cleaned = Object.fromEntries(Object.entries(r ?? {}).filter(([k, v]) => !((k === 'translation' || k === 'notes') && v === '')));
+    const entry = GlossaryEntrySchema.safeParse(cleaned);
+    if (!entry.success || !asked.has(entry.data.term) || seen.has(entry.data.term)) continue;
+    seen.add(entry.data.term);
+    items.push(entry.data);
+  }
+  return { ok: true, value: { batchId: req.batchId, items, model, ...(usage ? { usage } : {}) } };
 }

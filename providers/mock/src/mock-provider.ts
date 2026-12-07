@@ -1,8 +1,12 @@
 import type {
   BfError,
+  GlossarySuggestRequest,
+  GlossarySuggestResponse,
   HealthCheckResult,
   ProviderInfo,
   Result,
+  ReviewRequest,
+  ReviewResponse,
   TranslationProvider,
   TranslationRequest,
   TranslationResponse,
@@ -17,6 +21,8 @@ export interface MockProviderOptions {
   failOnBatch?: number;
   /** Artificial delay for each `translate` and `healthCheck` call. Default: 0. */
   latencyMs?: number;
+  /** Review: these ids get `fix` with the suggestion `target + " (revisado)"`; every other item is `ok`. */
+  reviewFixIds?: readonly string[];
 }
 
 export const MOCK_MODEL = 'mock-1';
@@ -105,6 +111,38 @@ export function createMockProvider(options: MockProviderOptions = {}): Translati
           batchId: req.batchId,
           items,
           usage: { inputTokens: estimate(req), outputTokens: tokensFor(outChars) },
+          model: MOCK_MODEL,
+        },
+      };
+    },
+
+    async review(req: ReviewRequest, signal?: AbortSignal): Promise<Result<ReviewResponse>> {
+      if (!(await sleep(latencyMs, signal)) || signal?.aborted) return fail('CANCELLED', 'revisão cancelada');
+      const fix = new Set(options.reviewFixIds ?? []);
+      return {
+        ok: true,
+        value: {
+          batchId: req.batchId,
+          items: req.items.map((i) =>
+            fix.has(i.id) ? { id: i.id, verdict: 'fix' as const, suggestion: `${i.target} (revisado)`, comment: 'sugestão simulada' } : { id: i.id, verdict: 'ok' as const },
+          ),
+          model: MOCK_MODEL,
+        },
+      };
+    },
+
+    /** Capitalized candidates are names (kept); the rest get `[pt-BR] term`. */
+    async suggestGlossary(req: GlossarySuggestRequest, signal?: AbortSignal): Promise<Result<GlossarySuggestResponse>> {
+      if (!(await sleep(latencyMs, signal)) || signal?.aborted) return fail('CANCELLED', 'sugestão cancelada');
+      return {
+        ok: true,
+        value: {
+          batchId: req.batchId,
+          items: req.candidates.map(({ term }) =>
+            /^[A-Z]/.test(term)
+              ? { term, kind: 'name' as const, caseSensitive: true }
+              : { term, translation: `${prefix}${term}`, kind: 'other' as const, caseSensitive: false },
+          ),
           model: MOCK_MODEL,
         },
       };

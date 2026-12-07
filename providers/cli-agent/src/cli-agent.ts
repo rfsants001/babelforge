@@ -3,6 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type {
+  GlossarySuggestRequest,
+  GlossarySuggestResponse,
   HealthCheckResult,
   ProviderInfo,
   Result,
@@ -14,10 +16,14 @@ import type {
   Usage,
 } from '@babelforge/contracts';
 import {
+  buildGlossaryMessage,
   buildReviewMessage,
   buildUserMessage,
   estimateTokens,
   fail,
+  GLOSSARY_JSON_SCHEMA,
+  GLOSSARY_SYSTEM_PROMPT,
+  readGlossarySuggestion,
   readReview,
   readTranslation,
   RESPONSE_JSON_SCHEMA,
@@ -252,6 +258,11 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
     async review(req: ReviewRequest, signal?: AbortSignal): Promise<Result<ReviewResponse>> {
       const reply = await ask(REVIEW_SYSTEM_PROMPT, buildReviewMessage(req), REVIEW_JSON_SCHEMA, signal);
       return reply.ok ? readReview(req, reply.value.text, reply.value.model, reply.value.usage) : reply;
+    },
+
+    async suggestGlossary(req: GlossarySuggestRequest, signal?: AbortSignal): Promise<Result<GlossarySuggestResponse>> {
+      const reply = await ask(GLOSSARY_SYSTEM_PROMPT, buildGlossaryMessage(req), GLOSSARY_JSON_SCHEMA, signal);
+      return reply.ok ? readGlossarySuggestion(req, reply.value.text, reply.value.model, reply.value.usage) : reply;
     },
 
     estimateTokens,
