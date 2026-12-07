@@ -7,6 +7,7 @@ RequestExecutionLevel user
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 Name "{{NAME}}"
 OutFile "{{OUT_FILE}}"
@@ -47,6 +48,58 @@ Function TrimInstdir
   ${EndIf}
 FunctionEnd
 
+; Exit code 40: the game folder is not writable and elevation was refused, impossible or disabled
+; (/NOELEVATE). /BFELEVATED marks the relaunched copy so it can never loop.
+Function NotWritableAbort
+  SetErrorLevel 40
+  MessageBox MB_OK|MB_ICONSTOP "Esta pasta exige permissão de administrador e não foi possível obtê-la. Nada foi alterado. Escolha uma pasta gravável ou execute o instalador como administrador." /SD IDOK
+  Quit
+FunctionEnd
+
+; Elevates only when needed: probes the folder, and only if the probe fails relaunches this very
+; installer with the same parameters through the "runas" verb (UAC).
+Function EnsureWritable
+  Call TrimInstdir
+  ${IfNot} ${FileExists} "$INSTDIR\*.*"
+    Return ; nonexistent folder: apply/anchor checks report it
+  ${EndIf}
+  ClearErrors
+  FileOpen $R0 "$INSTDIR\.bf-write-probe" w
+  ${IfNot} ${Errors}
+    FileClose $R0
+    Delete "$INSTDIR\.bf-write-probe"
+    Return
+  ${EndIf}
+  ${GetParameters} $R1
+  ClearErrors
+  ${GetOptions} $R1 "/NOELEVATE" $R2
+  ${IfNot} ${Errors}
+    Call NotWritableAbort
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R1 "/BFELEVATED" $R2
+  ${IfNot} ${Errors}
+    Call NotWritableAbort
+  ${EndIf}
+  ; Same parameters as this run (the only ones the installer takes: /S and /D=); /D= must be last.
+  StrCpy $R3 ""
+  ${If} ${Silent}
+    StrCpy $R3 "/S "
+  ${EndIf}
+  ExecShell "runas" "$EXEPATH" '$R3/BFELEVATED /D=$INSTDIR'
+  ${If} ${Errors}
+    Call NotWritableAbort
+  ${EndIf}
+  SetErrorLevel 0
+  Quit
+FunctionEnd
+
+Function .onInit
+  ${If} ${Silent}
+    Call EnsureWritable
+  ${EndIf}
+FunctionEnd
+
 Function ExtractTools
   InitPluginsDir
   SetOutPath "$PLUGINSDIR\pkg"
@@ -60,6 +113,7 @@ Function DirLeave
     MessageBox MB_OK|MB_ICONEXCLAMATION "Não encontrei $\"{{ANCHOR}}$\" nesta pasta. Escolha a pasta raiz do jogo."
     Abort
   ${EndIf}
+  Call EnsureWritable
   Call ExtractTools
   nsExec::ExecToLog '"$PLUGINSDIR\bf-patcher.exe" check --manifest "$PLUGINSDIR\pkg\manifest.json" --game "$INSTDIR"'
   Pop $0

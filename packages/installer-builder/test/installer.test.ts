@@ -164,3 +164,41 @@ describe('template contract', () => {
     }
   });
 });
+
+describe('elevation (only when the game folder is not writable)', () => {
+  it('stays RequestExecutionLevel user and elevates through a write probe', async () => {
+    const t = await readFile(TEMPLATE, 'utf8');
+    expect(t).toMatch(/^RequestExecutionLevel user$/m);
+    expect(t).not.toMatch(/RequestExecutionLevel\s+(admin|highest)/);
+    const fn = /Function EnsureWritable([\s\S]*?)\nFunctionEnd/.exec(t)?.[1] ?? '';
+    // The probe comes first and returns before anything that elevates.
+    const probe = fn.indexOf('FileOpen $R0 "$INSTDIR\\.bf-write-probe" w');
+    const runas = fn.indexOf('ExecShell "runas" "$EXEPATH"');
+    expect(probe).toBeGreaterThan(-1);
+    expect(runas).toBeGreaterThan(probe);
+    expect(fn.slice(probe, runas)).toContain('Return');
+    // Same parameters, /D= last, and a guard against relaunch loops.
+    expect(fn).toContain('StrCpy $R3 "/S "');
+    expect(fn).toContain("'$R3/BFELEVATED /D=$INSTDIR'");
+    expect(fn).toContain('${GetOptions} $R1 "/BFELEVATED"');
+    expect(fn).toContain('${GetOptions} $R1 "/NOELEVATE"');
+    // UAC denied / elevation impossible: own exit code, nothing touched.
+    expect(t).toMatch(/Function NotWritableAbort\s+SetErrorLevel 40/);
+    expect(fn).toMatch(/ExecShell[^\n]*\n\s*\$\{If\} \$\{Errors\}\s+Call NotWritableAbort/);
+  });
+
+  it('runs in silent mode (.onInit) and on the folder page, before check/apply', async () => {
+    const t = await readFile(TEMPLATE, 'utf8');
+    expect(t).toMatch(/Function \.onInit\s+\$\{If\} \$\{Silent\}\s+Call EnsureWritable/);
+    const leave = /Function DirLeave([\s\S]*?)\nFunctionEnd/.exec(t)?.[1] ?? '';
+    expect(leave.indexOf('Call EnsureWritable')).toBeGreaterThan(-1);
+    expect(leave.indexOf('Call EnsureWritable')).toBeLessThan(leave.indexOf('bf-patcher.exe" check'));
+  });
+
+  it('compiles with makensis -WX', async () => {
+    const o = out('elevation.exe');
+    const r = await buildInstaller({ patchFile: ok.patchFile, patcherExe: exe.path, outFile: o, verification: ok.verification });
+    expect(r.sizeBytes).toBeGreaterThan(10_000);
+  }, 120_000);
+});
+
