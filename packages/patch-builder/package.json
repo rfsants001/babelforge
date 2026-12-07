@@ -1,0 +1,32 @@
+{
+  "name": "@babelforge/patch-builder",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@babelforge/contracts": "workspace:*",
+    "fflate": "^0.8.3"
+  },
+  "devDependencies": {
+    "@babelforge/adapter-fixture-json": "workspace:*",
+    "@babelforge/adapter-kit": "workspace:*",
+    "@types/node": "^22.20.7",
+    "vitest": "^5.1.2"
+  }
+}
