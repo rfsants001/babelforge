@@ -1,7 +1,10 @@
 import type {
-  Adapter, AdapterManifest, ApplyResult, BuildResult, CompatibilityReport, ExtractedSegment, VerifyResult,
+  Adapter, AdapterManifest, CompatibilityReport, ExtractedSegment,
 } from '@babelforge/contracts';
 import { extractFromRoot, readSignature, SIGNATURE_FILE } from './extract.js';
+import { AdapterError, applySegments, buildFromApplied, requireSignature, verifyBuild } from './patch.js';
+
+export { AdapterError };
 
 export const manifest: AdapterManifest = {
   id: 'fixture-json',
@@ -9,18 +12,11 @@ export const manifest: AdapterManifest = {
   version: '0.1.0',
   engines: ['fixture-json'],
   stability: 'experimental',
-  level: 'L1',
+  level: 'L2',
   formats: ['json'],
   patchStrategies: ['binary-diff'],
   license: 'MIT',
 };
-
-export class AdapterError extends Error {
-  constructor(readonly code: 'SOURCE_HASH_MISMATCH' | 'BUILD_FAILED' | 'ENGINE_UNKNOWN', message: string) {
-    super(message);
-    this.name = 'AdapterError';
-  }
-}
 
 export const fixtureJsonAdapter: Adapter = {
   manifest,
@@ -64,20 +60,13 @@ export const fixtureJsonAdapter: Adapter = {
   },
 
   async extract(ctx): Promise<ExtractedSegment[]> {
-    const sig = await readSignature(ctx.game.installDir);
-    if (!sig) throw new AdapterError('ENGINE_UNKNOWN', `${SIGNATURE_FILE} not found or invalid`);
+    const sig = await requireSignature(ctx.game.installDir);
     return extractFromRoot(ctx.game.installDir, sig);
   },
 
-  async apply(): Promise<ApplyResult> {
-    throw new Error('not implemented');
-  },
-  async build(): Promise<BuildResult> {
-    throw new Error('not implemented');
-  },
-  async verify(): Promise<VerifyResult> {
-    throw new Error('not implemented');
-  },
+  apply: applySegments,
+  build: buildFromApplied,
+  verify: verifyBuild,
 };
 
 export default fixtureJsonAdapter;

@@ -112,9 +112,9 @@ describe('json pointer', () => {
   });
 });
 
-describe('conformance (L1 stage)', () => {
-  it('proves L1 (apply not implemented yet)', async () => {
+describe('conformance', () => {
+  it('proves L2', async () => {
     const r = await runAdapterConformance(adapter, { fixtureDir, workDir: work });
-    expect(r.level).toBe('L1');
+    expect(r).toEqual({ level: 'L2', failures: [] });
   });
 });
