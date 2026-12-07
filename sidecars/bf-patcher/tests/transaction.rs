@@ -1,5 +1,6 @@
 mod common;
 
+use bf_patcher::fault::{FaultPlan, Point};
 use bf_patcher::ops::{self, ApplyOptions};
 use common::*;
 use std::fs;
@@ -130,8 +131,7 @@ fn failure_midway_rolls_back_to_original() {
     let r = apply(
         &fx,
         ApplyOptions {
-            fail_after_writes: Some(1),
-            ..Default::default()
+            faults: FaultPlan::default().fail_at(Point::BeforeOp(1)),
         },
     );
     assert_eq!(code(&r), 20, "{}", r.out);
@@ -141,14 +141,17 @@ fn failure_midway_rolls_back_to_original() {
 
 #[test]
 fn crash_midway_then_rollback_twice_is_idempotent() {
-    for crash_at in [0usize, 1, 2] {
+    for (crash_at, point) in [
+        (0usize, Point::BeforeOp(0)),
+        (1, Point::BeforeOp(1)),
+        (2, Point::BeforeReceipt),
+    ] {
         let fx = fixture(&format!("crash{crash_at}"));
         let before = snapshot(&fx.game);
         let r = apply(
             &fx,
             ApplyOptions {
-                crash_after_writes: Some(crash_at),
-                ..Default::default()
+                faults: FaultPlan::default().crash_at(point),
             },
         );
         assert_eq!(err_code(&r), "CRASHED");

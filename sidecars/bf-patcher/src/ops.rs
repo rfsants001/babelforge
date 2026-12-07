@@ -9,6 +9,8 @@
 
 use crate::error::{Error, Mismatch};
 use crate::events::Events;
+#[cfg(any(test, feature = "fault-injection"))]
+use crate::fault::Point;
 use crate::hash::{sha256_file, sha256_if_exists};
 use crate::journal::{self, now_rfc3339, Entry, Journal, Receipt, ReceiptFile};
 use crate::manifest::{is_ulid, Manifest, OpKind, Operation};
@@ -21,12 +23,26 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-/// Test hook: simulate a failure (→ rollback) or a hard crash (no rollback) after N writes.
-#[doc(hidden)]
-#[derive(Debug, Clone, Copy, Default)]
+/// Carries the fault plan in test builds; an empty struct in release (no injection code).
+#[derive(Debug, Clone, Default)]
 pub struct ApplyOptions {
-    pub fail_after_writes: Option<usize>,
-    pub crash_after_writes: Option<usize>,
+    #[cfg(any(test, feature = "fault-injection"))]
+    pub faults: crate::fault::FaultPlan,
+}
+
+/// `fault_point!(opts, Point::X)` returns the injected error from the enclosing function.
+/// Expands to nothing (the point is not even type-checked) without the feature.
+#[cfg(any(test, feature = "fault-injection"))]
+macro_rules! fault_point {
+    ($opts:expr, $pt:expr) => {
+        $opts.faults.hit($pt)?
+    };
+}
+#[cfg(not(any(test, feature = "fault-injection")))]
+macro_rules! fault_point {
+    ($opts:expr, $pt:expr) => {
+        let _ = &$opts;
+    };
 }
 
 struct StatePaths {
@@ -414,16 +430,17 @@ pub fn apply(
 
     // 3..6 transactional part
     let sp = state_paths(&root, &m.patch_id);
-    let res = run_tx(&m, &root, &sp, &plan, &payloads, ev, opts);
+    let res = run_tx(&m, &root, &sp, &plan, &payloads, ev, &opts);
     match res {
         Ok(()) => {
             ev.emit(json!({"event":"result","command":"apply","ok":true,"patchId":m.patch_id,"files":plan.len()}));
             Ok(())
         }
+        #[cfg(any(test, feature = "fault-injection"))]
         Err(Error::Crashed) => Err(Error::Crashed),
         Err(e) => {
             ev.emit(json!({"event":"progress","phase":"rollback","reason":e.message()}));
-            match rollback_inner(&root, &m.patch_id, ev) {
+            match rollback_inner(&root, &m.patch_id, ev, &opts) {
                 Ok(_) => Err(Error::invalid(
                     e.code(),
                     format!("{}; all changes were rolled back", e.message()),
@@ -445,7 +462,7 @@ fn run_tx(
     plan: &[Planned],
     payloads: &[PathBuf],
     ev: &mut Events,
-    opts: ApplyOptions,
+    opts: &ApplyOptions,
 ) -> Result<(), Error> {
     ensure_private_dir(&sp.state)?;
     ensure_private_dir(&sp.backup_base)?;
@@ -500,15 +517,12 @@ fn run_tx(
         backups[i] = Some(name);
     }
 
+    fault_point!(opts, Point::AfterBackup);
+
     // 4. write each result via .bf-tmp → verify targetHash → journal → atomic rename
     let mut created_dirs = Vec::new();
     for (i, (p, pay)) in plan.iter().zip(payloads).enumerate() {
-        if opts.crash_after_writes == Some(i) {
-            return Err(Error::Crashed);
-        }
-        if opts.fail_after_writes == Some(i) {
-            return Err(Error::invalid("INJECTED_FAULT", "injected test fault"));
-        }
+        fault_point!(opts, Point::BeforeOp(i));
         ev.emit(json!({"event":"progress","phase":"write","current":i+1,"total":total,"path":p.op.path}));
         let rel = p.op.path.as_str();
         // Intent is journaled before anything (even the temp file) is created next to the
@@ -563,11 +577,26 @@ fn run_tx(
                 format!("{rel}: appeared during install"),
             ));
         }
+        fault_point!(opts, Point::BeforeRename(i));
         rename_into(&tmp, &target)?;
+        fault_point!(opts, Point::AfterRename(i));
     }
-    if opts.crash_after_writes == Some(plan.len()) {
-        return Err(Error::Crashed);
+    // 5. final verification: every target must now hash to its targetHash
+    fault_point!(opts, Point::FinalVerify);
+    for p in plan {
+        ev.emit(json!({"event":"progress","phase":"verify","path":p.op.path}));
+        let got = sha256_file(&p.target).map_err(|e| ioe(&p.target, e))?;
+        if got != p.op.target_hash {
+            return Err(Error::invalid(
+                "TARGET_HASH_MISMATCH",
+                format!(
+                    "{}: final hash {got}, expected {}",
+                    p.op.path, p.op.target_hash
+                ),
+            ));
+        }
     }
+    fault_point!(opts, Point::BeforeReceipt);
 
     // 6. receipt (atomic) then journal "committed"
     ev.emit(json!({"event":"progress","phase":"commit","total":total}));
@@ -597,6 +626,7 @@ fn run_tx(
         .map_err(|e| Error::invalid("IO_ERROR", e.to_string()))?;
     let tmp = write_tmp(&sp.receipt, |w| w.write_all(&body))?;
     rename_into(&tmp, &sp.receipt)?;
+    fault_point!(opts, Point::AfterReceipt);
     j.append(&Entry::Committed)?;
     Ok(())
 }
@@ -609,7 +639,12 @@ pub enum RollbackOutcome {
     RolledBack,
 }
 
-fn rollback_inner(root: &Root, id: &str, ev: &mut Events) -> Result<RollbackOutcome, Error> {
+fn rollback_inner(
+    root: &Root,
+    id: &str,
+    ev: &mut Events,
+    opts: &ApplyOptions,
+) -> Result<RollbackOutcome, Error> {
     guard_state(root)?;
     let sp = state_paths(root, id);
     if !is_private_dir(&sp.backup)? {
@@ -625,6 +660,8 @@ fn rollback_inner(root: &Root, id: &str, ev: &mut Events) -> Result<RollbackOutc
     }
     if !rolled_back {
         let mut errors = Vec::new();
+        #[cfg(any(test, feature = "fault-injection"))]
+        let mut undo_n = 0usize;
         for e in entries.iter().rev() {
             match e {
                 Entry::Write {
@@ -634,9 +671,15 @@ fn rollback_inner(root: &Root, id: &str, ev: &mut Events) -> Result<RollbackOutc
                     ..
                 } => {
                     ev.emit(json!({"event":"progress","phase":"rollback","path":path}));
-                    if let Err(err) =
+                    let res = (|| {
+                        fault_point!(opts, Point::RollbackUndo(undo_n));
                         undo_write(root, &sp, &entries, path, before.as_deref(), after)
+                    })();
+                    #[cfg(any(test, feature = "fault-injection"))]
                     {
+                        undo_n += 1;
+                    }
+                    if let Err(err) = res {
                         errors.push(err.message());
                     }
                 }
@@ -707,9 +750,24 @@ fn undo_write(
 }
 
 pub fn rollback(game: &Path, id: &str, ev: &mut Events) -> Result<(), Error> {
+    rollback_with(game, id, ev, &ApplyOptions::default())
+}
+
+/// `rollback` with a fault plan (tests only; the public entry point never injects).
+#[cfg(any(test, feature = "fault-injection"))]
+pub fn rollback_with_faults(
+    game: &Path,
+    id: &str,
+    ev: &mut Events,
+    opts: &ApplyOptions,
+) -> Result<(), Error> {
+    rollback_with(game, id, ev, opts)
+}
+
+fn rollback_with(game: &Path, id: &str, ev: &mut Events, opts: &ApplyOptions) -> Result<(), Error> {
     check_patch_id(id)?;
     let root = Root::open(game)?;
-    let out = rollback_inner(&root, id, ev)?;
+    let out = rollback_inner(&root, id, ev, opts)?;
     ev.emit(json!({"event":"result","command":"rollback","ok":true,"patchId":id,
         "action": if out == RollbackOutcome::NothingToDo { "nothing-to-do" } else { "rolled-back" }}));
     Ok(())
@@ -718,6 +776,26 @@ pub fn rollback(game: &Path, id: &str, ev: &mut Events) -> Result<(), Error> {
 // ---------------------------------------------------------------- uninstall
 
 pub fn uninstall(game: &Path, id: &str, ev: &mut Events) -> Result<(), Error> {
+    uninstall_with(game, id, ev, &ApplyOptions::default())
+}
+
+/// `uninstall` with a fault plan (tests only; the public entry point never injects).
+#[cfg(any(test, feature = "fault-injection"))]
+pub fn uninstall_with_faults(
+    game: &Path,
+    id: &str,
+    ev: &mut Events,
+    opts: &ApplyOptions,
+) -> Result<(), Error> {
+    uninstall_with(game, id, ev, opts)
+}
+
+fn uninstall_with(
+    game: &Path,
+    id: &str,
+    ev: &mut Events,
+    opts: &ApplyOptions,
+) -> Result<(), Error> {
     check_patch_id(id)?;
     let root = Root::open(game)?;
     guard_state(&root)?;
@@ -746,6 +824,7 @@ pub fn uninstall(game: &Path, id: &str, ev: &mut Events) -> Result<(), Error> {
     for (i, f) in receipt.files.iter().enumerate().rev() {
         ev.emit(json!({"event":"progress","phase":"uninstall","current":total-i,"total":total,"path":f.path}));
         let res = (|| -> Result<(), Error> {
+            fault_point!(opts, Point::UninstallRestore(total - 1 - i));
             let r = root.resolve_target(&f.path)?;
             remove_tmp(&r.path)?;
             let cur = sha256_if_exists(&r.path).map_err(|e| ioe(&r.path, e))?;

@@ -3,6 +3,8 @@
 
 pub mod error;
 pub mod events;
+#[cfg(any(test, feature = "fault-injection"))]
+pub mod fault;
 pub mod hash;
 pub mod journal;
 pub mod locate;

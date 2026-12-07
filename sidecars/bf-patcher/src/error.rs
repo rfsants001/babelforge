@@ -32,7 +32,7 @@ pub enum Error {
         backup_dir: String,
     },
     /// Test-only: simulated process crash (no rollback ran).
-    #[doc(hidden)]
+    #[cfg(any(test, feature = "fault-injection"))]
     Crashed,
 }
 
@@ -51,7 +51,9 @@ impl Error {
     }
     pub fn exit_code(&self) -> u8 {
         match self {
-            Error::Failed { .. } | Error::Crashed => EXIT_FAILED,
+            Error::Failed { .. } => EXIT_FAILED,
+            #[cfg(any(test, feature = "fault-injection"))]
+            Error::Crashed => EXIT_FAILED,
             Error::Incompatible { .. } => EXIT_INCOMPATIBLE,
             Error::RollbackFailed { .. } => EXIT_ROLLBACK_FAILED,
         }
@@ -60,6 +62,7 @@ impl Error {
         match self {
             Error::Failed { code, .. } | Error::RollbackFailed { code, .. } => code,
             Error::Incompatible { .. } => "INCOMPATIBLE",
+            #[cfg(any(test, feature = "fault-injection"))]
             Error::Crashed => "CRASHED",
         }
     }
@@ -77,6 +80,7 @@ impl Error {
                     mismatches.len()
                 )
             }
+            #[cfg(any(test, feature = "fault-injection"))]
             Error::Crashed => "simulated crash".into(),
         }
     }
