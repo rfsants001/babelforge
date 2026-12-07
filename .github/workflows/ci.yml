@@ -86,3 +86,14 @@ jobs:
           if ($json.event -ne 'hello' -or $json.name -ne 'bf-patcher' -or $json.os -ne 'windows') {
             throw "handshake inesperado: $out"
           }
+
+      - name: instalar NSIS (makensis + GenPat)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
+          $nsis = 'C:\Program Files (x86)\NSIS'
+          if (-not (Test-Path "$nsis\Bin\GenPat.exe")) { throw "GenPat.exe ausente em $nsis\Bin" }
+          "BF_MAKENSIS=$nsis\makensis.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "BF_GENPAT=$nsis\Bin\GenPat.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: E2E do instalador (Windows real)
+        run: pnpm e2e:windows

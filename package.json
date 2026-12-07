@@ -13,6 +13,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "dev:desktop": "pnpm --filter @babelforge/desktop dev",
     "license:check": "node scripts/license-check.mjs",
+    "e2e:windows": "node scripts/e2e-windows.mjs",
     "prepare": "git config core.hooksPath .githooks"
   },
   "pnpm": {
