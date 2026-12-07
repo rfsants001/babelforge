@@ -74,7 +74,7 @@ export function resolveTools(overrides: Partial<PipelineTools> = {}, env: NodeJS
 }
 
 export interface RuntimeOptions {
-  /** SQLite file (created with migrations). Default: `<dir>/.babelforge/babelforge.db`. */
+  /** SQLite file (created with migrations), or `:memory:` for an ephemeral run. */
   dbPath: string;
   logger?: Logger;
   logLevel?: 'debug' | 'info' | 'warn' | 'error';
@@ -90,8 +90,9 @@ export interface Runtime {
 }
 
 export function createRuntime(opts: RuntimeOptions): Runtime {
-  mkdirSync(dirname(resolve(opts.dbPath)), { recursive: true });
-  const db = openDatabase(resolve(opts.dbPath));
+  const memory = opts.dbPath === ':memory:';
+  if (!memory) mkdirSync(dirname(resolve(opts.dbPath)), { recursive: true });
+  const db = openDatabase(memory ? opts.dbPath : resolve(opts.dbPath));
   const logger = opts.logger ?? createLogger({ level: opts.logLevel ?? 'warn' });
   const pipeline = createPipeline({
     adapters: createAdapterRegistry([fixtureJsonAdapter]),

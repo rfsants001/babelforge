@@ -1,0 +1,42 @@
+import type { BfErrorCode } from '@babelforge/contracts';
+
+/**
+ * Stable exit codes (part of the CLI contract; agents rely on them). Never renumber, only add.
+ *   0 ok
+ *   1 unexpected internal error
+ *   2 usage error (bad command/option)
+ *  10 game or workspace not found        11 engine unknown / no adapter
+ *  12 protected game (encrypted, anti-cheat, signed)   13 source hash mismatch (game changed)
+ *  20 validation failed (blocking issues)
+ *  30 provider unavailable / bad response / rate limit / budget
+ *  40 build or verify failed             41 patch test failed
+ *  42 installer failed                   43 sidecar failed
+ * 130 cancelled (SIGINT)
+ */
+export const EXIT = { ok: 0, internal: 1, usage: 2, cancelled: 130 } as const;
+
+const BY_CODE: Record<BfErrorCode, number> = {
+  GAME_NOT_FOUND: 10,
+  WORKSPACE_MISSING: 10,
+  ENGINE_UNKNOWN: 11,
+  ADAPTER_UNAVAILABLE: 11,
+  PROTECTED_ENCRYPTED: 12,
+  PROTECTED_ANTICHEAT: 12,
+  PROTECTED_SIGNED: 12,
+  SOURCE_HASH_MISMATCH: 13,
+  VALIDATION_FAILED: 20,
+  PROVIDER_UNAVAILABLE: 30,
+  PROVIDER_RATE_LIMIT: 30,
+  PROVIDER_BAD_RESPONSE: 30,
+  BUDGET_EXCEEDED: 30,
+  BUILD_FAILED: 40,
+  VERIFY_FAILED: 40,
+  PATCH_TEST_FAILED: 41,
+  INSTALLER_FAILED: 42,
+  SIDECAR_FAILED: 43,
+  CANCELLED: 130,
+};
+
+export function exitCodeFor(code: BfErrorCode): number {
+  return BY_CODE[code];
+}
