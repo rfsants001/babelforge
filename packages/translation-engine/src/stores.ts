@@ -1,0 +1,55 @@
+import type { Segment, Usage } from '@babelforge/contracts';
+
+// Structural interfaces: @babelforge/storage repos satisfy them (see storage-adapter.ts),
+// and tests can use in-memory fakes. The engine itself never imports storage.
+
+export interface CheckpointRecord {
+  jobId: string;
+  batchId: string;
+  /** `done` | `failed` */
+  state: string;
+  attempts: number;
+  usage: Usage | null;
+}
+
+export interface CheckpointStore {
+  upsert(cp: CheckpointRecord): void;
+  listByJob(jobId: string): CheckpointRecord[];
+}
+
+export interface CacheStore {
+  get(key: string): string | undefined;
+  set(key: string, value: string): void;
+}
+
+export interface UsageRecord extends Usage {
+  jobId: string;
+  provider: string;
+  model: string;
+  at: string;
+}
+
+export interface UsageStore {
+  add(record: UsageRecord): void;
+}
+
+export interface TranslationStores {
+  checkpoints: CheckpointStore;
+  cache: CacheStore;
+  usage: UsageStore;
+}
+
+export type JobEvent =
+  | {
+      type: 'batch.done';
+      jobId: string;
+      batchId: string;
+      index: number;
+      total: number;
+      /** `provider` = translated now; `cache` = response cache hit; `checkpoint` = resumed from a completed checkpoint. */
+      source: 'provider' | 'cache' | 'checkpoint';
+      /** Translated segments of the batch, so the caller can persist them incrementally. */
+      segments: Segment[];
+      usage?: Usage;
+    }
+  | { type: 'job.progress'; jobId: string; done: number; total: number; fraction: number };
