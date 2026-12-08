@@ -1,7 +1,9 @@
+import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
-const root = new URL('..', import.meta.url).pathname;
+// fileURLToPath: no Windows, URL.pathname vira "/D:/..." (caminho inválido).
+const root = fileURLToPath(new URL('..', import.meta.url));
 const eslint = new ESLint({ cwd: root, ignore: false });
 
 async function messages(file) {
