@@ -28,6 +28,8 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: instalar NSIS (makensis + GenPat, usados pelos testes do patch-builder)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       # build antes do typecheck: o desktop importa os .d.ts gerados pelos pacotes do workspace
@@ -72,6 +74,14 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: instalar NSIS (makensis + GenPat)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
+          $nsis = 'C:\Program Files (x86)\NSIS'
+          if (-not (Test-Path "$nsis\Bin\GenPat.exe")) { throw "GenPat.exe ausente em $nsis\Bin" }
+          "BF_MAKENSIS=$nsis\makensis.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "BF_GENPAT=$nsis\Bin\GenPat.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
@@ -95,13 +105,5 @@ jobs:
             throw "handshake inesperado: $out"
           }
 
-      - name: instalar NSIS (makensis + GenPat)
-        shell: pwsh
-        run: |
-          if (-not (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
-          $nsis = 'C:\Program Files (x86)\NSIS'
-          if (-not (Test-Path "$nsis\Bin\GenPat.exe")) { throw "GenPat.exe ausente em $nsis\Bin" }
-          "BF_MAKENSIS=$nsis\makensis.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "BF_GENPAT=$nsis\Bin\GenPat.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: E2E do instalador (Windows real)
         run: pnpm e2e:windows
