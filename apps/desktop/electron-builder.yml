@@ -36,12 +36,16 @@ extraResources:
       - "**/*"
       - "!.gitkeep"
 win:
+  icon: renderer/public/brand/babelforge.ico
   target:
     - nsis
 nsis:
+  installerIcon: renderer/public/brand/babelforge.ico
+  uninstallerIcon: renderer/public/brand/babelforge.ico
   oneClick: false
   allowToChangeInstallationDirectory: true
 linux:
+  icon: renderer/public/brand/babelforge.png
   target:
     - dir
   executableName: babelforge

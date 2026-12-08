@@ -1,7 +1,7 @@
 <div class="shell">
   <a class="skip btn" href="#main" (click)="$event.preventDefault(); focusMain(main)">{{ i18n.t('shell.skip') }}</a>
   <header class="top">
-    <a class="brand" routerLink="/home"><span class="brand-mark" aria-hidden="true">B</span>{{ i18n.t('app.name') }}</a>
+    <a class="brand" routerLink="/home"><img class="brand-mark" src="brand/babelforge.svg" width="26" height="26" alt="" />{{ i18n.t('app.name') }}</a>
     <nav [attr.aria-label]="i18n.t('shell.menu')">
       <a routerLink="/home" routerLinkActive="active" ariaCurrentWhenActive="page">{{ i18n.t('shell.home') }}</a>
       <a routerLink="/library" routerLinkActive="active" ariaCurrentWhenActive="page">{{ i18n.t('nav.library') }}</a>

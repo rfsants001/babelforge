@@ -14,7 +14,7 @@
   border-color: var(--bf-control); background: var(--bf-surface); color: var(--bf-accent);
 }
 .top .brand { gap: 9px; padding-inline: 0; font: 600 21px/1 var(--bf-display); letter-spacing: .04em; text-transform: uppercase; }
-.brand-mark { display: grid; place-items: center; width: 26px; height: 26px; background: var(--bf-accent); color: var(--bf-accent-contrast); }
+.brand-mark { display: block; flex: none; }
 .lang { display: flex; align-items: center; gap: 8px; color: var(--bf-text-dim); }
 select { font: inherit; min-height: 36px; background: var(--bf-bg); color: var(--bf-text); border: 1px solid var(--bf-control); padding: 4px; }
 .content { min-width: 0; }
