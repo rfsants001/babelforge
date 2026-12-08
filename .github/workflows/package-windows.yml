@@ -1,0 +1,76 @@
+name: package-windows
+
+# Gera o instalador do app (Babelforge-Setup.exe) num Windows real e publica como artefato.
+# Roda sob demanda (Actions → package-windows → Run workflow) e em tags v*.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: instalar NSIS
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sidecars
+      - name: build bf-patcher (msvc)
+        working-directory: sidecars
+        run: cargo build --release -p bf-patcher --target x86_64-pc-windows-msvc
+
+      # O app empacotado gera instaladores de tradução: leva o GenPat e o NSIS (zlib/libpng) em resources/bin.
+      - name: copiar GenPat + NSIS para resources/tools
+        shell: pwsh
+        run: |
+          $nsis = 'C:\Program Files (x86)\NSIS'
+          $tools = 'apps/desktop/resources/tools'
+          New-Item -ItemType Directory -Force "$tools/nsis" | Out-Null
+          Copy-Item "$nsis\Bin\GenPat.exe" "$tools/GenPat.exe"
+          Copy-Item "$nsis\makensis.exe" "$tools/nsis/"
+          foreach ($d in 'Bin', 'Stubs', 'Plugins', 'Include', 'Contrib') {
+            if (Test-Path "$nsis\$d") { Copy-Item -Recurse "$nsis\$d" "$tools/nsis/$d" }
+          }
+          Copy-Item "$nsis\COPYING" "$tools/nsis/COPYING" -ErrorAction SilentlyContinue
+
+      - run: pnpm install --frozen-lockfile
+      - name: empacotar (electron-builder nsis)
+        run: pnpm --filter @babelforge/desktop pack:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: sha256
+        shell: pwsh
+        run: |
+          Get-ChildItem apps/desktop/release/*.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)" | Out-File -Append -Encoding ascii apps/desktop/release/SHA256SUMS.txt
+          }
+          Get-Content apps/desktop/release/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: babelforge-windows-setup
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/SHA256SUMS.txt
+          retention-days: 30
