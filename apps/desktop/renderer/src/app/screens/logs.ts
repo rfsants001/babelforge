@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { LOG_LEVELS, Workbench, type LogLevel } from '../core/workbench.service';
+import { LOG_LEVELS, Workbench, type LogLevel, type LogLine } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { StateView } from '../ui/state-view';
 
@@ -33,7 +33,14 @@ import { StateView } from '../ui/state-view';
           <li [class]="'lg-' + l.level">
             <time class="mono dim">{{ l.at }}</time>
             <span class="lvl">{{ i18n.t('level.log.' + l.level) }}</span>
-            <span>{{ i18n.t(l.key, l.params) }}</span>
+            <span>
+              @if (l.params['code']; as code) {
+                {{ i18n.t('error.' + code) }} <small class="dim">· {{ code }}</small>
+              } @else {
+                {{ i18n.t(l.key, l.params) }}
+              }
+              @if (l.repeated > 1) { <small class="dim">×{{ l.repeated }}</small> }
+            </span>
           </li>
         }
       </ol>
@@ -48,9 +55,16 @@ export class Logs {
   /** Mais recentes primeiro; filtra por nível mínimo. */
   protected readonly lines = computed(() => {
     const min = LOG_LEVELS.indexOf(this.level());
-    return this.wb
-      .logs()
-      .filter((l) => LOG_LEVELS.indexOf(l.level) >= min)
-      .reverse();
+    const result: (LogLine & { repeated: number })[] = [];
+    for (const line of this.wb.logs()) {
+      if (LOG_LEVELS.indexOf(line.level) < min) continue;
+      const last = result.at(-1);
+      if (last?.level === line.level && last.key === line.key && JSON.stringify(last.params) === JSON.stringify(line.params)) {
+        last.repeated++;
+      } else {
+        result.push({ ...line, repeated: 1 });
+      }
+    }
+    return result.reverse();
   });
 }

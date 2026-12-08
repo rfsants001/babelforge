@@ -109,6 +109,66 @@ export class Workbench {
     }
   }
 
+  readonly removalNotice = signal<{ id: string; title: string; canRestore: boolean; restored?: boolean; error?: ErrorKey } | null>(null);
+  readonly restoringGame = signal(false);
+  private removalTimeout: ReturnType<typeof setTimeout> | undefined;
+  private readonly removalPauses = new Set<string>();
+  private removalDeadline = 0;
+  private removalRemaining = 8000;
+
+  async removeGame(id: string, title: string, deleteProject: boolean): Promise<void> {
+    const result = await this.core.removeGame(id, deleteProject);
+    this.games.update((games) => games.filter((game) => game.id !== id));
+    this.summaries.update(({ [id]: _removed, ...remaining }) => { void _removed; return remaining; });
+    if (this.selected()?.id === id) {
+      this.selected.set(null);
+      this.report.set({ phase: 'idle' });
+      this.project.set({ phase: 'idle' });
+      this.segments.set([]);
+      this.job.set(null);
+      this.installer.set({ phase: 'idle' });
+    }
+    this.removalPauses.clear();
+    this.removalRemaining = 8000;
+    this.removalNotice.set({ id, title, canRestore: result.canRestore });
+    this.scheduleRemovalNotice();
+  }
+
+  holdRemovalNotice(reason: string, hold: boolean): void {
+    if (hold) {
+      if (!this.removalPauses.size) this.removalRemaining = Math.max(0, this.removalDeadline - Date.now());
+      this.removalPauses.add(reason);
+      clearTimeout(this.removalTimeout);
+    } else {
+      this.removalPauses.delete(reason);
+      if (!this.removalPauses.size) this.scheduleRemovalNotice();
+    }
+  }
+
+  async restoreRemovedGame(): Promise<void> {
+    const notice = this.removalNotice();
+    if (!notice?.canRestore || this.restoringGame()) return;
+    this.restoringGame.set(true);
+    this.holdRemovalNotice('restore', true);
+    try {
+      const game = await this.core.restoreGame(notice.id);
+      this.games.update((games) => [...games.filter((entry) => entry.id !== game.id), game]);
+      void this.loadSummaries([game]);
+      if (this.removalNotice()?.id === notice.id) this.removalNotice.set({ ...notice, canRestore: false, restored: true });
+    } catch (error) {
+      if (this.removalNotice()?.id === notice.id) this.removalNotice.set({ ...notice, error: this.fail(error) });
+    } finally {
+      this.restoringGame.set(false);
+      this.holdRemovalNotice('restore', false);
+    }
+  }
+
+  private scheduleRemovalNotice(): void {
+    clearTimeout(this.removalTimeout);
+    this.removalDeadline = Date.now() + this.removalRemaining;
+    this.removalTimeout = setTimeout(() => this.removalNotice.set(null), this.removalRemaining);
+  }
+
   private async loadSummaries(games: GameInstall[]): Promise<void> {
     await Promise.all(
       games.map(async (g) => {
@@ -118,7 +178,7 @@ export class Workbench {
         } catch {
           value = null;
         }
-        this.summaries.update((m) => ({ ...m, [g.id]: value }));
+        if (this.games().some((game) => game.id === g.id)) this.summaries.update((m) => ({ ...m, [g.id]: value }));
       }),
     );
   }
@@ -140,10 +200,11 @@ export class Workbench {
     this.report.set({ phase: 'loading' });
     try {
       const data = await this.core.inspect(game.id);
+      if (this.selected()?.id !== game.id) return;
       this.report.set({ phase: 'ready', data });
       this.log(data.blockers.length ? 'warn' : 'info', 'log.inspected', { title: game.title, blockers: data.blockers.length });
     } catch (e) {
-      this.report.set({ phase: 'error', error: this.fail(e) });
+      if (this.selected()?.id === game.id) this.report.set({ phase: 'error', error: this.fail(e) });
     }
   }
 

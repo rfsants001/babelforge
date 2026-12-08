@@ -5,6 +5,7 @@ import type { ErrorKey } from '../core/workbench.service';
 /** Estado vazio / carregando / erro, com ações projetadas (`<ng-content>`). */
 @Component({
   selector: 'bf-state',
+  styles: ':host { display: block; }',
   template: `
     <div class="state" [class]="kind()" [attr.role]="kind() === 'error' ? 'alert' : 'status'">
       <span class="glyph" aria-hidden="true"></span>

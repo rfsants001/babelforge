@@ -1,13 +1,14 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { Evidence } from '@babelforge/contracts';
 import { Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
+import { GameRemoval } from '../ui/game-removal';
 import { StateView } from '../ui/state-view';
 
 @Component({
   selector: 'bf-compatibility',
-  imports: [StateView, RouterLink],
+  imports: [StateView, RouterLink, GameRemoval],
   template: `
     <header class="page-head">
       <div>
@@ -23,14 +24,35 @@ import { StateView } from '../ui/state-view';
         <a class="btn" routerLink="/library">{{ i18n.t('nav.library') }}</a>
       </bf-state>
     } @else {
+      @if (unsupported(); as code) {
+        <section class="panel" aria-labelledby="compat-unsupported">
+          <h2 id="compat-unsupported">{{ i18n.t('compat.unsupported') }}</h2>
+          <p>{{ i18n.t('error.' + code) }}</p>
+          @if (wb.report().data?.engine; as engine) {
+            <p>{{ i18n.t('compat.engine') }}: {{ i18n.t('engine.' + engine.engine) }}</p>
+          }
+          <p>{{ i18n.t('compat.supportedToday') }}</p>
+          <p class="mono">https://github.com/rfsants001/babelforge#readme</p>
+          <button class="btn" type="button" (click)="copyLink()">{{ i18n.t('compat.copyLink') }}</button>
+          <p role="status">{{ copied() ? i18n.t('compat.linkCopied') : '' }}</p>
+          <div class="actions">
+            <a class="btn" routerLink="/library">{{ i18n.t('compat.otherGame') }}</a>
+            <bf-game-removal [gameId]="wb.selected()!.id" />
+          </div>
+        </section>
+      }
       @switch (wb.report().phase) {
         @case ('loading') {
           <bf-state kind="loading" title="compat.loading" />
         }
         @case ('error') {
+          @if (!unsupported()) {
           <bf-state kind="error" [code]="wb.report().error">
-            <button type="button" class="btn" (click)="retry()">{{ i18n.t('common.retry') }}</button>
+            @if (transient()) {
+              <button type="button" class="btn" (click)="retry()">{{ i18n.t('common.retry') }}</button>
+            }
           </bf-state>
+          }
         }
         @case ('ready') {
           @if (wb.report().data; as r) {
@@ -138,6 +160,23 @@ export class Compatibility {
   protected readonly wb = inject(Workbench);
   protected readonly i18n = inject(I18nService);
   private readonly router = inject(Router);
+
+  protected readonly copied = signal(false);
+  protected readonly unsupported = computed(() => {
+    const code = this.wb.report().error ?? this.wb.report().data?.blockers[0]?.code;
+    return code && (code === 'ENGINE_UNKNOWN' || code === 'ADAPTER_UNAVAILABLE' || code.startsWith('PROTECTED_')) ? code : null;
+  });
+  protected readonly transient = computed(() => ['PROVIDER_UNAVAILABLE', 'PROVIDER_RATE_LIMIT', 'SIDECAR_FAILED', 'UNKNOWN']
+    .includes(this.wb.report().error ?? 'UNKNOWN'));
+
+  protected async copyLink(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText('https://github.com/rfsants001/babelforge#readme');
+      this.copied.set(true);
+    } catch {
+      this.copied.set(false);
+    }
+  }
 
   /** Motivo (traduzido) pelo qual "Criar projeto" está desabilitado; `null` se liberado. */
   protected readonly reason = computed<string | null>(() => {

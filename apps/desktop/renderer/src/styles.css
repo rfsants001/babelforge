@@ -87,7 +87,7 @@ h3 { font-size: 14px; margin: 16px 0 8px; color: var(--bf-text-dim); }
 }
 .page-head .sub { margin: 4px 0 0; color: var(--bf-text-dim); }
 .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.panel, .cards, .inline-form, .cta-row, bf-state, .log, .form { margin-left: var(--bf-gutter); margin-right: var(--bf-gutter); }
+.panel, .cards, .inline-form, .cta-row, .log, .form { margin-left: var(--bf-gutter); margin-right: var(--bf-gutter); }
 .panel {
   background: var(--bf-surface);
   border: 1px solid var(--bf-border);
@@ -143,10 +143,14 @@ h3 { font-size: 14px; margin: 16px 0 8px; color: var(--bf-text-dim); }
 .reason { margin: 0; color: var(--bf-danger); max-width: 60ch; }
 
 /* --- Estados --- */
-.state { display: flex; gap: 14px; align-items: flex-start; padding: 22px 0; max-width: 62ch; }
+bf-state { margin-inline: var(--bf-gutter); }
+.panel bf-state { margin-inline: 0; }
+.state { display: flex; gap: 12px; align-items: flex-start; padding-block: 12px 20px; max-width: 62ch; }
+.panel .state { padding-block: 8px 0; }
+.state > div { min-width: 0; overflow-wrap: anywhere; }
 .state-title { margin: 0; font-family: var(--bf-font-head); font-size: 17px; }
 .state-hint { margin: 4px 0 0; color: var(--bf-text-dim); }
-.state-actions { margin-top: 12px; display: flex; gap: 8px; }
+.state-actions { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; }
 .state-actions:empty { display: none; }
 .glyph { width: 14px; height: 14px; margin-top: 5px; border-radius: 50%; border: 2px solid var(--bf-border); flex: none; }
 .state.loading .glyph { border-color: var(--bf-accent); border-top-color: transparent; animation: spin 0.9s linear infinite; }

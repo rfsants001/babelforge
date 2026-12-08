@@ -98,7 +98,7 @@ describe('Relatório de compatibilidade', () => {
 
   it('disables "Criar projeto" with the reason when blocked', async () => {
     const { el, harness } = await setup('/library');
-    const buttons = [...el().querySelectorAll('li.card button')] as HTMLButtonElement[];
+    const buttons = ([...el().querySelectorAll('li.card button')] as HTMLButtonElement[]).filter((b) => b.textContent?.includes('Ver relatório'));
     buttons[1]?.click();
     await settle(harness);
     const create = button(el(), 'Criar projeto');
@@ -169,7 +169,7 @@ describe('Projeto e progresso', () => {
   it.each([
     ['unreachable', 'não conseguiu se conectar', 'Ollama'],
     ['model_missing', 'Modelo de IA ausente', 'mock-1'],
-    ['unconfigured', 'IA ainda não configurada', 'BF_OPENAI_MODEL'],
+    ['unconfigured', 'IA ainda não configurada', 'IA de tradução'],
   ] as const)('explains %s and rechecks readiness before starting', async (state, title, hint) => {
     const { el, core, harness } = await toProject();
     core.providerState = state;

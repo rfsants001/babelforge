@@ -3,13 +3,14 @@ import { Router } from '@angular/router';
 import type { GameInstall } from '@babelforge/contracts';
 import { Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
+import { GameRemoval } from '../ui/game-removal';
 import { HomeIntro } from '../ui/home-intro';
 import { WorkflowCards } from '../ui/workflow-cards';
 import { StateView } from '../ui/state-view';
 
 @Component({
   selector: 'bf-library',
-  imports: [HomeIntro, WorkflowCards, StateView],
+  imports: [HomeIntro, WorkflowCards, StateView, GameRemoval],
   template: `
     @if (home()) {
       <bf-home-intro [adding]="adding()" [busy]="choosing() || wb.library().phase === 'loading'" (addFolder)="toggleAdd($event)" />
@@ -47,6 +48,17 @@ import { StateView } from '../ui/state-view';
           <button type="button" class="btn" (click)="wb.loadLibrary()">{{ i18n.t('common.retry') }}</button>
         </bf-state>
       }
+    }
+
+    @if (wb.removalNotice(); as notice) {
+      <section class="panel" (pointerenter)="wb.holdRemovalNotice('hover', true)" (pointerleave)="wb.holdRemovalNotice('hover', false)"
+               (focusin)="wb.holdRemovalNotice('focus', true)" (focusout)="wb.holdRemovalNotice('focus', false)">
+        <p role="status">{{ i18n.t(notice.restored ? 'remove.restored' : 'remove.removed', { title: notice.title }) }}</p>
+        @if (notice.canRestore) {
+          <button class="btn" type="button" [attr.aria-disabled]="wb.restoringGame() || null" (click)="wb.restoreRemovedGame()">{{ i18n.t('remove.undo') }}</button>
+        }
+        @if (notice.error; as code) { <p class="reason" role="alert">{{ i18n.t('error.' + code) }}</p> }
+      </section>
     }
 
     <p class="library-status" role="status">{{ added() ? i18n.t('home.added') : '' }}</p>
@@ -94,6 +106,7 @@ import { StateView } from '../ui/state-view';
             }
           </dl>
           <button type="button" class="btn" (click)="open(g)">{{ i18n.t('library.openReport') }}</button>
+          <bf-game-removal [gameId]="g.id" />
         </li>
       }
     </ul>
