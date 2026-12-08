@@ -162,13 +162,16 @@ export class Workbench {
     if (!game || !report?.adapterId || this.createBlocker()) return false;
     this.project.set({ phase: 'loading' });
     try {
+      // A IA escolhida nas configurações; sem escolha, o servidor local (alias `ollama`), como antes.
+      const ai = await this.core.aiSettings().catch(() => null);
+      const provider = ai?.defaultProvider ?? (ai?.endpoint ? 'openai-compatible' : 'ollama');
       const data = await this.core.createProject({
         gameId: game.id,
         adapterId: report.adapterId,
         name: `${game.title} PT-BR`,
         sourceLang: 'en',
         targetLang: 'pt-BR',
-        providerChain: ['ollama'],
+        providerChain: [provider],
       });
       this.project.set({ phase: 'ready', data });
       this.log('info', 'log.project', { name: data.name });

@@ -9,6 +9,9 @@ const validRequests: Record<string, unknown> = {
   'library.removePreview': { gameId: 'steam:1000001' },
   'library.remove': { gameId: 'steam:1000001', deleteProject: false },
   'library.restore': { gameId: 'steam:1000001' },
+  'settings.ai.get': {},
+  'settings.ai.save': { endpoint: { baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:7b' }, defaultProvider: 'openai-compatible' },
+  'provider.models': {},
   'project.inspect': { gameId: 'steam:1' },
   'project.create': {
     gameId: 'steam:1', adapterId: 'fixture-json', name: 'n', sourceLang: 'en', targetLang: 'pt-BR', providerChain: ['ollama'],

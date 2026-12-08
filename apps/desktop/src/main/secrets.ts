@@ -60,6 +60,14 @@ export class SecretStore {
     await rename(tmp, this.file);
   }
 
+  /** O SO oferece cifragem real? (a UI esconde o campo de API key quando não). */
+  async isAvailable(): Promise<boolean> {
+    return this.assertAvailable().then(
+      () => true,
+      () => false,
+    );
+  }
+
   async set(name: string, value: string): Promise<void> {
     SecretStore.assertName(name);
     await this.assertAvailable();

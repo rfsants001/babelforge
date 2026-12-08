@@ -1,4 +1,5 @@
 import type {
+  AiSettingsView,
   BfError,
   CompatibilityReport,
   GameInstall,
@@ -56,7 +57,7 @@ export interface SegmentsPage {
   counts: Partial<Record<SegmentStatus, number>>;
 }
 
-export type { GameRemovalInfo, GlossaryEntry, InstallerMeta, ProviderStatus };
+export type { AiSettingsView, GameRemovalInfo, GlossaryEntry, InstallerMeta, ProviderStatus };
 
 export interface GlossaryState {
   glossary: GlossaryEntry[];
@@ -65,7 +66,15 @@ export interface GlossaryState {
   suggestedBy?: string;
 }
 
+export interface AiSettingsUpdate {
+  /** `null` esquece o servidor e a key dele. */
+  endpoint?: { baseUrl: string; model: string; apiKey?: string; clearApiKey?: boolean } | null;
+  defaultProvider?: string | null;
+}
+
 export interface ProjectSettings {
+  /** Provider que traduz o projeto (troca a cadeia inteira). */
+  translator?: string;
   /** Provider que revisa a tradução; `null` desliga a revisão por IA. */
   reviewer?: string | null;
   styleGuide?: string;
@@ -104,6 +113,12 @@ export abstract class CoreService {
   abstract providerStatus(providerId: string): Promise<ProviderStatus>;
   /** Revisor por IA e guia de estilo do projeto. */
   abstract updateProjectSettings(projectId: string, settings: ProjectSettings): Promise<ProjectManifest>;
+  /** IA escolhida (servidor OpenAI-compatível e/ou agentes CLI). Nunca traz a API key. */
+  abstract aiSettings(): Promise<AiSettingsView>;
+  /** Salva a escolha; `apiKey` só vai, nunca volta. Vale a partir do próximo job. */
+  abstract saveAiSettings(req: AiSettingsUpdate): Promise<AiSettingsView>;
+  /** Modelos que o servidor oferece (para um dropdown). Sem `baseUrl`, o servidor salvo. */
+  abstract listModels(baseUrl?: string): Promise<string[]>;
   abstract listGlossary(projectId: string): Promise<GlossaryState>;
   /** Pede uma proposta de glossário à IA (extrai os textos antes, se preciso). Nada entra sem `acceptGlossary`. */
   abstract suggestGlossary(projectId: string, providerId: string): Promise<{ candidates: number; suggestions: GlossaryEntry[] }>;

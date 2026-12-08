@@ -5,7 +5,9 @@ import { WIRE_EVENT_PREFIX, WIRE_INVOKE } from '../shared/allowlist.js';
 import { MockCoreService } from './ipc/mock-core.js';
 import { RealCore } from './ipc/real-core.js';
 import { createRouter, type HandlerMap } from './ipc/router.js';
-import { openAppRuntime, providerConfigFromEnv } from './real-runtime.js';
+import { createProviderFactory, type ProviderConfig } from '@babelforge/runtime';
+import { AiSettings } from './ai-settings.js';
+import { openAppRuntime } from './real-runtime.js';
 import { APP_ORIGIN, APP_SCHEME, buildCsp, isAppUrl } from './security.js';
 import { SecretStore } from './secrets.js';
 import { serveAppFile } from './static-server.js';
@@ -89,15 +91,26 @@ async function createCore(): Promise<{ handlers: HandlerMap; dispose(): void | P
 
   const dataDir = app.getPath('userData');
   const secrets = SecretStore.inDir(dataDir, safeStorage);
+  const mock = { reviewFixIds: mockReviewFixIds(process.env, app.isPackaged) };
+  // A factory é trocada quando a pessoa salva outra IA na tela de configurações; vale a partir do próximo job.
+  let factory = createProviderFactory({ mock });
+  const ai = new AiSettings({
+    dataDir,
+    secrets,
+    env: process.env,
+    onChange: (config: ProviderConfig) => {
+      factory = createProviderFactory({ ...config, mock });
+    },
+  });
   // Sem cofre (ou sem key salva) o provider simplesmente roda sem key (ex.: Ollama local).
-  const apiKey = await secrets.get('openai-compatible').catch(() => undefined);
+  factory = createProviderFactory({ ...(await ai.providerConfig()), mock });
   const { runtime, tools } = openAppRuntime({
     dataDir,
     tools: packagedTools(process.resourcesPath, app.isPackaged),
-    providers: { ...providerConfigFromEnv(process.env, apiKey), mock: { reviewFixIds: mockReviewFixIds(process.env, app.isPackaged) } },
+    providerFactory: (id) => factory(id),
     mockProvider: shouldMockProvider(process.env, app.isPackaged),
   });
-  return new RealCore({ runtime, tools, dataDir, emit: emitToRenderer, pickFolder });
+  return new RealCore({ runtime, tools, dataDir, emit: emitToRenderer, pickFolder, ai });
 }
 
 app.whenReady().then(async () => {

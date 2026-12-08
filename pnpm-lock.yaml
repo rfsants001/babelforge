@@ -271,6 +271,9 @@ importers:
       '@babelforge/provider-mock':
         specifier: workspace:*
         version: link:../../providers/mock
+      '@babelforge/provider-openai-compatible':
+        specifier: workspace:*
+        version: link:../../providers/openai-compatible
       '@babelforge/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime

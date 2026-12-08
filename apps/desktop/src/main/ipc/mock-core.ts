@@ -1,4 +1,4 @@
-import type { GameInstall, GlossaryEntry, PipelineEvent, ProjectManifest, SegmentView } from '@babelforge/contracts';
+import type { AiSettingsView, GameInstall, GlossaryEntry, PipelineEvent, ProjectManifest, SegmentView } from '@babelforge/contracts';
 import type { HandlerMap } from './router.js';
 
 /**
@@ -63,6 +63,17 @@ const MOCK_SEGMENTS: SegmentView[] = Array.from({ length: 60 }, (_, i) => ({
   status: 'untranslated' as const,
   file: 'data/strings.json',
 }));
+
+const MOCK_AI: AiSettingsView = {
+  endpoint: { baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:7b', hasApiKey: false, local: true },
+  defaultProvider: 'openai-compatible',
+  providers: [
+    { id: 'openai-compatible', kind: 'endpoint', configured: true },
+    { id: 'claude-code', kind: 'cli-agent', configured: true },
+    { id: 'codex', kind: 'cli-agent', configured: true },
+  ],
+  canStoreSecrets: true,
+};
 
 export type EmitEvent = (event: 'pipeline', payload: PipelineEvent) => void;
 
@@ -217,6 +228,7 @@ export class MockCoreService {
           ...MOCK_PROJECT,
           translation: {
             ...translation,
+            ...(req.translator ? { providerChain: [req.translator] } : {}),
             ...(req.reviewer ? { reviewer: req.reviewer } : {}),
             ...(req.styleGuide !== undefined ? { styleGuide: req.styleGuide } : {}),
           },
@@ -242,6 +254,16 @@ export class MockCoreService {
       this.glossary = req.entries;
       return { ok: true, value: { glossary: this.glossary } };
     },
+    'settings.ai.get': () => ({ ok: true, value: MOCK_AI }),
+    'settings.ai.save': (req) => ({
+      ok: true,
+      value: {
+        ...MOCK_AI,
+        endpoint: req.endpoint ? { baseUrl: req.endpoint.baseUrl, model: req.endpoint.model, hasApiKey: req.endpoint.apiKey !== undefined, local: true } : null,
+        defaultProvider: req.defaultProvider ?? null,
+      },
+    }),
+    'provider.models': () => ({ ok: true, value: { models: ['qwen2.5:7b', 'llama3.1:8b'] } }),
     'provider.status': (req) => ({ ok: true, value: { providerId: req.providerId, model: 'mock-1', status: 'ready' } }),
     'installer.build': (req) => ({
       ok: true,

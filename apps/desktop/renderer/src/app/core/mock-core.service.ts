@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
-import type { BfError, CompatibilityReport, GameInstall, GameRemovalInfo, PipelineEvent, ProjectManifest, ProviderStatus, ValidationIssue } from '@babelforge/contracts';
-import { BfFailure, CoreService, type EditorSegment, type GlossaryEntry, type GlossaryState, type ProjectSettings, type NewProject, type SegmentQuery, type SegmentsPage } from './core.service';
+import type { AiSettingsView, BfError, CompatibilityReport, GameInstall, GameRemovalInfo, PipelineEvent, ProjectManifest, ProviderStatus, ValidationIssue } from '@babelforge/contracts';
+import { BfFailure, CoreService, type AiSettingsUpdate, type EditorSegment, type GlossaryEntry, type GlossaryState, type ProjectSettings, type NewProject, type SegmentQuery, type SegmentsPage } from './core.service';
 import { checkTarget, generateSegments } from './segments';
 
 const NOW = '2026-12-06T12:00:00.000Z';
@@ -136,11 +136,51 @@ export class MockCoreService extends CoreService {
   async updateProjectSettings(_projectId: string, settings: ProjectSettings): Promise<ProjectManifest> {
     await this.enter('updateProjectSettings');
     if (settings.reviewer !== undefined) this.reviewer = settings.reviewer ?? undefined;
-    const base = await this.createProject({ gameId: 'steam:1', adapterId: 'fixture-json', name: 'Mock', sourceLang: 'en', targetLang: 'pt-BR', providerChain: ['ollama'] });
+    const base = await this.createProject({ gameId: 'steam:1', adapterId: 'fixture-json', name: 'Mock', sourceLang: 'en', targetLang: 'pt-BR', providerChain: [settings.translator ?? 'ollama'] });
     return {
       ...base,
       translation: { ...base.translation, ...(this.reviewer ? { reviewer: this.reviewer } : {}), ...(settings.styleGuide !== undefined ? { styleGuide: settings.styleGuide } : {}) },
     };
+  }
+  ai: AiSettingsView = {
+    endpoint: null,
+    defaultProvider: null,
+    providers: [
+      { id: 'openai-compatible', kind: 'endpoint', configured: false },
+      { id: 'claude-code', kind: 'cli-agent', configured: true },
+      { id: 'codex', kind: 'cli-agent', configured: true },
+    ],
+    canStoreSecrets: true,
+  };
+  mockModels = ['qwen2.5:7b', 'llama3.1:8b'];
+  async aiSettings(): Promise<AiSettingsView> {
+    await this.enter('aiSettings');
+    return this.ai;
+  }
+  async saveAiSettings(req: AiSettingsUpdate): Promise<AiSettingsView> {
+    await this.enter('saveAiSettings');
+    const endpoint =
+      req.endpoint === undefined
+        ? this.ai.endpoint
+        : req.endpoint === null
+          ? null
+          : {
+              baseUrl: req.endpoint.baseUrl,
+              model: req.endpoint.model,
+              hasApiKey: req.endpoint.apiKey !== undefined || (!req.endpoint.clearApiKey && (this.ai.endpoint?.hasApiKey ?? false)),
+              local: /localhost|127\.0\.0\.1/.test(req.endpoint.baseUrl),
+            };
+    this.ai = {
+      ...this.ai,
+      endpoint,
+      defaultProvider: req.defaultProvider === undefined ? this.ai.defaultProvider : req.defaultProvider,
+      providers: this.ai.providers.map((p) => (p.kind === 'endpoint' ? { ...p, configured: endpoint !== null } : p)),
+    };
+    return this.ai;
+  }
+  async listModels(): Promise<string[]> {
+    await this.enter('listModels');
+    return this.mockModels;
   }
   async listGlossary(): Promise<GlossaryState> {
     await this.enter('listGlossary');

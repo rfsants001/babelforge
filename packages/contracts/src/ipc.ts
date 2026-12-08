@@ -55,6 +55,33 @@ export const GameRemovalInfoSchema = z.object({
 });
 export type GameRemovalInfo = z.infer<typeof GameRemovalInfoSchema>;
 
+const HttpUrlSchema = z
+  .string()
+  .max(500)
+  .url()
+  .refine((u) => /^https?:\/\//i.test(u), 'only http(s) URLs');
+
+/** Translation AI choices, as the settings screen sees them. Never carries the API key itself. */
+export const AiSettingsViewSchema = z.object({
+  /** The OpenAI-compatible server (Ollama, LM Studio, LAN or cloud) used by provider id `openai-compatible`. */
+  endpoint: z
+    .object({
+      baseUrl: z.string(),
+      model: z.string(),
+      hasApiKey: z.boolean(),
+      /** Data stays on this machine/LAN. */
+      local: z.boolean(),
+    })
+    .nullable(),
+  /** Provider new projects use; null = the person has not chosen yet. */
+  defaultProvider: ProviderIdSchema.nullable(),
+  /** What the UI can offer. `cli-agent` uses the person's own logged-in CLI (Claude Code, Codex). */
+  providers: z.array(z.object({ id: ProviderIdSchema, kind: z.enum(['endpoint', 'cli-agent']), configured: z.boolean() })),
+  /** OS secure storage is available, so an API key can be saved. */
+  canStoreSecrets: z.boolean(),
+});
+export type AiSettingsView = z.infer<typeof AiSettingsViewSchema>;
+
 /**
  * IPC channel allowlist with request/response schemas. Main validates before executing.
  * Paths from the renderer are never trusted: `library.addManual` takes a path chosen via
@@ -157,11 +184,13 @@ export const IpcChannels = {
     request: z.object({ projectId: z.string().min(1) }),
     response: resultSchema(z.object({ issues: z.array(ValidationIssueSchema) })),
   },
-  /** Project settings the UI can change: AI reviewer (null = no review) and style guide. */
+  /** Project settings the UI can change: translator AI, AI reviewer (null = no review) and style guide. */
   'project.updateSettings': {
     request: z.object({
       projectId: z.string().min(1),
       reviewer: ProviderIdSchema.nullable().optional(),
+      /** AI that translates this project (replaces the provider chain). */
+      translator: ProviderIdSchema.optional(),
       styleGuide: z.string().max(4000).optional(),
     }),
     response: resultSchema(ProjectManifestSchema),
@@ -190,6 +219,34 @@ export const IpcChannels = {
   'provider.status': {
     request: z.object({ providerId: z.string().min(1).max(200) }),
     response: resultSchema(ProviderStatusSchema),
+  },
+  'settings.ai.get': {
+    request: z.object({}),
+    response: resultSchema(AiSettingsViewSchema),
+  },
+  /**
+   * Saves the AI choice. `apiKey` is write-only (goes to the OS vault, never comes back);
+   * `endpoint: null` forgets the server and its key. Takes effect for the next job.
+   */
+  'settings.ai.save': {
+    request: z.object({
+      endpoint: z
+        .object({
+          baseUrl: HttpUrlSchema,
+          model: z.string().trim().min(1).max(200),
+          apiKey: z.string().min(1).max(500).optional(),
+          clearApiKey: z.boolean().optional(),
+        })
+        .nullable()
+        .optional(),
+      defaultProvider: ProviderIdSchema.nullable().optional(),
+    }),
+    response: resultSchema(AiSettingsViewSchema),
+  },
+  /** Models the server offers (`GET /models`), to fill a dropdown. Without `baseUrl`, the saved server. */
+  'provider.models': {
+    request: z.object({ baseUrl: HttpUrlSchema.optional() }),
+    response: resultSchema(z.object({ models: z.array(z.string()) })),
   },
   'installer.build': {
     request: z.object({ projectId: z.string().min(1), outputDir: z.string().min(1), ...InstallerMetaSchema.shape }),

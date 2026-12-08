@@ -28,6 +28,7 @@
     "@babelforge/installer-builder": "workspace:*",
     "@babelforge/patch-builder": "workspace:*",
     "@babelforge/provider-mock": "workspace:*",
+    "@babelforge/provider-openai-compatible": "workspace:*",
     "@babelforge/runtime": "workspace:*",
     "@babelforge/validation": "workspace:*",
     "@babelforge/workspace": "workspace:*",

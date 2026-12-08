@@ -11,6 +11,7 @@ import type { BfError, CompatibilityReport, GameInstall, GameRemovalInfo, Pipeli
 import type { Runtime } from '@babelforge/runtime';
 import type { PipelineTools } from '@babelforge/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AiSettings } from '../src/main/ai-settings.js';
 import { RealCore } from '../src/main/ipc/real-core.js';
 import { createRouter } from '../src/main/ipc/router.js';
 import { openAppRuntime } from '../src/main/real-runtime.js';
@@ -77,6 +78,13 @@ function setup(name: string, provider: MockProviderOptions = {}): Harness {
     dataDir: dir,
     emit: (_e, p) => events.push(p),
     pickFolder: async () => folders.shift() ?? null,
+    ai: new AiSettings({
+      dataDir: dir,
+      secrets: (() => {
+        const m = new Map<string, string>();
+        return { isAvailable: async () => true, get: async (k: string) => m.get(k), has: async (k: string) => m.has(k), set: async (k: string, v: string) => void m.set(k, v), delete: async (k: string) => void m.delete(k) };
+      })(),
+    }),
   });
   const dispatch = createRouter(core.handlers);
   const call = async <T>(channel: string, payload: unknown = {}): Promise<Res<T>> => (await dispatch(channel, payload)) as Res<T>;
@@ -388,6 +396,37 @@ describe('library.remove / removePreview / restore', () => {
       await h.core.dispose();
     }
   });
+});
+
+describe('settings.ai + project translator', () => {
+  it('saves the AI choice without echoing the key and switches a project translator', async () => {
+    const h = setup('ai-settings');
+    try {
+      expect((await h.value<{ defaultProvider: string | null }>('settings.ai.get')).defaultProvider).toBeNull();
+      const saved = await h.value<Record<string, unknown>>('settings.ai.save', {
+        endpoint: { baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:7b', apiKey: 'sk-should-not-leak' },
+        defaultProvider: 'claude-code',
+      });
+      expect(JSON.stringify(saved)).not.toContain('sk-should-not-leak');
+      expect(saved).toMatchObject({ defaultProvider: 'claude-code', endpoint: { model: 'qwen2.5:7b', hasApiKey: true, local: true } });
+
+      const { project } = await openProject(h);
+      const updated = await h.value<ProjectManifest>('project.updateSettings', { projectId: project.id, translator: 'codex' });
+      expect(updated.translation.providerChain).toEqual(['codex']);
+
+      for (const payload of [
+        { endpoint: { baseUrl: 'file:///etc/passwd', model: 'm' } },
+        { endpoint: { baseUrl: 'http://x/v1', model: '' } },
+        { defaultProvider: 'Not Valid!' },
+      ]) {
+        expect(await h.call('settings.ai.save', payload)).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+      }
+      expect(await h.call('settings.ai.save', { endpoint: null, defaultProvider: 'openai-compatible' })).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+      expect(await h.call('provider.models', { baseUrl: 'ftp://x' })).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+    } finally {
+      await h.core.dispose();
+    }
+  }, 60_000);
 });
 
 describe('errors leave as BfError with a code', () => {

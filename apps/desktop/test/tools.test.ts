@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { aliasProviders, providerConfigFromEnv } from '../src/main/real-runtime.js';
+import { aliasProviders } from '../src/main/real-runtime.js';
 import { packagedTools, shouldUseMockCore } from '../src/main/tools.js';
 
 describe('packagedTools', () => {
@@ -33,12 +33,6 @@ describe('mock core flag', () => {
 });
 
 describe('providers', () => {
-  it('stays off without BF_OPENAI_MODEL and never reads the key from the environment', () => {
-    expect(providerConfigFromEnv({})).toEqual({});
-    expect(providerConfigFromEnv({ BF_OPENAI_MODEL: 'llama3', OPENAI_API_KEY: 'sk-x' }).openaiCompatible).toEqual({ model: 'llama3', timeoutMs: 120_000 });
-    expect(providerConfigFromEnv({ BF_OPENAI_MODEL: 'm', BF_OPENAI_BASE_URL: 'http://h/v1' }, 'k').openaiCompatible).toMatchObject({ baseUrl: 'http://h/v1', apiKey: 'k' });
-  });
-
   it('maps ollama and openai-compatible:* to the openai-compatible provider', () => {
     const f = aliasProviders((id) => (id === 'openai-compatible' ? ({ id } as never) : undefined));
     expect(f('ollama')).toBeDefined();

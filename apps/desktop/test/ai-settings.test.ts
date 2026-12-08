@@ -1,0 +1,141 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ProviderConfig } from '@babelforge/runtime';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AiSettings, SettingsError, type SecretsLike } from '../src/main/ai-settings.js';
+
+let root: string;
+let n = 0;
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'bf-ai-'));
+});
+afterAll(() => rm(root, { recursive: true, force: true }));
+
+function fakeSecrets(available = true): SecretsLike & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    isAvailable: async () => available,
+    get: async (k) => data.get(k),
+    has: async (k) => data.has(k),
+    set: async (k, v) => {
+      if (!available) throw new Error('no vault');
+      data.set(k, v);
+    },
+    delete: async (k) => {
+      data.delete(k);
+    },
+  };
+}
+
+function setup(opts: { env?: NodeJS.ProcessEnv; available?: boolean; fetch?: typeof fetch } = {}) {
+  const dataDir = join(root, `case-${n++}`);
+  const secrets = fakeSecrets(opts.available ?? true);
+  const changes: ProviderConfig[] = [];
+  const ai = new AiSettings({
+    dataDir,
+    secrets,
+    ...(opts.env ? { env: opts.env } : {}),
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    onChange: (c) => changes.push(c),
+  });
+  return { ai, secrets, changes, dataDir };
+}
+
+describe('AiSettings', () => {
+  it('starts empty: no server, CLI agents offered, nothing chosen', async () => {
+    const { ai } = setup();
+    expect(await ai.view()).toEqual({
+      endpoint: null,
+      defaultProvider: null,
+      providers: [
+        { id: 'openai-compatible', kind: 'endpoint', configured: false },
+        { id: 'claude-code', kind: 'cli-agent', configured: true },
+        { id: 'codex', kind: 'cli-agent', configured: true },
+      ],
+      canStoreSecrets: true,
+    });
+    expect(await ai.defaultProvider()).toBeNull();
+    expect(await ai.providerConfig()).toEqual({});
+  });
+
+  it('falls back to BF_OPENAI_* while nothing was saved', async () => {
+    const { ai } = setup({ env: { BF_OPENAI_MODEL: 'qwen2.5:7b' } });
+    expect((await ai.view()).endpoint).toEqual({ baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:7b', hasApiKey: false, local: true });
+    expect(await ai.defaultProvider()).toBe('openai-compatible');
+  });
+
+  it('saves server + key: key goes only to the vault, never to the file or the view; onChange gets the config', async () => {
+    const { ai, secrets, changes, dataDir } = setup();
+    const view = await ai.save({ endpoint: { baseUrl: 'https://api.example.com/v1/', model: 'gpt-x', apiKey: 'sk-secret' }, defaultProvider: 'openai-compatible' });
+    expect(view.endpoint).toEqual({ baseUrl: 'https://api.example.com/v1', model: 'gpt-x', hasApiKey: true, local: false });
+    expect(view.defaultProvider).toBe('openai-compatible');
+    expect(JSON.stringify(view)).not.toContain('sk-secret');
+    const file = await readFile(join(dataDir, 'ai-settings.json'), 'utf8');
+    expect(file).not.toContain('sk-secret');
+    expect(secrets.data.get('openai-compatible')).toBe('sk-secret');
+    expect(changes.at(-1)).toEqual({ openaiCompatible: { baseUrl: 'https://api.example.com/v1', model: 'gpt-x', timeoutMs: 120_000, apiKey: 'sk-secret' } });
+
+    // persistiu: uma instância nova lê o mesmo arquivo
+    const again = new AiSettings({ dataDir, secrets });
+    expect((await again.view()).endpoint?.model).toBe('gpt-x');
+  });
+
+  it('changing the server URL without a new key drops the old key; clearApiKey drops it too', async () => {
+    const { ai, secrets } = setup();
+    await ai.save({ endpoint: { baseUrl: 'https://a.example/v1', model: 'm', apiKey: 'k1' } });
+    await ai.save({ endpoint: { baseUrl: 'https://a.example/v1', model: 'm2' } });
+    expect(secrets.data.has('openai-compatible')).toBe(true);
+    await ai.save({ endpoint: { baseUrl: 'https://b.example/v1', model: 'm2' } });
+    expect(secrets.data.has('openai-compatible')).toBe(false);
+    await ai.save({ endpoint: { baseUrl: 'https://b.example/v1', model: 'm2', apiKey: 'k2' } });
+    await ai.save({ endpoint: { baseUrl: 'https://b.example/v1', model: 'm2', clearApiKey: true } });
+    expect(secrets.data.has('openai-compatible')).toBe(false);
+  });
+
+  it('endpoint null forgets the server, its key and the default that pointed to it', async () => {
+    const { ai, secrets } = setup();
+    await ai.save({ endpoint: { baseUrl: 'http://localhost:11434/v1', model: 'q', apiKey: 'k' }, defaultProvider: 'openai-compatible' });
+    const view = await ai.save({ endpoint: null });
+    expect(view.endpoint).toBeNull();
+    expect(view.defaultProvider).toBeNull();
+    expect(secrets.data.size).toBe(0);
+  });
+
+  it('CLI agents can be the default without any server', async () => {
+    const { ai } = setup();
+    expect((await ai.save({ defaultProvider: 'claude-code' })).defaultProvider).toBe('claude-code');
+    expect(await ai.defaultProvider()).toBe('claude-code');
+  });
+
+  it('refuses a default server that does not exist and a key without a vault', async () => {
+    await expect(setup().ai.save({ defaultProvider: 'openai-compatible' })).rejects.toBeInstanceOf(SettingsError);
+    const noVault = setup({ available: false });
+    expect((await noVault.ai.view()).canStoreSecrets).toBe(false);
+    await expect(noVault.ai.save({ endpoint: { baseUrl: 'https://x.example/v1', model: 'm', apiKey: 'k' } })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
+  it('lists models; the saved key is sent only to the saved server', async () => {
+    const seen: { url: string; auth: string | undefined }[] = [];
+    const fakeFetch = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, auth: (init?.headers as Record<string, string> | undefined)?.['authorization'] });
+      return new Response(JSON.stringify({ data: [{ id: 'b-model' }, { id: 'a-model' }, { id: 'a-model' }, { nope: 1 }] }), { status: 200 });
+    }) as typeof fetch;
+    const { ai } = setup({ fetch: fakeFetch });
+    await ai.save({ endpoint: { baseUrl: 'https://saved.example/v1', model: 'm', apiKey: 'sk-1' } });
+    expect(await ai.listModels()).toEqual(['a-model', 'b-model']);
+    expect(await ai.listModels('https://other.example/v1/')).toEqual(['a-model', 'b-model']);
+    expect(seen).toEqual([
+      { url: 'https://saved.example/v1/models', auth: 'Bearer sk-1' },
+      { url: 'https://other.example/v1/models', auth: undefined },
+    ]);
+  });
+
+  it('maps unreachable servers and HTTP errors to PROVIDER_UNAVAILABLE', async () => {
+    const down = setup({ fetch: (async () => Promise.reject(new TypeError('fetch failed'))) as typeof fetch });
+    await expect(down.ai.listModels()).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+    const err = setup({ fetch: (async () => new Response('no', { status: 401 })) as typeof fetch });
+    await expect(err.ai.listModels('https://x.example/v1')).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+  });
+});

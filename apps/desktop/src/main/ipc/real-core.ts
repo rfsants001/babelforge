@@ -26,6 +26,7 @@ import type { Runtime } from '@babelforge/runtime';
 import { validateSegments } from '@babelforge/validation';
 import { readAllSegments, writeSegments } from '@babelforge/workspace';
 import { z } from 'zod';
+import { SettingsError, type AiSettings } from '../ai-settings.js';
 import type { EmitEvent } from './mock-core.js';
 import type { HandlerMap } from './router.js';
 
@@ -68,6 +69,8 @@ export interface RealCoreOptions {
   emit?: EmitEvent;
   /** Diálogo nativo de pasta. Só o main o abre; devolve o caminho ou null. */
   pickFolder: (title?: string) => Promise<string | null>;
+  /** Escolha da IA feita na UI (arquivo + cofre). Sem ela, os canais `settings.ai.*` respondem PROVIDER_UNAVAILABLE. */
+  ai?: AiSettings;
   /** Padrão {@link PROVIDER_STATUS_TIMEOUT_MS}; os testes encurtam. */
   providerStatusTimeoutMs?: number;
 }
@@ -350,6 +353,7 @@ export class RealCore {
           ...current,
           translation: {
             ...translation,
+            ...(req.translator !== undefined ? { providerChain: [req.translator] } : {}),
             ...(reviewer !== undefined ? { reviewer } : {}),
             ...(req.styleGuide !== undefined ? { styleGuide: req.styleGuide } : {}),
           },
@@ -408,6 +412,13 @@ export class RealCore {
         const { model, modelAvailable } = health.value;
         return { providerId: req.providerId, model, status: modelAvailable === false ? ('model_missing' as const) : ('ready' as const) };
       }),
+
+    'settings.ai.get': () => this.guard('PROVIDER_UNAVAILABLE', async () => this.aiSettings().view()),
+
+    'settings.ai.save': (req) => this.guard('PROVIDER_UNAVAILABLE', async () => this.settingsCall(() => this.aiSettings().save(req))),
+
+    'provider.models': (req) =>
+      this.guard('PROVIDER_UNAVAILABLE', async () => ({ models: await this.settingsCall(() => this.aiSettings().listModels(req.baseUrl)) })),
 
     'installer.build': (req) =>
       this.guard('INSTALLER_FAILED', async () => {
@@ -507,6 +518,20 @@ export class RealCore {
 
   private async saveGames(): Promise<void> {
     await writeJson(join(this.o.dataDir, 'games.json'), [...(await this.loadGames()).values()]);
+  }
+
+  private aiSettings(): AiSettings {
+    if (!this.o.ai) throw new CoreError('PROVIDER_UNAVAILABLE', 'AI settings are not available in this build');
+    return this.o.ai;
+  }
+
+  private async settingsCall<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof SettingsError) throw new CoreError(e.code, e.message);
+      throw e;
+    }
   }
 
   private projectDirOfGame(game: GameInstall): string {

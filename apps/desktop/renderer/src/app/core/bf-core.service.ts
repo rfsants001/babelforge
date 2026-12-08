@@ -4,6 +4,7 @@ import { BfApiService } from '../bf-api.service';
 import {
   BfFailure,
   CoreService,
+  type AiSettingsUpdate,
   type EditorSegment,
   type GlossaryEntry,
   type InstallerMeta,
@@ -80,6 +81,15 @@ export class BfCoreService extends CoreService {
   }
   updateProjectSettings(projectId: string, settings: ProjectSettings) {
     return this.call('project.updateSettings', { projectId, ...settings });
+  }
+  aiSettings() {
+    return this.call('settings.ai.get', {});
+  }
+  saveAiSettings(req: AiSettingsUpdate) {
+    return this.call('settings.ai.save', req);
+  }
+  async listModels(baseUrl?: string) {
+    return (await this.call('provider.models', baseUrl !== undefined ? { baseUrl } : {})).models;
   }
   listGlossary(projectId: string) {
     return this.call('glossary.list', { projectId });

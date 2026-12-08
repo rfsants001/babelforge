@@ -31,23 +31,11 @@ export function openAppRuntime(o: RealRuntimeOptions): { runtime: Runtime; tools
   return { runtime, tools };
 }
 
-/**
- * Provider de IA configurado por ambiente (ainda não há tela de configurações):
- * BF_OPENAI_MODEL (obrigatório para ativar) e BF_OPENAI_BASE_URL (padrão: Ollama local).
- * A API key vem do cofre (`SecretStore`), nunca do ambiente.
- */
-export function providerConfigFromEnv(env: NodeJS.ProcessEnv, apiKey?: string): ProviderConfig {
-  const model = env['BF_OPENAI_MODEL'];
-  if (!model) return {};
-  const baseUrl = env['BF_OPENAI_BASE_URL'];
-  return { openaiCompatible: { model, timeoutMs: 120_000, ...(baseUrl ? { baseUrl } : {}), ...(apiKey ? { apiKey } : {}) } };
-}
-
 /** Ids da UI (`ollama`, `openai-compatible:lmstudio`) apontam para o provider openai-compatible configurado. */
 export function aliasProviders(
   base: (id: string) => TranslationProvider | undefined,
   mockForUi = false,
 ): (id: string) => TranslationProvider | undefined {
-  if (mockForUi) return (id) => base(id === 'ollama' || id.startsWith('openai-compatible:') ? 'mock' : id);
+  if (mockForUi) return (id) => base(id === 'ollama' || id === 'openai-compatible' || id.startsWith('openai-compatible:') ? 'mock' : id);
   return (id) => base(id) ?? (id === 'ollama' || id.startsWith('openai-compatible:') ? base('openai-compatible') : undefined);
 }
