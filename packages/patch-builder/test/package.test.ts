@@ -60,7 +60,8 @@ describe('GenPat and build edge cases', () => {
     await expect(locateGenPat(join(sc.root, 'game'))).rejects.toThrow(/not found or not executable/);
   });
 
-  it('reports GenPat failures as BUILD_FAILED', async () => {
+  // /bin/false e /bin/true não existem no Windows; o caminho real do GenPat é coberto pelos outros testes.
+  it.skipIf(process.platform === 'win32')('reports GenPat failures as BUILD_FAILED', async () => {
     const empty = join(sc.root, 'empty.bin');
     await writeFile(empty, '');
     await expect(generateVPatch('/bin/false', empty, empty, join(sc.root, 'o.pat'))).rejects.toMatchObject({ code: 'BUILD_FAILED' });

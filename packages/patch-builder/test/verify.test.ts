@@ -85,7 +85,9 @@ describe('verifyPatchOnCopy (fixture-json -> build -> patch -> verify)', () => {
   });
 });
 
-describe('verifyPatchOnCopy with a misbehaving patcher', () => {
+// Os falsos binários abaixo são scripts (#!); o Windows não executa script sem shell, e o código chama sem shell de propósito.
+// A lógica é a mesma nas duas plataformas e roda no job Linux; no Windows, o caminho real é coberto pelo e2e:windows.
+describe.skipIf(process.platform === 'win32')('verifyPatchOnCopy with a misbehaving patcher', () => {
   async function wrapper(overrides: string): Promise<string> {
     const p = join(sc.root, 'wrapper.sh');
     await writeFile(p, `#!/bin/sh\ncase "$1" in\n${overrides}\n*) exec "${bin}" "$@";;\nesac\n`, { mode: 0o755 });

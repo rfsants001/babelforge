@@ -70,7 +70,11 @@ afterAll(async () => {
 
 const log = async () => JSON.parse(await readFile(join(dir, 'log.json'), 'utf8')) as { argv: string[]; cwd: string; files: string[]; stdin: string };
 
-describe('cli-agent: claude-code', () => {
+// Os falsos binários abaixo são scripts (#!); o Windows não executa script sem shell, e o código chama sem shell de propósito.
+// A lógica é a mesma nas duas plataformas e roda no job Linux; no Windows, o caminho real é coberto pelo e2e:windows.
+const posixOnly = process.platform === 'win32';
+
+describe.skipIf(posixOnly)('cli-agent: claude-code', () => {
   it('runs headless with no tools in an empty temp dir and parses the result', async () => {
     const p = createCliAgentProvider({ profile: 'claude-code', bin: fake('claude'), timeoutMs: 10_000 });
     const res = await p.translate(req);
@@ -107,7 +111,7 @@ describe('cli-agent: claude-code', () => {
   });
 });
 
-describe('cli-agent: codex', () => {
+describe.skipIf(posixOnly)('cli-agent: codex', () => {
   it('uses a read-only sandbox, output schema and last-message file', async () => {
     const p = createCliAgentProvider({ profile: 'codex', bin: fake('codex'), model: 'gpt-x', timeoutMs: 10_000 });
     const res = await p.translate(req);
@@ -127,7 +131,7 @@ describe('cli-agent: codex', () => {
   });
 });
 
-describe('cli-agent: review', () => {
+describe.skipIf(posixOnly)('cli-agent: review', () => {
   it('reviews as data with the review prompt and drops empty strict-schema fields', async () => {
     const p = createCliAgentProvider({ profile: 'codex', bin: fake('codex-review'), timeoutMs: 10_000 });
     const res = await p.review!({
@@ -153,7 +157,7 @@ describe('cli-agent: process control', () => {
     expect(res).toMatchObject({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE', hint: 'instale o CLI e faça login nele uma vez' } });
   });
 
-  it('kills on timeout and on cancel', async () => {
+  it.skipIf(posixOnly)('kills on timeout and on cancel', async () => {
     const p = createCliAgentProvider({ profile: 'claude-code', bin: fake('slow'), timeoutMs: 300 });
     expect(await p.translate(req)).toMatchObject({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE', message: 'timeout após 300ms' } });
     const ac = new AbortController();
