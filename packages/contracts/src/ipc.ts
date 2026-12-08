@@ -41,6 +41,20 @@ export const ProviderStatusSchema = z.object({
 });
 export type ProviderStatus = z.infer<typeof ProviderStatusSchema>;
 
+/** What removing a game from the library would affect. Read-only; nothing changes on disk. */
+export const GameRemovalInfoSchema = z.object({
+  gameId: GameIdSchema,
+  title: z.string(),
+  /** The app has a translation project (workspace) for this game. */
+  hasProject: z.boolean(),
+  projectName: z.string().optional(),
+  /** A Babelforge patch is installed in the game folder (bf-patcher receipt present). Removing does NOT uninstall it. */
+  patchInstalled: z.boolean(),
+  /** A job is running for the game's project: removal is refused until it ends. */
+  jobRunning: z.boolean(),
+});
+export type GameRemovalInfo = z.infer<typeof GameRemovalInfoSchema>;
+
 /**
  * IPC channel allowlist with request/response schemas. Main validates before executing.
  * Paths from the renderer are never trusted: `library.addManual` takes a path chosen via
@@ -53,6 +67,24 @@ export const IpcChannels = {
   },
   'library.addManual': {
     request: z.object({ path: z.string().min(1) }),
+    response: resultSchema(GameInstallSchema),
+  },
+  /** Read-only check before removing (drives the confirmation dialog). */
+  'library.removePreview': {
+    request: z.object({ gameId: GameIdSchema }),
+    response: resultSchema(GameRemovalInfoSchema),
+  },
+  /**
+   * Forgets the game in the library. NEVER touches the game folder. With `deleteProject`
+   * the app's own workspace for it (translations) is deleted too, and undo is no longer possible.
+   */
+  'library.remove': {
+    request: z.object({ gameId: GameIdSchema, deleteProject: z.boolean().default(false) }),
+    response: resultSchema(z.object({ projectDeleted: z.boolean(), canRestore: z.boolean() })),
+  },
+  /** Undo of a `library.remove` without `deleteProject`, within the same app session. */
+  'library.restore': {
+    request: z.object({ gameId: GameIdSchema }),
     response: resultSchema(GameInstallSchema),
   },
   'project.inspect': {

@@ -2,6 +2,7 @@ import type {
   BfError,
   CompatibilityReport,
   GameInstall,
+  GameRemovalInfo,
   GlossaryEntry,
   InstallerMeta,
   JobKind,
@@ -55,7 +56,7 @@ export interface SegmentsPage {
   counts: Partial<Record<SegmentStatus, number>>;
 }
 
-export type { GlossaryEntry, InstallerMeta, ProviderStatus };
+export type { GameRemovalInfo, GlossaryEntry, InstallerMeta, ProviderStatus };
 
 export interface GlossaryState {
   glossary: GlossaryEntry[];
@@ -77,6 +78,12 @@ export interface ProjectSettings {
 export abstract class CoreService {
   abstract scan(): Promise<GameInstall[]>;
   abstract addFolder(path: string): Promise<GameInstall>;
+  /** O que remover o jogo afetaria (projeto, patch instalado, job rodando). Não muda nada. */
+  abstract removeGamePreview(gameId: string): Promise<GameRemovalInfo>;
+  /** Tira o jogo da biblioteca; a pasta do jogo nunca é tocada. `deleteProject` apaga as traduções do app. */
+  abstract removeGame(gameId: string, deleteProject?: boolean): Promise<{ projectDeleted: boolean; canRestore: boolean }>;
+  /** Desfaz uma remoção sem `deleteProject` (mesma sessão do app). */
+  abstract restoreGame(gameId: string): Promise<GameInstall>;
   abstract inspect(gameId: string): Promise<CompatibilityReport>;
   abstract createProject(req: NewProject): Promise<ProjectManifest>;
   abstract startJob(projectId: string, kind: JobKind): Promise<string>;

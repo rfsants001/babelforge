@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   CharacterSchema,
@@ -9,6 +9,7 @@ import {
   type BfError,
   type BfErrorCode,
   type GameInstall,
+  type GameRemovalInfo,
   type JobKind,
   type PipelineEvent,
   type ProjectManifest,
@@ -116,6 +117,8 @@ export class RealCore {
   private readonly projectDirs = new Map<string, string>();
   private readonly segCache = new Map<string, SegmentIndex>();
   private games: Map<string, GameInstall> | undefined;
+  /** Jogos removidos nesta sessão sem apagar o projeto: permitem o "desfazer" (`library.restore`). */
+  private readonly removed = new Map<string, GameInstall>();
   /** Pastas escolhidas pelo usuário no diálogo nativo; só dentro delas o main lê ou grava. */
   private readonly approved: string[] = [];
 
@@ -163,6 +166,47 @@ export class RealCore {
         return game;
       }),
 
+    'library.removePreview': (req) =>
+      this.guard('GAME_NOT_FOUND', async () => this.removalInfo(await this.gameById(req.gameId))),
+
+    'library.remove': (req) =>
+      this.guard('GAME_NOT_FOUND', async () => {
+        // Regra de ouro: a pasta do jogo nunca é tocada. Só o registro do app (e, se pedido, o workspace do app).
+        const game = await this.gameById(req.gameId);
+        const info = await this.removalInfo(game);
+        if (info.jobRunning) {
+          throw new CoreError('JOB_ALREADY_RUNNING', 'a job is running for this game', 'wait for it to finish or cancel it');
+        }
+        const projectDir = this.projectDirOfGame(game);
+        let projectDeleted = false;
+        if (req.deleteProject && info.hasProject) {
+          if (!(await PathGuard.isInside(this.projectsRoot, projectDir))) {
+            throw new CoreError('PATH_NOT_APPROVED', 'project workspace is outside the app data folder');
+          }
+          await rm(projectDir, { recursive: true, force: true });
+          projectDeleted = true;
+        }
+        this.segCache.delete(projectDir);
+        for (const [id, dir] of this.projectDirs) if (dir === projectDir) this.projectDirs.delete(id);
+        const games = await this.loadGames();
+        games.delete(game.id);
+        await this.saveGames();
+        if (projectDeleted) this.removed.delete(game.id);
+        else this.removed.set(game.id, game);
+        return { projectDeleted, canRestore: !projectDeleted };
+      }),
+
+    'library.restore': (req) =>
+      this.guard('GAME_NOT_FOUND', async () => {
+        const game = this.removed.get(req.gameId);
+        if (!game) throw new CoreError('GAME_NOT_FOUND', `nothing to restore for ${req.gameId}`);
+        const games = await this.loadGames();
+        games.set(game.id, game);
+        await this.saveGames();
+        this.removed.delete(game.id);
+        return game;
+      }),
+
     'project.inspect': (req) =>
       this.guard('ENGINE_UNKNOWN', async () => {
         const game = await this.gameById(req.gameId);
@@ -174,7 +218,7 @@ export class RealCore {
     'project.create': (req) =>
       this.guard('WORKSPACE_MISSING', async () => {
         const game = await this.gameById(req.gameId);
-        const projectDir = join(this.projectsRoot, slug(game.id));
+        const projectDir = this.projectDirOfGame(game);
         const r = await this.pipeline.run({
           projectDir,
           gamePath: game.installDir,
@@ -463,6 +507,32 @@ export class RealCore {
 
   private async saveGames(): Promise<void> {
     await writeJson(join(this.o.dataDir, 'games.json'), [...(await this.loadGames()).values()]);
+  }
+
+  private projectDirOfGame(game: GameInstall): string {
+    return join(this.projectsRoot, slug(game.id));
+  }
+
+  /** Só leitura: o que a remoção afetaria. Na pasta do jogo, só olha se há recibo do bf-patcher. */
+  private async removalInfo(game: GameInstall): Promise<GameRemovalInfo> {
+    const projectDir = this.projectDirOfGame(game);
+    const manifest = await this.readManifest(projectDir).catch(() => undefined);
+    let patchInstalled = false;
+    const receipts = join(game.installDir, '.babelforge', 'receipts');
+    for (const id of await readdir(receipts).catch(() => [] as string[])) {
+      if (await stat(join(receipts, id, 'install-receipt.json')).then((s) => s.isFile(), () => false)) {
+        patchInstalled = true;
+        break;
+      }
+    }
+    return {
+      gameId: game.id,
+      title: game.title,
+      hasProject: manifest !== undefined,
+      ...(manifest ? { projectName: manifest.name } : {}),
+      patchInstalled,
+      jobRunning: [...this.running.values()].some((j) => j.projectDir === projectDir),
+    };
   }
 
   private async gameById(id: string): Promise<GameInstall> {

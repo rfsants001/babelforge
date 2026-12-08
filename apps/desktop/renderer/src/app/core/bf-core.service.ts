@@ -46,6 +46,15 @@ export class BfCoreService extends CoreService {
   addFolder(path: string) {
     return this.call('library.addManual', { path });
   }
+  removeGamePreview(gameId: string) {
+    return this.call('library.removePreview', { gameId });
+  }
+  removeGame(gameId: string, deleteProject = false) {
+    return this.call('library.remove', { gameId, deleteProject });
+  }
+  restoreGame(gameId: string) {
+    return this.call('library.restore', { gameId });
+  }
   inspect(gameId: string) {
     return this.call('project.inspect', { gameId });
   }

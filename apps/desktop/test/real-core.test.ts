@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTools } from '@babelforge/runtime';
 import { createMockProvider, type MockProviderOptions } from '@babelforge/provider-mock';
-import type { BfError, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentView, TranslationProvider, ValidationIssue } from '@babelforge/contracts';
+import type { BfError, CompatibilityReport, GameInstall, GameRemovalInfo, PipelineEvent, ProjectManifest, SegmentView, TranslationProvider, ValidationIssue } from '@babelforge/contracts';
 import type { Runtime } from '@babelforge/runtime';
 import type { PipelineTools } from '@babelforge/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -277,6 +278,112 @@ describe('router + RealCore: glossary and project settings (T-052/T-053)', () =>
 
       const saved = await h.call('glossary.save', { projectId, entries: [{ term: 'x', caseSensitive: false, kind: 'other' }, { term: 'X', caseSensitive: false, kind: 'other' }] });
       expect(saved).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+    } finally {
+      await h.core.dispose();
+    }
+  });
+});
+
+/** sha256 of every file under dir (relative path -> hash), to prove a folder was not touched. */
+async function treeHash(dir: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const e of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    if (!e.isFile()) continue;
+    const full = join(e.parentPath, e.name);
+    out[full.slice(dir.length)] = createHash('sha256').update(await readFile(full)).digest('hex');
+  }
+  return out;
+}
+
+describe('library.remove / removePreview / restore', () => {
+  it('forgets the game without touching its folder; keeping the project allows undo and re-adding', async () => {
+    const h = setup('remove-keep');
+    try {
+      const before = await treeHash(GAME);
+      const { game, project } = await openProject(h);
+      const preview = await h.value<GameRemovalInfo>('library.removePreview', { gameId: game.id });
+      expect(preview).toEqual({ gameId: game.id, title: game.title, hasProject: true, projectName: 'Fixture PT-BR', patchInstalled: false, jobRunning: false });
+
+      expect(await h.value('library.remove', { gameId: game.id })).toEqual({ projectDeleted: false, canRestore: true });
+      expect((await h.value<{ games: GameInstall[] }>('library.scan')).games).toEqual([]);
+      expect(await h.call('project.inspect', { gameId: game.id })).toMatchObject({ ok: false, error: { code: 'GAME_NOT_FOUND' } });
+      expect(await treeHash(GAME)).toEqual(before);
+
+      // desfazer
+      expect(await h.value<GameInstall>('library.restore', { gameId: game.id })).toMatchObject({ id: game.id });
+      expect((await h.value<{ games: GameInstall[] }>('library.scan')).games.map((g) => g.id)).toEqual([game.id]);
+      expect(await h.call('library.restore', { gameId: game.id })).toMatchObject({ ok: false, error: { code: 'GAME_NOT_FOUND' } });
+
+      // remover de novo e readicionar a pasta: o projeto volta
+      await h.value('library.remove', { gameId: game.id });
+      h.folders.push(GAME);
+      await h.value('dialog.pickFolder', {});
+      const again = await h.value<GameInstall>('library.addManual', { path: GAME });
+      expect(again.id).toBe(game.id);
+      expect(await h.value<ProjectManifest>('project.open', { projectId: project.id })).toMatchObject({ id: project.id, name: 'Fixture PT-BR' });
+      expect(await treeHash(GAME)).toEqual(before);
+    } finally {
+      await h.core.dispose();
+    }
+  }, 60_000);
+
+  it('deleteProject wipes only the app workspace and disables undo', async () => {
+    const h = setup('remove-delete');
+    try {
+      const before = await treeHash(GAME);
+      const { game, project } = await openProject(h);
+      expect(await h.value('library.remove', { gameId: game.id, deleteProject: true })).toEqual({ projectDeleted: true, canRestore: false });
+      expect(await readdir(join(h.dir, 'projects'))).toEqual([]);
+      expect(await h.call('project.open', { projectId: project.id })).toMatchObject({ ok: false, error: { code: 'WORKSPACE_MISSING' } });
+      expect(await h.call('library.restore', { gameId: game.id })).toMatchObject({ ok: false, error: { code: 'GAME_NOT_FOUND' } });
+      expect(await treeHash(GAME)).toEqual(before);
+    } finally {
+      await h.core.dispose();
+    }
+  }, 60_000);
+
+  it('refuses while a job runs and reports an installed patch', async () => {
+    const h = setup('remove-busy');
+    const copy = join(h.dir, 'game-copy');
+    try {
+      await cp(GAME, copy, { recursive: true });
+      await mkdir(join(copy, '.babelforge', 'receipts', 'p1'), { recursive: true });
+      await writeFile(join(copy, '.babelforge', 'receipts', 'p1', 'install-receipt.json'), '{}');
+      h.folders.push(copy);
+      await h.value('dialog.pickFolder', {});
+      const game = await h.value<GameInstall>('library.addManual', { path: copy });
+      expect((await h.value<GameRemovalInfo>('library.removePreview', { gameId: game.id })).patchInstalled).toBe(true);
+
+      const { project } = await (async () => {
+        const report = await h.value<CompatibilityReport>('project.inspect', { gameId: game.id });
+        const p = await h.value<ProjectManifest>('project.create', {
+          gameId: game.id, adapterId: report.adapterId, name: 'Copy', sourceLang: 'en', targetLang: 'pt-BR', providerChain: ['mock'],
+        });
+        return { project: p };
+      })();
+      const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId: project.id, kind: 'translate' });
+      expect((await h.value<GameRemovalInfo>('library.removePreview', { gameId: game.id })).jobRunning).toBe(true);
+      expect(await h.call('library.remove', { gameId: game.id, deleteProject: true })).toMatchObject({ ok: false, error: { code: 'JOB_ALREADY_RUNNING' } });
+      await h.value('job.cancel', { jobId });
+      await h.finished(jobId);
+      expect((await h.value<{ games: GameInstall[] }>('library.scan')).games.map((g) => g.id)).toEqual([game.id]);
+      expect(await h.value('library.remove', { gameId: game.id })).toEqual({ projectDeleted: false, canRestore: true });
+      // o recibo (patch instalado) continua lá: remover da lista não desinstala
+      expect(await readdir(join(copy, '.babelforge', 'receipts'))).toEqual(['p1']);
+    } finally {
+      await h.core.dispose();
+    }
+  }, 60_000);
+
+  it('rejects bad input and unknown games', async () => {
+    const h = setup('remove-invalid');
+    try {
+      expect(await h.call('library.removePreview', { gameId: 'manual:nope' })).toMatchObject({ ok: false, error: { code: 'GAME_NOT_FOUND' } });
+      expect(await h.call('library.remove', { gameId: 'manual:nope' })).toMatchObject({ ok: false, error: { code: 'GAME_NOT_FOUND' } });
+      expect(await h.call('library.restore', { gameId: 'manual:nope' })).toMatchObject({ ok: false, error: { code: 'GAME_NOT_FOUND' } });
+      for (const payload of [{ gameId: 'manual:x', deleteProject: 'yes' }, { gameId: 'not-an-id' }, {}]) {
+        expect(await h.call('library.remove', payload)).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+      }
     } finally {
       await h.core.dispose();
     }

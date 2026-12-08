@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import type { BfError, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, ProviderStatus, ValidationIssue } from '@babelforge/contracts';
+import type { BfError, CompatibilityReport, GameInstall, GameRemovalInfo, PipelineEvent, ProjectManifest, ProviderStatus, ValidationIssue } from '@babelforge/contracts';
 import { BfFailure, CoreService, type EditorSegment, type GlossaryEntry, type GlossaryState, type ProjectSettings, type NewProject, type SegmentQuery, type SegmentsPage } from './core.service';
 import { checkTarget, generateSegments } from './segments';
 
@@ -71,6 +71,20 @@ export class MockCoreService extends CoreService {
   async addFolder(path: string): Promise<GameInstall> {
     await this.enter('addFolder');
     return { id: 'manual:abc', store: 'manual', title: 'Manual game', installDir: path, executables: [], detectedAt: NOW };
+  }
+  async removeGamePreview(gameId: string): Promise<GameRemovalInfo> {
+    await this.enter('removeGamePreview');
+    const game = MOCK_GAMES.find((g) => g.id === gameId);
+    const first = gameId === 'steam:1000001';
+    return { gameId, title: game?.title ?? gameId, hasProject: first, ...(first ? { projectName: 'Fixture PT-BR' } : {}), patchInstalled: first, jobRunning: false };
+  }
+  async removeGame(_gameId: string, deleteProject = false): Promise<{ projectDeleted: boolean; canRestore: boolean }> {
+    await this.enter('removeGame');
+    return { projectDeleted: deleteProject, canRestore: !deleteProject };
+  }
+  async restoreGame(gameId: string): Promise<GameInstall> {
+    await this.enter('restoreGame');
+    return MOCK_GAMES.find((g) => g.id === gameId) ?? MOCK_GAMES[0]!;
   }
   async inspect(gameId: string): Promise<CompatibilityReport> {
     await this.enter('inspect');

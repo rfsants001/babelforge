@@ -6,6 +6,9 @@ import { UnknownChannelError, createRouter } from '../src/main/ipc/router.js';
 const validRequests: Record<string, unknown> = {
   'library.scan': {},
   'library.addManual': { path: '/x/y' },
+  'library.removePreview': { gameId: 'steam:1000001' },
+  'library.remove': { gameId: 'steam:1000001', deleteProject: false },
+  'library.restore': { gameId: 'steam:1000001' },
   'project.inspect': { gameId: 'steam:1' },
   'project.create': {
     gameId: 'steam:1', adapterId: 'fixture-json', name: 'n', sourceLang: 'en', targetLang: 'pt-BR', providerChain: ['ollama'],

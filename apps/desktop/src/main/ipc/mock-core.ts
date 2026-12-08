@@ -80,6 +80,20 @@ export class MockCoreService {
       ok: true,
       value: { ...MOCK_GAME, id: 'manual:mock', store: 'manual', title: 'Manual game (mock)', installDir: req.path },
     }),
+    'library.removePreview': (req) => {
+      const game = MOCK_GAMES.find((g) => g.id === req.gameId);
+      if (!game) return { ok: false, error: { code: 'GAME_NOT_FOUND', message: `game not registered: ${req.gameId}` } };
+      const first = game.id === MOCK_GAME.id;
+      return {
+        ok: true,
+        value: { gameId: game.id, title: game.title, hasProject: first, ...(first ? { projectName: 'Fixture PT-BR (mock)' } : {}), patchInstalled: first, jobRunning: false },
+      };
+    },
+    'library.remove': (req) => ({ ok: true, value: { projectDeleted: req.deleteProject, canRestore: !req.deleteProject } }),
+    'library.restore': (req) => {
+      const game = MOCK_GAMES.find((g) => g.id === req.gameId);
+      return game ? { ok: true, value: game } : { ok: false, error: { code: 'GAME_NOT_FOUND', message: `nothing to restore for ${req.gameId}` } };
+    },
     'project.inspect': (req) => {
       const base = {
         gameId: req.gameId,
