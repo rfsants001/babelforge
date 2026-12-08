@@ -29,7 +29,12 @@ async function resolveToolEnv(scratch: string): Promise<Record<string, string>> 
   if (exe) env['BF_PATCHER_EXE'] = exe;
   else {
     const stub = join(scratch, 'bf-patcher-stub.exe');
-    await writeFile(stub, Buffer.concat([Buffer.from('MZ'), Buffer.alloc(126)]));
+    // Stub PE mínimo (MZ + e_lfanew + "PE\0\0"): o gerador do instalador confere o cabeçalho PE.
+    const pe = Buffer.alloc(0x200);
+    pe.write('MZ', 0, 'latin1');
+    pe.writeUInt32LE(0x80, 0x3c);
+    pe.write('PE\0\0', 0x80, 'latin1');
+    await writeFile(stub, pe);
     env['BF_PATCHER_EXE'] = stub;
   }
   if (bin) env['BF_PATCHER_BIN'] = bin;

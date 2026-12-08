@@ -26,7 +26,12 @@ test('demo do README', async () => {
   const gameDir = join(scratch, 'Fixture Quest');
   await cp(fixtureGame, gameDir, { recursive: true });
   const stub = join(scratch, 'bf-patcher-stub.exe');
-  await writeFile(stub, Buffer.concat([Buffer.from('MZ'), Buffer.alloc(126)]));
+  // Stub PE mínimo (MZ + e_lfanew + "PE\0\0"): o gerador do instalador confere o cabeçalho PE.
+    const pe = Buffer.alloc(0x200);
+    pe.write('MZ', 0, 'latin1');
+    pe.writeUInt32LE(0x80, 0x3c);
+    pe.write('PE\0\0', 0x80, 'latin1');
+    await writeFile(stub, pe);
 
   const app = await electron.launch({
     args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), `--user-data-dir=${join(scratch, 'user-data')}`, appDir],
