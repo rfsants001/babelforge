@@ -8,6 +8,7 @@ a {
   border-top: 2px solid var(--bf-highlight); text-decoration: none; overflow-wrap: anywhere;
 }
 li:first-child a { border-top-color: var(--bf-accent); }
+li:nth-child(3) a, li:nth-child(5) a { border-top-color: var(--bf-cabinet); }
 a:hover { background: var(--bf-surface-2); }
 a svg { width: 16px; height: 16px; color: var(--bf-highlight); }
 strong { font: 600 19px/1.1 var(--bf-display); }

@@ -8,26 +8,26 @@
 
 :root {
   color-scheme: dark;
-  --bf-bg: #171826;
-  --bf-surface: #242639;
-  --bf-surface-2: #353755;
-  --bf-border: #555672;
-  --bf-control: #8586a1;
-  --bf-text: #fbf0db;
-  --bf-text-dim: #d2cfe2;
-  --bf-accent: #d0ef87;
-  --bf-accent-hot: #ffc97a;
-  --bf-accent-contrast: #20281a;
-  --bf-danger: #ffb4ac;
-  --bf-ok: #9ce1b1;
-  --bf-steel: #b2dded;
+  --bf-bg: #130e23;
+  --bf-surface: #211932;
+  --bf-surface-2: #302344;
+  --bf-border: #655381;
+  --bf-control: #9a8ab2;
+  --bf-text: #fff6ff;
+  --bf-text-dim: #dfd4ef;
+  --bf-accent: #b6ff43;
+  --bf-accent-hot: #64f8ff;
+  --bf-accent-contrast: #151a0b;
+  --bf-danger: #ff9fb6;
+  --bf-ok: #a8ffb9;
+  --bf-steel: #64f8ff;
   --bf-radius: 4px;
   --bf-font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --bf-font-head: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --bf-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
-  --bf-highlight: #adaaf4;
+  --bf-highlight: #64f8ff;
   --bf-display: 'Pixelify Sans', 'Cascadia Mono', Consolas, monospace;
-  --bf-cabinet: #ffad72;
+  --bf-cabinet: #ff83ec;
   --bf-gutter: clamp(14px, 4vw, 48px);
 }
 

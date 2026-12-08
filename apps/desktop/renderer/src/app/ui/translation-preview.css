@@ -1,18 +1,18 @@
 :host { display: block; min-width: 0; }
 figure, p { margin: 0; }
-.sample { color:#f7ecd8; background:#282846; border:1px solid #54516d; box-shadow:4px 4px #afa590; align-self:center; }
+.sample { color:var(--bf-text); background:var(--bf-surface); border:1px solid var(--bf-control); box-shadow:4px 4px #0c0916; align-self:center; }
 figcaption { min-height:34px; display:flex; align-items:center; gap:9px; padding:5px 10px; font:500 12px var(--bf-mono); }
 .signal { width:7px; height:7px; background:var(--bf-accent); }
-.scene { position:relative; display:grid; align-items:end; overflow:hidden; isolation:isolate; min-height:169px; padding:12px; background:linear-gradient(#383357 0%,#694e78 48%,#ad727e 77%,#c58d85 100%); }
-.moon { position:absolute; right:16%; top:13%; width:32px; height:32px; background:#ffcf98; clip-path:polygon(25% 0,75% 0,75% 12.5%,87.5% 12.5%,87.5% 25%,100% 25%,100% 75%,87.5% 75%,87.5% 87.5%,75% 87.5%,75% 100%,25% 100%,25% 87.5%,12.5% 87.5%,12.5% 75%,0 75%,0 25%,12.5% 25%,12.5% 12.5%,25% 12.5%); }
+.scene { position:relative; display:grid; align-items:end; overflow:hidden; isolation:isolate; min-height:169px; padding:12px; background:linear-gradient(#251a4f 0%,#563279 48%,#b44c9b 77%,#d965b0 100%); }
+.moon { position:absolute; right:16%; top:13%; width:32px; height:32px; background:var(--bf-cabinet); clip-path:polygon(25% 0,75% 0,75% 12.5%,87.5% 12.5%,87.5% 25%,100% 25%,100% 75%,87.5% 75%,87.5% 87.5%,75% 87.5%,75% 100%,25% 100%,25% 87.5%,12.5% 87.5%,12.5% 75%,0 75%,0 25%,12.5% 25%,12.5% 12.5%,25% 12.5%); }
 .hills { position:absolute; inset:auto 0 0; height:76%; background:#51476d; clip-path:polygon(0 42%,7% 42%,7% 34%,15% 34%,15% 22%,24% 22%,24% 36%,33% 36%,33% 47%,46% 47%,46% 39%,55% 39%,55% 54%,69% 54%,69% 37%,78% 37%,78% 29%,86% 29%,86% 43%,94% 43%,94% 49%,100% 49%,100% 100%,0 100%); }
 .near { height:51%; background:#37364f; transform:scaleX(-1); }
 .tower { position:absolute; left:24%; bottom:35%; width:36px; height:45px; background:#302c48; clip-path:polygon(0 9%,20% 9%,20% 23%,40% 23%,40% 0,61% 0,61% 23%,80% 23%,80% 9%,100% 9%,100% 34%,87% 34%,87% 100%,12% 100%,12% 34%,0 34%); }
 .ground { position:absolute; inset:74% 0 0; background:#35354d; }
-.dialogue { display:grid; grid-template-columns:1fr auto; gap:1px 12px; z-index:1; padding:7px 10px; border:2px solid #e7d3ab; color:#fff4de; background:#24243a; box-shadow:3px 3px #222035; }
-.dialogue span { grid-column:1/-1; color:#d0ef87; font:500 11px var(--bf-mono); }
+.dialogue { display:grid; grid-template-columns:1fr auto; gap:1px 12px; z-index:1; padding:7px 10px; border:2px solid var(--bf-highlight); color:var(--bf-text); background:var(--bf-bg); box-shadow:3px 3px #222035; }
+.dialogue span { grid-column:1/-1; color:var(--bf-accent); font:500 11px var(--bf-mono); }
 .dialogue strong { font:600 clamp(16px,2.7vw,23px)/1.05 var(--bf-display); }
-.dialogue b { color:#ffcb8e; }
+.dialogue b { color:var(--bf-cabinet); }
 .original { padding:6px 10px 8px; font:12px/1.35 var(--bf-mono); }
 .original span { color:var(--bf-highlight); }
 @media (forced-colors: active) { .sample, .dialogue { border: 2px solid CanvasText; } }
