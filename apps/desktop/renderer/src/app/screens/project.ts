@@ -1,8 +1,8 @@
-import { Component, computed, inject, resource } from '@angular/core';
+import { Component, computed, inject, linkedSignal, resource, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { CoreService } from '../core/core.service';
+import { BfFailure, CoreService } from '../core/core.service';
 import { GlossaryStore } from '../core/glossary.service';
-import { STATUSES, Workbench } from '../core/workbench.service';
+import { STATUSES, Workbench, type ErrorKey } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { ReviewSettings } from './review-settings';
 import { StateView } from '../ui/state-view';
@@ -40,7 +40,7 @@ import { StateView } from '../ui/state-view';
       <section class="panel" aria-labelledby="h-ai">
         <h2 id="h-ai">{{ i18n.t('provider.heading') }}</h2>
         @if (providerId(); as id) {
-          <p>{{ id === 'ollama' ? 'Ollama' : id }}</p>
+          <p><strong>{{ providerName() }}</strong></p>
         }
         <div role="status" id="provider-readiness">
           <p><strong>{{ i18n.t('provider.' + readiness() + '.title') }}</strong></p>
@@ -52,9 +52,29 @@ import { StateView } from '../ui/state-view';
         @if (glossaryBusy()) {
           <p id="glossary-busy" role="status">{{ i18n.t('glossary.waitToTranslate') }}</p>
         }
+        @if (switchOptions().length) {
+          <div class="field">
+            <label for="project-translator">{{ i18n.t('ai.project.switchLabel') }}</label>
+            <select id="project-translator" class="input" (change)="chosen.set($any($event.target).value)">
+              @for (o of switchOptions(); track o) {
+                <option [value]="o" [selected]="o === chosen()">{{ nameOf(o) }}</option>
+              }
+            </select>
+          </div>
+        }
+        @if (switched()) {
+          <p role="status">{{ i18n.t('ai.project.switched') }}</p>
+        }
+        @if (switchError(); as code) {
+          <p class="reason" role="alert">{{ i18n.t('error.' + code) }}</p>
+        }
         <div class="cta-row">
           <button type="button" class="btn primary" [attr.aria-describedby]="glossaryBusy() ? 'provider-readiness glossary-busy' : 'provider-readiness'"
                   [attr.aria-disabled]="!canTranslate() || null" (click)="canTranslate() && wb.translate()">{{ i18n.t('project.translate') }}</button>
+          @if (switchOptions().length) {
+            <button type="button" class="btn" [disabled]="switching() || chosen() === currentId()" (click)="switchAi()">{{ i18n.t('ai.project.switch') }}</button>
+          }
+          <a class="btn" routerLink="/providers">{{ i18n.t('ai.project.configure') }}</a>
           @if (providerId() && readiness() !== 'ready') {
             <button type="button" class="btn" [attr.aria-disabled]="provider.isLoading() || null"
                     (click)="!provider.isLoading() && provider.reload()">{{ i18n.t('provider.recheck') }}</button>
@@ -141,11 +161,55 @@ export class Project {
     if (this.provider.error()) return 'error';
     return this.provider.hasValue() ? this.provider.value().status : 'unconfigured';
   });
+  protected readonly ai = resource({ loader: () => this.core.aiSettings() });
+  /** `ollama` é apelido legado do endpoint OpenAI-compatível. */
+  protected readonly currentId = computed(() => {
+    const id = this.providerId();
+    return id === 'ollama' ? 'openai-compatible' : id;
+  });
+  protected readonly chosen = linkedSignal(() => this.currentId() ?? '');
+  protected readonly switchOptions = computed(() => {
+    const ids = (this.ai.hasValue() ? this.ai.value().providers : []).filter((p) => p.configured).map((p) => p.id);
+    const cur = this.currentId();
+    return ids.length && cur && !ids.includes(cur) ? [cur, ...ids] : ids;
+  });
+  protected readonly switching = signal(false);
+  protected readonly switched = signal(false);
+  protected readonly switchError = signal<ErrorKey | null>(null);
+  protected readonly providerName = computed(() => {
+    const id = this.currentId();
+    if (!id) return '';
+    const base = this.nameOf(id);
+    const m = this.ai.hasValue() ? this.ai.value().endpoint?.model : undefined;
+    return id === 'openai-compatible' && m ? `${base} (${m})` : base;
+  });
   protected readonly model = computed(() => this.provider.hasValue() ? this.provider.value().model : undefined);
   protected readonly providerHint = computed(() => {
     const state = this.readiness();
     return state === 'model_missing' && !this.model() ? 'provider.model_missing.generic' : 'provider.' + state + '.hint';
   });
+  protected nameOf(id: string): string {
+    const key = id === 'openai-compatible' || id === 'ollama' ? 'endpoint' : id;
+    const name = this.i18n.t('ai.project.name.' + key);
+    return name.startsWith('ai.project.name.') ? id : name;
+  }
+
+  protected async switchAi(): Promise<void> {
+    const id = this.wb.project().data?.id;
+    if (!id || this.switching()) return;
+    this.switching.set(true);
+    this.switched.set(false);
+    this.switchError.set(null);
+    try {
+      await this.wb.saveSettings(id, { translator: this.chosen() });
+      this.switched.set(true);
+    } catch (e) {
+      this.switchError.set(e instanceof BfFailure ? e.error.code : 'UNKNOWN');
+    } finally {
+      this.switching.set(false);
+    }
+  }
+
   protected readonly glossaryBusy = computed(() => {
     const id = this.wb.project().data?.id;
     const pending = id ? this.glossary.session(id).pending() : null;

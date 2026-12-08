@@ -1,0 +1,324 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import type { AiSettingsView } from '../core/core.service';
+import { BfFailure, CoreService } from '../core/core.service';
+import type { ErrorKey } from '../core/workbench.service';
+import { I18nService } from '../i18n.service';
+
+type Choice = 'local' | 'claude-code' | 'codex' | 'cloud';
+
+const PRESETS = [
+  { id: 'ollama', url: 'http://localhost:11434/v1' },
+  { id: 'lmstudio', url: 'http://localhost:1234/v1' },
+] as const;
+
+const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
+
+@Component({
+  selector: 'bf-providers',
+  template: `
+    <header class="page-head">
+      <div>
+        <h1 tabindex="-1">{{ i18n.t('ai.title') }}</h1>
+        <p class="sub">{{ i18n.t('ai.intro') }}</p>
+      </div>
+    </header>
+
+    @if (!loaded()) {
+      <p role="status">{{ i18n.t('ai.loading') }}</p>
+      @if (loadError(); as code) {
+        <p class="reason" role="alert">{{ i18n.t('error.' + code) }}</p>
+      }
+    } @else {
+      <form class="panel" (submit)="$event.preventDefault(); save()">
+        <fieldset class="choices">
+          <legend><h2>{{ i18n.t('ai.choose') }}</h2></legend>
+
+          <label class="choice">
+            <input type="radio" name="ai-choice" value="local" [checked]="choice() === 'local'" (change)="choice.set('local')" />
+            <span><strong>{{ i18n.t('ai.local.title') }}</strong><br /><span class="dim">{{ i18n.t('ai.local.hint') }}</span></span>
+          </label>
+          @if (choice() === 'local') {
+            <div class="sub-fields">
+              <div class="field">
+                <label for="ai-preset">{{ i18n.t('ai.preset') }}</label>
+                <select id="ai-preset" class="input" (change)="onPreset($any($event.target).value)">
+                  @for (p of presets; track p.id) {
+                    <option [value]="p.id" [selected]="p.id === preset()">{{ i18n.t('ai.preset.' + p.id) }}</option>
+                  }
+                </select>
+              </div>
+              <div class="cta-row">
+                <button type="button" class="btn" [disabled]="fetching()" (click)="fetchModels()">{{ i18n.t(fetching() ? 'ai.fetching' : 'ai.fetchModels') }}</button>
+              </div>
+              <div role="status" aria-live="polite">
+                @if (models().length) {
+                  <p>{{ i18n.t('ai.models.found', { count: models().length }) }}</p>
+                } @else if (modelsFetched() && !modelsFailed()) {
+                  <p>{{ i18n.t('ai.models.none') }}</p>
+                }
+              </div>
+              @if (modelsFailed()) {
+                <div class="howto" role="alert">
+                  <p><strong>{{ i18n.t('ai.howto.title') }}</strong></p>
+                  <ol>
+                    <li>{{ i18n.t('ai.howto.1') }}</li>
+                    <li>{{ i18n.t('ai.howto.2') }} <code>ollama pull qwen2.5:7b</code></li>
+                    <li>{{ i18n.t('ai.howto.3') }}</li>
+                  </ol>
+                </div>
+              }
+              @if (models().length) {
+                <div class="field">
+                  <label for="ai-model-select">{{ i18n.t('ai.models.pick') }}</label>
+                  <select id="ai-model-select" class="input" (change)="model.set($any($event.target).value)">
+                    <option value="" [selected]="!models().includes(model())"></option>
+                    @for (m of models(); track m) {
+                      <option [value]="m" [selected]="m === model()">{{ m }}</option>
+                    }
+                  </select>
+                </div>
+              }
+              <div class="field">
+                <label for="ai-model-local">{{ i18n.t('ai.model') }}</label>
+                <input id="ai-model-local" class="input" list="ai-model-list" autocomplete="off" aria-describedby="ai-model-hint" [value]="model()" (input)="model.set($any($event.target).value)" />
+                <datalist id="ai-model-list">
+                  @for (m of models(); track m) {
+                    <option [value]="m"></option>
+                  }
+                </datalist>
+                <p class="dim" id="ai-model-hint">{{ i18n.t('ai.model.hint') }}</p>
+              </div>
+            </div>
+          }
+
+          <label class="choice">
+            <input type="radio" name="ai-choice" value="claude-code" [checked]="choice() === 'claude-code'" (change)="choice.set('claude-code')" />
+            <span><strong>{{ i18n.t('ai.claude.title') }}</strong></span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="ai-choice" value="codex" [checked]="choice() === 'codex'" (change)="choice.set('codex')" />
+            <span><strong>{{ i18n.t('ai.codex.title') }}</strong></span>
+          </label>
+          @if (choice() === 'claude-code' || choice() === 'codex') {
+            <p class="dim sub-fields">{{ i18n.t('ai.cli.note') }}</p>
+          }
+
+          <label class="choice">
+            <input type="radio" name="ai-choice" value="cloud" [checked]="choice() === 'cloud'" (change)="choice.set('cloud')" />
+            <span><strong>{{ i18n.t('ai.cloud.title') }}</strong><br /><span class="dim">{{ i18n.t('ai.cloud.hint') }}</span></span>
+          </label>
+          @if (choice() === 'cloud') {
+            <div class="sub-fields">
+              <div class="field">
+                <label for="ai-url">{{ i18n.t('ai.url') }}</label>
+                <input id="ai-url" class="input" type="url" autocomplete="off" [value]="cloudUrl()" [attr.aria-invalid]="cloudUrl() && !urlValid() || null"
+                       [attr.aria-describedby]="cloudUrl() && !urlValid() ? 'ai-url-error' : null" (input)="cloudUrl.set($any($event.target).value)" />
+                @if (cloudUrl() && !urlValid()) {
+                  <p class="reason" id="ai-url-error" role="alert">{{ i18n.t('ai.url.invalid') }}</p>
+                }
+              </div>
+              @if (urlValid() && !isLocalUrl()) {
+                <p class="reason" role="status">{{ i18n.t('ai.remote.warn') }}</p>
+              }
+              <div class="field">
+                <label for="ai-model-cloud">{{ i18n.t('ai.model') }}</label>
+                <input id="ai-model-cloud" class="input" autocomplete="off" [value]="model()" (input)="model.set($any($event.target).value)" />
+              </div>
+              @if (view()?.canStoreSecrets) {
+                <div class="field">
+                  <label for="ai-key">{{ i18n.t('ai.key') }}</label>
+                  <input id="ai-key" class="input" autocomplete="off" [type]="showKey() ? 'text' : 'password'" [value]="apiKey()" aria-describedby="ai-key-hint" (input)="apiKey.set($any($event.target).value)" />
+                  <div class="cta-row">
+                    <button type="button" class="btn" [attr.aria-pressed]="showKey()" (click)="showKey.set(!showKey())">{{ i18n.t(showKey() ? 'ai.key.hide' : 'ai.key.show') }}</button>
+                    @if (view()?.endpoint?.hasApiKey) {
+                      <button type="button" class="btn danger" [disabled]="saving()" (click)="removeKey()">{{ i18n.t('ai.key.remove') }}</button>
+                    }
+                  </div>
+                  <div id="ai-key-hint">
+                    @if (view()?.endpoint?.hasApiKey) {
+                      <p><strong>{{ i18n.t('ai.key.saved') }}</strong> <span class="dim">{{ i18n.t('ai.key.replace') }}</span></p>
+                    }
+                    <p class="dim">{{ i18n.t('ai.key.urlWarn') }}</p>
+                  </div>
+                </div>
+              } @else {
+                <p class="dim">{{ i18n.t('ai.key.noStore') }}</p>
+              }
+            </div>
+          }
+        </fieldset>
+
+        <div class="cta-row">
+          <button type="submit" class="btn primary" [disabled]="!valid() || saving()">{{ i18n.t(saving() ? 'ai.saving' : 'ai.save') }}</button>
+          <button type="button" class="btn" [disabled]="testing() || saving()" (click)="check()">{{ i18n.t(testing() ? 'ai.testing' : 'ai.test') }}</button>
+        </div>
+        <div role="status" aria-live="polite" class="result">
+          @if (message(); as m) {
+            <p>{{ m }}</p>
+          }
+        </div>
+        @if (error(); as code) {
+          <p class="reason" role="alert">{{ i18n.t('error.' + code) }}</p>
+        }
+      </form>
+    }
+  `,
+  styles: `
+    fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+    legend { padding: 0; }
+    legend h2 { margin: 0 0 6px; }
+    .choice { display: flex; gap: 10px; align-items: flex-start; min-height: 36px; }
+    .choice input { margin-top: 4px; }
+    .sub-fields { display: grid; gap: 10px; margin-inline-start: 28px; max-width: 40rem; }
+    p { margin: 0; }
+    .howto ol { margin: 4px 0 0; padding-inline-start: 20px; }
+    form { display: grid; gap: 14px; }
+  `,
+})
+export class Providers {
+  private readonly core = inject(CoreService);
+  protected readonly i18n = inject(I18nService);
+  protected readonly presets = PRESETS;
+
+  protected readonly view = signal<AiSettingsView | null>(null);
+  protected readonly loaded = signal(false);
+  protected readonly loadError = signal<ErrorKey | null>(null);
+  protected readonly choice = signal<Choice>('local');
+  protected readonly preset = signal<string>('ollama');
+  protected readonly cloudUrl = signal('');
+  protected readonly model = signal('');
+  protected readonly apiKey = signal('');
+  protected readonly showKey = signal(false);
+  protected readonly models = signal<string[]>([]);
+  protected readonly fetching = signal(false);
+  protected readonly modelsFetched = signal(false);
+  protected readonly modelsFailed = signal(false);
+  protected readonly saving = signal(false);
+  protected readonly testing = signal(false);
+  protected readonly message = signal('');
+  protected readonly error = signal<ErrorKey | null>(null);
+
+  protected readonly baseUrl = computed(() => (this.choice() === 'local' ? (PRESETS.find((p) => p.id === this.preset())?.url ?? PRESETS[0].url) : this.cloudUrl().trim()));
+  protected readonly urlValid = computed(() => /^https?:\/\/[^\s/]+/i.test(this.cloudUrl().trim()));
+  protected readonly isLocalUrl = computed(() => LOCAL_URL.test(this.cloudUrl().trim()));
+  protected readonly isEndpoint = computed(() => this.choice() === 'local' || this.choice() === 'cloud');
+  protected readonly valid = computed(() => !this.isEndpoint() || (this.model().trim() !== '' && (this.choice() === 'local' || this.urlValid())));
+
+  constructor() {
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const view = await this.core.aiSettings();
+      this.view.set(view);
+      const ep = view.endpoint;
+      if (ep) {
+        this.model.set(ep.model);
+        const match = PRESETS.find((p) => p.url === ep.baseUrl);
+        if (match) this.preset.set(match.id);
+        else this.cloudUrl.set(ep.baseUrl);
+      }
+      const def = view.defaultProvider;
+      if (def === 'claude-code' || def === 'codex') this.choice.set(def);
+      else if (ep && !PRESETS.some((p) => p.url === ep.baseUrl)) this.choice.set('cloud');
+      else this.choice.set('local');
+      this.loaded.set(true);
+    } catch (e) {
+      this.loadError.set(this.code(e));
+    }
+  }
+
+  private code(e: unknown): ErrorKey {
+    return e instanceof BfFailure ? e.error.code : 'UNKNOWN';
+  }
+
+  protected onPreset(id: string): void {
+    this.preset.set(id);
+    this.models.set([]);
+    this.modelsFetched.set(false);
+    this.modelsFailed.set(false);
+  }
+
+  protected async fetchModels(): Promise<void> {
+    this.fetching.set(true);
+    this.modelsFailed.set(false);
+    this.error.set(null);
+    try {
+      const list = await this.core.listModels(this.baseUrl());
+      this.models.set(list);
+      if (list.length && !this.model()) this.model.set(list[0] ?? '');
+    } catch {
+      this.models.set([]);
+      this.modelsFailed.set(true);
+    } finally {
+      this.modelsFetched.set(true);
+      this.fetching.set(false);
+    }
+  }
+
+  private providerId(): string {
+    const c = this.choice();
+    return c === 'local' || c === 'cloud' ? 'openai-compatible' : c;
+  }
+
+  protected async save(): Promise<void> {
+    if (!this.valid() || this.saving()) return;
+    this.saving.set(true);
+    this.message.set('');
+    this.error.set(null);
+    try {
+      const key = this.apiKey();
+      const endpoint = this.isEndpoint()
+        ? { baseUrl: this.baseUrl(), model: this.model().trim(), ...(this.choice() === 'cloud' && key && this.view()?.canStoreSecrets ? { apiKey: key } : {}) }
+        : undefined;
+      const view = await this.core.saveAiSettings({ ...(endpoint ? { endpoint } : {}), defaultProvider: this.providerId() });
+      this.view.set(view);
+      this.apiKey.set('');
+      await this.runCheck(this.i18n.t('ai.saved') + ' ');
+    } catch (e) {
+      this.error.set(this.code(e));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected async removeKey(): Promise<void> {
+    const ep = this.view()?.endpoint;
+    if (!ep) return;
+    this.saving.set(true);
+    this.error.set(null);
+    try {
+      this.view.set(await this.core.saveAiSettings({ endpoint: { baseUrl: ep.baseUrl, model: ep.model, clearApiKey: true } }));
+      this.apiKey.set('');
+      this.message.set(this.i18n.t('ai.key.removed'));
+    } catch (e) {
+      this.error.set(this.code(e));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected async check(): Promise<void> {
+    this.testing.set(true);
+    this.error.set(null);
+    try {
+      await this.runCheck();
+    } catch (e) {
+      this.error.set(this.code(e));
+    } finally {
+      this.testing.set(false);
+    }
+  }
+
+  private async runCheck(prefix = ''): Promise<void> {
+    const saved = this.view()?.defaultProvider;
+    if (!saved) {
+      this.message.set(prefix + this.i18n.t('ai.needSave'));
+      return;
+    }
+    const status = await this.core.providerStatus(saved);
+    const text = status.status === 'ready' && status.model ? this.i18n.t('ai.status.ready.model', { model: status.model }) : this.i18n.t('ai.status.' + status.status);
+    this.message.set(prefix + text);
+  }
+}

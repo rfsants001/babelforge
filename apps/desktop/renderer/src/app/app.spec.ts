@@ -17,7 +17,7 @@ describe('App shell', () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const links = (fixture.nativeElement as HTMLElement).querySelectorAll('nav a');
-    expect(links.length).toBe(3);
+    expect(links.length).toBe(4);
     expect(links[0]?.textContent).toContain('Início');
     expect(fixture.nativeElement.querySelector('a[href="#main"]')).not.toBeNull();
   });

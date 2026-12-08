@@ -8,6 +8,7 @@ import { Editor } from './screens/editor';
 import { Export } from './screens/export';
 import { Library } from './screens/library';
 import { Logs } from './screens/logs';
+import { Providers } from './screens/providers';
 import { Project } from './screens/project';
 
 /** Telas do MVP (T-035a). As demais seguem como placeholder. */
@@ -20,6 +21,7 @@ export const IMPLEMENTED: Partial<Record<ScreenId, Type<unknown>>> = {
   glossary: Glossary,
   export: Export,
   logs: Logs,
+  providers: Providers,
 };
 
 export const routes: Routes = [
