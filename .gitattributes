@@ -1,0 +1,8 @@
+# Tudo em LF, inclusive no checkout do Windows: hashes, snapshots e parsers contam bytes.
+* text=auto eol=lf
+# Fixtures: bytes exatos (o baseline.sha256 e o pipeline conferem os hashes dos arquivos).
+fixtures/** -text
+*.exe binary
+*.png binary
+*.gif binary
+*.ico binary

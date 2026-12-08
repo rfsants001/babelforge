@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildCsp, isAppUrl } from '../src/main/security.js';
 import { resolveAppFile } from '../src/main/static-server.js';
@@ -25,10 +25,10 @@ describe('navigation / static serving', () => {
 
   it('serves inside the root and blocks traversal', () => {
     const root = '/srv/renderer';
-    expect(resolveAppFile(root, 'bf-app://app/')).toBe(join(root, 'index.html'));
-    expect(resolveAppFile(root, 'bf-app://app/main-ABC.js')).toBe(join(root, 'main-ABC.js'));
+    expect(resolveAppFile(root, 'bf-app://app/')).toBe(resolve(root, 'index.html'));
+    expect(resolveAppFile(root, 'bf-app://app/main-ABC.js')).toBe(resolve(root, 'main-ABC.js'));
     expect(resolveAppFile(root, 'bf-app://app/..%2F..%2Fetc%2Fpasswd')).toBeNull();
     // A URL já normaliza "%2e%2e/" e o resultado nunca sai da raiz.
-    expect(resolveAppFile(root, 'bf-app://app/%2e%2e/secret')).toBe(join(root, 'secret'));
+    expect(resolveAppFile(root, 'bf-app://app/%2e%2e/secret')).toBe(resolve(root, 'secret'));
   });
 });
