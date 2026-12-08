@@ -62,15 +62,26 @@ export async function registerGame(path: string): Promise<GameInstall> {
 
 export interface Inspected extends InspectResult {
   adapter: Adapter;
+  adapterId: string;
+}
+
+interface InspectOptions {
+  projectId: string;
+  languages?: { source: LangTag; target: LangTag };
+  provider?: string;
+  workDir: string;
 }
 
 /** scan + detect + pick adapter + adapter.inspect. Writes nothing. Throws PipelineFailure on blockers. */
+export function inspectGame(
+  deps: PipelineDeps, gamePath: string, signal: AbortSignal, opts: InspectOptions & { reportUnsupported: true },
+): Promise<InspectResult & { adapter?: Adapter }>;
+export function inspectGame(
+  deps: PipelineDeps, gamePath: string, signal: AbortSignal, opts: InspectOptions,
+): Promise<Inspected>;
 export async function inspectGame(
-  deps: PipelineDeps,
-  gamePath: string,
-  signal: AbortSignal,
-  opts: { projectId: string; languages?: { source: LangTag; target: LangTag }; provider?: string; workDir: string },
-): Promise<Inspected> {
+  deps: PipelineDeps, gamePath: string, signal: AbortSignal, opts: InspectOptions & { reportUnsupported?: true },
+): Promise<InspectResult & { adapter?: Adapter }> {
   const game = await registerGame(gamePath);
   const detections = await deps.detectors.detectAll(game);
   const top = detections[0];
@@ -79,7 +90,16 @@ export async function inspectGame(
   }
   const adapter = await deps.adapters.pick(game, detections, deps.logger);
   if (!adapter) {
-    throw failure('ADAPTER_UNAVAILABLE', `nenhum adapter registrado para a engine ${top.engine}`);
+    const message = 'No translation adapter for ' + top.engine;
+    if (!opts.reportUnsupported) throw failure('ADAPTER_UNAVAILABLE', message);
+    return {
+      game, detections, adapterId: null,
+      report: {
+        gameId: game.id, adapterId: null, engine: top, level: null, strategy: null,
+        protection: { verdict: 'warn', encrypted: [], anticheat: [], signed: [] },
+        blockers: [{ code: 'ADAPTER_UNAVAILABLE', message }], warnings: [],
+      },
+    };
   }
   const provisional = buildManifest({
     id: opts.projectId,

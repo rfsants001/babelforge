@@ -153,6 +153,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
         const { adapter: _adapter, ...r } = await inspectGame(deps, resolve(gamePath), signal ?? NEVER, {
           projectId: newUlid(),
           workDir: tmpdir(),
+          reportUnsupported: true,
         });
         void _adapter;
         return { ok: true, value: r };

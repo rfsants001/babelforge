@@ -119,7 +119,7 @@ export interface PipelineResult {
 export interface InspectResult {
   game: GameInstall;
   detections: EngineDetection[];
-  adapterId: string;
+  adapterId: string | null;
   report: CompatibilityReport;
 }
 

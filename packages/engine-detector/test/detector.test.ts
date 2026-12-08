@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -72,5 +72,21 @@ describe('stub protection detector', () => {
     expect(await stubProtectionDetector.detect(game())).toEqual({
       encrypted: [], anticheat: [], signed: [], verdict: 'clear',
     });
+  });
+});
+
+describe('Unity IL2CPP detector', () => {
+  it('matches a Windows installation with a game-specific data folder', async () => {
+    const root = ["Sample Game.exe", "UnityPlayer.dll", "GameAssembly.dll"];
+    const data = join(dir, "Sample Game_Data");
+    await mkdir(join(data, "il2cpp_data"), { recursive: true });
+    await Promise.all([...root.map((name) => writeFile(join(dir, name), "")), writeFile(join(data, "globalgamemanagers"), "")]);
+    const [detection] = await createDefaultRegistry().detectAll(game());
+    expect(detection).toMatchObject({ engine: 'unity-il2cpp', confidence: 1 });
+  });
+
+  it('ignores copied Unity DLLs without a game and its data folder', async () => {
+    await Promise.all(["UnityPlayer.dll", "GameAssembly.dll"].map((name) => writeFile(join(dir, name), "")));
+    expect(await createDefaultRegistry().detectAll(game())).toEqual([]);
   });
 });
