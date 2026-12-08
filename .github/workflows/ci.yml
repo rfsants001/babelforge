@@ -30,8 +30,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: pnpm typecheck
+      # build antes do typecheck: o desktop importa os .d.ts gerados pelos pacotes do workspace
       - run: pnpm build
+      - run: pnpm typecheck
       - run: pnpm test:coverage
       - run: pnpm license:check
 
