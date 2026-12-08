@@ -34,3 +34,9 @@ export function shouldUseMockCore(env: NodeJS.ProcessEnv, isPackaged: boolean): 
 export function shouldMockProvider(env: NodeJS.ProcessEnv, isPackaged: boolean): boolean {
   return !isPackaged && env['BF_MOCK_PROVIDER'] === '1';
 }
+
+/** Só dev/teste (E2E): ids que a revisão do provider mock marca como "fix" (BF_MOCK_REVIEW_FIX=id1,id2). */
+export function mockReviewFixIds(env: NodeJS.ProcessEnv, isPackaged: boolean): string[] {
+  if (!shouldMockProvider(env, isPackaged)) return [];
+  return (env['BF_MOCK_REVIEW_FIX'] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+}
