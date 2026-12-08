@@ -82,6 +82,8 @@ jobs:
           if (-not (Test-Path "$nsis\Bin\GenPat.exe")) { throw "GenPat.exe ausente em $nsis\Bin" }
           "BF_MAKENSIS=$nsis\makensis.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "BF_GENPAT=$nsis\Bin\GenPat.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          # os testes do patch-builder procuram o GenPat no PATH
+          "$nsis\Bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
