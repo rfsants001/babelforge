@@ -30,17 +30,19 @@
       <section class="panel" aria-labelledby="glossary-suggestions">
         <h2 id="glossary-suggestions">{{ i18n.t('glossary.suggestions') }}</h2>
         <p>{{ i18n.t('glossary.approval') }}</p>
-        @if (project.translation.providerChain[0]; as provider) {
-          <button class="btn" type="button" [attr.aria-disabled]="busy() || null" (click)="suggest(project.id, provider)">{{ i18n.t('glossary.ask') }}</button>
-        }
-        @if (state.discarded().size) {
-          <button class="btn" type="button" [disabled]="busy()" (click)="restore(project.id)">{{ i18n.t('glossary.undoDiscard') }}</button>
-        }
+        <div class="actions suggestion-controls">
+          @if (project.translation.providerChain[0]; as provider) {
+            <button class="btn" type="button" [attr.aria-disabled]="busy() || null" (click)="suggest(project.id, provider)">{{ i18n.t('glossary.ask') }}</button>
+          }
+          @if (state.discarded().size) {
+            <button class="btn" type="button" [disabled]="busy()" (click)="restore(project.id)">{{ i18n.t('glossary.undoDiscard') }}</button>
+          }
+        </div>
         @if (state.notice() === 'suggested' && suggestions().length === 0) {
           <p>{{ i18n.t('glossary.noSuggestions') }}</p>
         }
         @if (suggestions().length) {
-          <div class="actions">
+          <div class="actions suggestion-decisions">
             <button class="btn primary" type="button" [disabled]="busy()" (click)="accept(project.id, true)">{{ i18n.t('glossary.acceptAll') }}</button>
             <button class="btn" type="button" [disabled]="busy() || selection().size === 0" (click)="accept(project.id, false)">{{ i18n.t('glossary.acceptSelected') }}</button>
           </div>

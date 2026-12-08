@@ -10,6 +10,7 @@ import { I18nService } from '../i18n.service';
   styles: `
     form { display: grid; gap: 12px; margin-block: 12px; max-width: 48rem; }
     textarea { resize: vertical; }
+    details { margin-block-start: 14px; }
     p { margin: 0; }
     summary { min-height: 36px; padding-block: 7px; cursor: pointer; }
     .cta-row { margin: 0; }
