@@ -1,34 +1,37 @@
 @font-face {
-  font-family: 'Pixelify Sans';
-  src: url('/fonts/PixelifySans.ttf') format('truetype');
-  font-weight: 400 700;
+  font-family: 'Silkscreen';
+  src: url('/fonts/Silkscreen.ttf') format('truetype');
+  font-weight: 400;
   font-display: swap;
 }
 
 
 :root {
   color-scheme: dark;
-  --bf-bg: #130e23;
-  --bf-surface: #211932;
-  --bf-surface-2: #302344;
-  --bf-border: #655381;
-  --bf-control: #9a8ab2;
-  --bf-text: #fff6ff;
-  --bf-text-dim: #dfd4ef;
-  --bf-accent: #b6ff43;
-  --bf-accent-hot: #64f8ff;
-  --bf-accent-contrast: #151a0b;
-  --bf-danger: #ff9fb6;
-  --bf-ok: #a8ffb9;
-  --bf-steel: #64f8ff;
-  --bf-radius: 4px;
+  --bf-bg: #14120e;
+  --bf-surface: #221b13;
+  --bf-surface-2: #342719;
+  --bf-border: #63492f;
+  --bf-control: #a77b50;
+  --bf-text: #fff0dc;
+  --bf-text-dim: #ddc8ad;
+  --bf-accent: #ffac4b;
+  --bf-accent-hot: #ffcf8d;
+  --bf-accent-contrast: #241306;
+  --bf-danger: #ffc3ab;
+  --bf-ok: #ffce8c;
+  --bf-steel: #ffcf8d;
+  --bf-radius: 1px;
   --bf-font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --bf-font-head: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --bf-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
-  --bf-highlight: #64f8ff;
-  --bf-display: 'Pixelify Sans', 'Cascadia Mono', Consolas, monospace;
-  --bf-cabinet: #ff83ec;
-  --bf-gutter: clamp(14px, 4vw, 48px);
+  --bf-highlight: #ffcf8d;
+  --bf-display: 'Silkscreen', 'Cascadia Mono', Consolas, monospace;
+  --bf-cabinet: #d88c4c;
+  --bf-gutter: clamp(16px, 4vw, 48px);
+  --bf-stack-gap: clamp(14px, 2.2vw, 22px);
+  --bf-content-limit: 76rem;
+  --bf-page-inset: max(var(--bf-gutter), calc((100vw - var(--bf-content-limit)) / 2));
 }
 
 * {
@@ -81,15 +84,16 @@ h3 { font-size: 14px; margin: 16px 0 8px; color: var(--bf-text-dim); }
   justify-content: space-between;
   align-items: flex-end;
   gap: 16px;
-  padding: 36px var(--bf-gutter) 22px;
+  padding: clamp(20px, 3vw, 35px) var(--bf-gutter) clamp(16px, 2vw, 23px);
   border-bottom: 1px solid var(--bf-border);
-  margin-bottom: 20px;
+  margin-bottom: var(--bf-stack-gap);
 }
+.page-head.work-header { padding-inline: var(--bf-page-inset); }
 .page-head .sub { margin: 4px 0 0; color: var(--bf-text-dim); }
 .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .panel, .cards, .inline-form, .cta-row, .log, .form { margin-left: var(--bf-gutter); margin-right: var(--bf-gutter); }
 .panel {
-  background: var(--bf-surface);
+  background: linear-gradient(139deg,#2d2319b8,#1c1814e8);
   border: 1px solid var(--bf-border);
   border-left: 3px solid var(--bf-border);
   border-radius: var(--bf-radius);
@@ -102,6 +106,36 @@ h3 { font-size: 14px; margin: 16px 0 8px; color: var(--bf-text-dim); }
 .panel.ok { border-left-color: var(--bf-ok); }
 .big { font-family: var(--bf-font-head); font-size: 22px; margin: 6px 0 0; }
 .big .dim { font-size: 14px; margin-left: 10px; }
+
+/* --- Coluna de trabalho --- */
+.work-area {
+  margin-inline: auto;
+  width: min(var(--bf-content-limit), calc(100% - 2 * var(--bf-gutter)));
+  padding-block-end: clamp(20px, 4vw, 44px);
+  min-width: 0;
+}
+.work-area .panel {
+  max-width: none;
+  margin-inline: 0;
+  margin-block: 0 var(--bf-stack-gap);
+  padding: clamp(14px, 2.6vw, 24px);
+}
+.work-area .project-column .panel { margin-block: 0; }
+.work-area > bf-state > .state {
+  padding: clamp(14px, 2.6vw, 24px);
+  background: var(--bf-surface);
+  border: 1px solid var(--bf-border);
+  border-radius: var(--bf-radius);
+}
+.work-area summary {
+  min-height: 36px;
+  padding-block: 7px;
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.panel-copy > :where(h2, p) { margin: 0; }
+.panel-copy > :where(h2, p) + :where(p, .actions) { margin-block-start: 10px; }
 
 /* --- Controles --- */
 .btn {
@@ -144,7 +178,7 @@ h3 { font-size: 14px; margin: 16px 0 8px; color: var(--bf-text-dim); }
 
 /* --- Estados --- */
 bf-state { margin-inline: var(--bf-gutter); }
-.panel bf-state { margin-inline: 0; }
+.panel bf-state, .work-area bf-state { margin-inline: 0; }
 .state { display: flex; gap: 12px; align-items: flex-start; padding-block: 12px 20px; max-width: 62ch; }
 .panel .state { padding-block: 8px 0; }
 .state > div { min-width: 0; overflow-wrap: anywhere; }
@@ -286,7 +320,7 @@ bf-state { margin-inline: var(--bf-gutter); }
 
 .level, .state-pill, .heat-meta strong { font-family: var(--bf-mono); }
 .page-head { border-top: 3px solid var(--bf-cabinet); }
-.btn.primary { box-shadow: inset 0 -2px rgb(24 37 13 / 35%); }
+.btn.primary { box-shadow: 3px 3px #784320; }
 
 .library-status { margin: 0 var(--bf-gutter); }
 .library-status:not(:empty) { padding-block: 12px; font-weight: 600; }
@@ -294,3 +328,16 @@ bf-state { margin-inline: var(--bf-gutter); }
 .review-note { border-inline-start: 2px solid var(--bf-highlight); padding-inline-start: 10px; margin-block: 4px; }
 .review-note p, .review-message { margin-block: 4px 8px; }
 .review-message { color: var(--bf-text-dim); }
+
+.pixel-icon { width:20px; height:20px; flex:none; fill:currentColor; }
+.icon-btn { display:grid; place-items:center; width:40px; height:40px; border:1px solid var(--bf-control); padding:0; background:var(--bf-surface); color:var(--bf-highlight); cursor:pointer; }
+.icon-btn:hover { border-color:var(--bf-accent); background:var(--bf-surface-2); }
+.btn { font-family:var(--bf-mono); }
+.btn:has(.pixel-icon) { display:inline-flex; align-items:center; gap:7px; }
+.tag,.state-pill { border-radius:1px; font-family:var(--bf-mono); background:#2b2013; }
+.heat { --segment:14px; height:19px; padding:3px; border-radius:0; border-color:var(--bf-control); background:#100e0b; }
+.heat-fill { position:relative; overflow:hidden; background:linear-gradient(90deg,#b86228,var(--bf-accent)); mask-image:repeating-linear-gradient(90deg,#000 0 calc(var(--segment) - 2px),transparent calc(var(--segment) - 2px) var(--segment)); }
+.heat.scanning .heat-fill::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent,#fff2c29c,transparent); width:38%; animation:bf-scan 2.7s linear infinite; }
+@keyframes bf-scan { from { transform:translateX(-100%); } to { transform:translateX(275%); } }
+@media (prefers-reduced-motion:reduce) { .heat.scanning .heat-fill::after { animation:none; display:none; } }
+@media (forced-colors:active) { .heat-fill { mask-image:none; background:Highlight; } }

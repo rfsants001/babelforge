@@ -38,7 +38,7 @@ function button(el: HTMLElement, text: string): HTMLButtonElement {
 function cardButton(el: HTMLElement, title: string, text: string): HTMLButtonElement {
   const card = [...el.querySelectorAll('li.card')].find((li) => li.querySelector('.game-top h2')?.textContent?.trim() === title);
   if (!card) throw new Error(`card not found: ${title}`);
-  const b = [...card.querySelectorAll('button')].find((x) => x.textContent?.trim() === text);
+  const b = [...card.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') ?? x.textContent?.trim())?.startsWith(text));
   if (!b) throw new Error(`button not found in ${title}: ${text}`);
   return b as HTMLButtonElement;
 }
@@ -65,7 +65,7 @@ describe('Remoção da biblioteca', () => {
 
     expect(el().textContent).toContain('continua instalada no jogo');
     expect(button(el(), 'Remover e manter traduções')).toBeTruthy();
-    expect(button(el(), 'Remover e apagar traduções')).toBeTruthy();
+    expect(el().querySelector('dialog[open] input[type=radio]:checked')).toBeTruthy();
 
     button(el(), 'Remover e manter traduções').click();
     await settle(harness);
@@ -87,9 +87,10 @@ describe('Remoção da biblioteca', () => {
     cardButton(el(), 'Fixture Quest', 'Remover da biblioteca').click();
     await settle(harness);
 
-    button(el(), 'Remover e apagar traduções').click();
+    const choices = el().querySelectorAll<HTMLInputElement>('dialog[open] input[type=radio]');
+    choices[1]?.click();
     await settle(harness);
-    const dialog = el().querySelector('dialog') as HTMLDialogElement;
+    const dialog = el().querySelector('dialog[open]') as HTMLDialogElement;
     expect(dialog.open).toBe(true);
     expect(dialog.textContent).toContain('Fixture PT-BR');
 
@@ -107,8 +108,7 @@ describe('Remoção da biblioteca', () => {
     cardButton(el(), 'Iron Orchard', 'Remover da biblioteca').click();
     await settle(harness);
 
-    expect(button(el(), 'Remover e manter traduções')).toBeTruthy();
-    expect(findButton(el(), 'Remover e apagar traduções')).toBeUndefined();
+    expect(el().querySelectorAll('dialog[open] input[type=radio]').length).toBe(0);
     expect(el().textContent).not.toContain('continua instalada no jogo');
   });
 
@@ -129,7 +129,7 @@ describe('Remoção da biblioteca', () => {
 
     expect(el().textContent).toContain('Há uma tradução em andamento neste jogo.');
     expect(button(el(), 'Remover e manter traduções').disabled).toBe(true);
-    expect(button(el(), 'Remover e apagar traduções').disabled).toBe(true);
+    expect(el().querySelector('dialog[open] fieldset[disabled]')).toBeTruthy();
     expect(core.calls).not.toContain('removeGame');
   });
 

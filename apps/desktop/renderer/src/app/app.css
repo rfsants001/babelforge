@@ -1,23 +1,32 @@
-.shell { min-height: 100dvh; background: var(--bf-bg); }
-.top, .workflow-nav {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px;
-  padding: 8px var(--bf-gutter); border-bottom: 1px solid var(--bf-border);
+.shell { --rail: 214px; display:grid; min-height:100dvh; grid-template-columns:var(--rail) minmax(0,1fr); grid-template-rows:64px 1fr; }
+.shell.compact { --rail:68px; }
+.top { display:flex; position:sticky; top:0; z-index:4; grid-column:1/-1; align-items:center; justify-content:space-between; padding:0 24px 0 16px; gap:12px; background:#171510; border-bottom:1px solid var(--bf-border); }
+.top-start,.brand,.lang { display:flex; align-items:center; gap:10px; }
+.brand { color:#ffe5bd; font:21px/1 var(--bf-display); letter-spacing:-.055em; text-decoration:none; white-space:nowrap; }
+.brand-mark { display:grid; place-items:center; width:34px; height:34px; box-shadow:3px 3px #784320; background:var(--bf-accent); color:var(--bf-accent-contrast); font:22px/1 var(--bf-display); }
+.lang { position:relative; padding:0 8px; color:var(--bf-highlight); background:#211a12; border:1px solid var(--bf-control); gap:5px; }
+.lang select { cursor:pointer; appearance:none; font:700 13px var(--bf-mono); color:inherit; background:transparent; border:0; min-height:40px; padding:0 18px 0 3px; position:relative; z-index:1; }
+.lang option { background:var(--bf-surface); color:var(--bf-text); }
+.lang .chevron { width:14px; position:absolute; right:8px; pointer-events:none; }
+.sidebar { position:sticky; top:64px; height:calc(100dvh - 64px); overflow:auto; padding:23px 12px; border-inline-end:1px solid var(--bf-border); background:#181611; z-index:3; }
+.nav-group { display:grid; gap:5px; }
+.nav-group+.nav-group { border-top:1px solid var(--bf-border); margin-top:22px; padding-top:18px; }
+.nav-caption { margin:0 0 5px 10px; color:var(--bf-text-dim); font:700 11px var(--bf-mono); letter-spacing:.1em; text-transform:uppercase; }
+.sidebar a { min-height:42px; display:flex; gap:10px; align-items:center; padding:6px 9px; color:var(--bf-text-dim); border:1px solid transparent; text-decoration:none; font-size:14px; }
+.sidebar a:hover { color:var(--bf-text); background:var(--bf-surface-2); }
+.sidebar a.active { color:var(--bf-highlight); border-color:var(--bf-control); box-shadow:inset 3px 0 var(--bf-accent); background:linear-gradient(90deg,#452b16,#22190f); }
+.compact .sidebar { padding-inline:9px; }
+.compact .sidebar a { justify-content:center; padding-inline:0; }
+.compact .nav-caption,.compact .sidebar a span { display:none; }
+.content { min-width:0; --bf-page-inset:var(--bf-gutter); background:radial-gradient(ellipse at 88% 1%,#34241666,transparent 45%); }
+.skip { position:fixed; z-index:9; inset:8px auto auto 8px; transform:translateY(-150%); }
+.skip:focus { transform:none; }
+@media(max-width:710px) {
+ .shell,.shell.compact { --rail:60px; }
+ .shell:not(.compact) .sidebar { position:fixed; inset:64px auto 0 0; width:194px; box-shadow:12px 0 24px #000a; }
+ .content { grid-column:2; }
+ .top { padding-inline:8px; }
+ .brand { font-size:16px; }
+ .brand-mark { width:28px; height:28px; }
 }
-.top { min-height: 59px; }
-.top nav { display: flex; flex: 1; flex-wrap: wrap; gap: 4px; }
-.top a, .workflow-nav a {
-  display: inline-flex; align-items: center; min-height: 36px; padding: 5px 10px;
-  border: 1px solid transparent; color: var(--bf-text); text-decoration: none;
-}
-.top nav a:hover, .workflow-nav a:hover { background: var(--bf-surface-2); }
-.top nav a.active, .workflow-nav a.active {
-  border-color: var(--bf-control); background: var(--bf-surface); color: var(--bf-accent);
-}
-.top .brand { gap: 9px; padding-inline: 0; font: 600 21px/1 var(--bf-display); letter-spacing: .04em; text-transform: uppercase; }
-.brand-mark { display: block; flex: none; }
-.lang { display: flex; align-items: center; gap: 8px; color: var(--bf-text-dim); }
-select { font: inherit; min-height: 36px; background: var(--bf-bg); color: var(--bf-text); border: 1px solid var(--bf-control); padding: 4px; }
-.content { min-width: 0; }
-.skip { position: fixed; z-index: 2; inset: 8px auto auto 8px; transform: translateY(-150%); }
-.skip:focus { transform: none; }
-@media (forced-colors: active) { .top nav a.active, .workflow-nav a.active { border-color: Highlight; } }
+@media(forced-colors:active) { .sidebar a.active { border-color:Highlight; } }

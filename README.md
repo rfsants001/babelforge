@@ -1,67 +1,67 @@
 # Babelforge
 
-<img src="assets/readme/banner.svg" width="100%" alt="Babelforge banner with a neon pixel B and a retro landscape." />
+<img src="assets/readme/banner.png" width="100%" alt="Babelforge in amber, with the Windows home screen and its pixel-art cartridge." />
 
-**Translate game text and package it as a standalone Windows installer.** Babelforge checks a game's compatibility, helps you translate and review its text, and builds an `.exe` players can use offline.
+**Translate game text with AI, review it, and build a Windows installer players can run offline.** Babelforge checks how much of a game it can handle before you start a project.
 
 [Install on Windows](#install-on-windows) · [How to use](#how-to-use) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
-> **MVP status:** Windows 10 and 11, x64. The full workflow has been verified with **Fixture Quest**, a synthetic test game. Commercial games are not supported yet.
-
 ## Install on Windows
 
-1. Get the **Babelforge Setup** `.exe` from a build shared by the maintainer, or [build your own](#build-from-source). There are no public release downloads yet.
-2. Run the setup and complete the installation.
+Babelforge is in early development and targets **Windows 10 and 11, x64**. Use a maintainer-provided setup or sign in to GitHub and download `babelforge-windows-setup` from a successful [Windows packaging run](https://github.com/rfsants001/babelforge/actions/workflows/package-windows.yml). GitHub Actions artifacts expire after 30 days. You can also [build from source](#build-from-source).
+
+1. Extract the downloaded archive if needed.
+2. Run the **Babelforge Setup** `.exe`.
 3. Open **Babelforge** from the Windows Start menu.
 
-The **Babelforge Setup** installs the desktop app. The separate `.exe` created under **Export installer** installs a translation into the matching game version. Players can use that translation installer without Babelforge, AI, or an internet connection.
+**Babelforge Setup** installs the app. **Export installer** creates a separate `.exe` that applies a translation to a matching version of the game. The player can run that installer offline.
 
 ## How to use
 
-1. **Add a game.** Open **Home** and select **Add game folder**. For this MVP, use the `fixtures/fixture-game-json/game` folder from the source checkout. It contains original test data.
-2. **Check compatibility.** Select **View report** and read the support level and any blockers. When available, select **Create project**.
-3. **Set names and style.** In **Projects**, open **Glossary** to add terms or approve suggestions. Use **Review and style settings** to enter a style guide or select an AI reviewer.
-4. **Translate.** Wait for **AI is ready**, then select **Translate**. Follow progress in the project, with options to pause, resume, or cancel.
-5. **Review the text.** Open **Editor** to compare the source and translation, edit rows, and apply any AI review suggestions you want to keep.
-6. **Export the installer.** Open **Export installer**, enter the title, credits and license, then select **Generate installer** and choose an output folder.
+1. **Add a game.** Select **Add game folder** on Home or in the Library. To try it with original demo data, choose `fixtures/fixture-game-json/game` from a source checkout.
+2. **Check compatibility.** Select **View report** on the game card. Read the detected engine, available translation coverage, and any blockers. Select **Create project** when the report allows it.
+3. **Choose the translation AI.** Open **Translation AI** from the sidebar. Set a default for new projects or choose an available provider under **This project's AI** in **Projects**.
+4. **Translate.** Add preferred terms in **Glossary** if needed. When the project shows **AI is ready**, select **Translate**. The progress card shows completed work and lets you pause, resume, or cancel.
+5. **Review.** Open **Editor** to check source and translated text, fix flagged segments, and save edits.
+6. **Export.** Open **Export installer**, enter the title, credits and license, then select **Generate installer** and choose an output folder.
 
-### Set up local AI
+Use the menu button next to the Babelforge logo to switch to the compact icon sidebar. To remove a game from the Library, select **×** on its card and choose whether to keep or delete its translation project.
 
-The current Windows app uses an OpenAI-compatible connection and defaults to the local Ollama endpoint. Start Ollama, check the names shown by `ollama list`, then set `BF_OPENAI_MODEL` to an installed model. [Ollama for Windows](https://ollama.com/download/windows)
+### Connect your translation AI
 
-In PowerShell, save the model name for your Windows user:
-
-```powershell
-ollama list
-$model = Read-Host 'Enter the exact name of an installed Ollama model'
-[Environment]::SetEnvironmentVariable('BF_OPENAI_MODEL', $model, 'User')
-```
-
-Close Babelforge and reopen it. If the Start menu still launches it with the old environment, sign out and back in. Use **Projects → Check again** to check readiness after starting Ollama or downloading the model.
+- **Codex or Claude Code.** Install the CLI on Windows and sign in there, then choose it under **Translation AI**. The app checks whether the CLI is available on the same machine.
+- **Local or OpenAI-compatible server.** Enter the server URL and model under **Translation AI**. For a local Ollama setup, use `http://localhost:11434/v1` and the exact model name shown by `ollama list`. Add an API key if your server requires one.
 
 ## Screenshots
 
-The screenshots were taken on Windows with the English interface and the synthetic Fixture Quest game. The mock AI prefixes text with `[pt-BR]` so the demo can run without a model download.
+Captured in the installed Windows app with the English UI. The demo uses synthetic Fixture Quest text and a local test provider.
 
-**Home**
+### Home
 
-<img src="assets/readme/home.png" width="100%" alt="Babelforge home with Add game folder and five translation steps." />
+<img src="assets/readme/home.png" width="100%" alt="Amber home screen with a pixel-art cartridge, icon sidebar, and Add game folder button." />
 
-**Translation editor**
+### Project and progress
 
-<img src="assets/readme/editor.png" width="100%" alt="Editor with source and target text, protected tokens, and review filters." />
+<img src="assets/readme/project.png" width="100%" alt="Translation progress at 100 percent, provider status, and project settings for Fixture Quest." />
+
+### Translation editor
+
+<img src="assets/readme/editor.png" width="100%" alt="The Windows translation editor showing English source text alongside Brazilian Portuguese translations." />
 
 <details>
-  <summary>See compatibility, glossary, and installer export</summary>
+  <summary>See the Library, compatibility report, removal dialog, and installer export</summary>
+  <br />
+  <p><strong>Library</strong></p>
+  <img src="assets/readme/library.png" width="100%" alt="Fixture Quest in the Library, with the compatibility summary and a visible remove button." />
 
   <p><strong>Compatibility report</strong></p>
-  <img src="assets/readme/compatibility.png" width="100%" alt="Compatibility report for the Fixture Quest test game." />
+  <img src="assets/readme/compatibility.png" width="100%" alt="Fixture Quest compatibility report showing the detected engine, text count, and Create project button." />
 
-  <p><strong>Glossary</strong></p>
-  <img src="assets/readme/glossary.png" width="100%" alt="Glossary suggestions with separate controls to generate, select, and accept terms." />
+  <p><strong>Remove from library</strong></p>
+  <img src="assets/readme/removal.png" width="100%" alt="The removal dialog with separate choices to keep or delete the translation." />
 
   <p><strong>Export installer</strong></p>
-  <img src="assets/readme/installer.png" width="100%" alt="Installer export form with title, authors, license, and output folder." />
+  <img src="assets/readme/installer.png" width="100%" alt="Windows installer export form with title, authors, license, and a Generate installer button." />
 </details>
 
 ## Build from source
@@ -103,6 +103,7 @@ $packagedNsis = Join-Path $tools 'nsis'
 New-Item -ItemType Directory -Force -Path $packagedNsis | Out-Null
 Copy-Item -Path (Join-Path $nsis '*') -Destination $packagedNsis -Recurse -Force
 Copy-Item -LiteralPath $env:BF_GENPAT -Destination (Join-Path $tools 'GenPat.exe') -Force
+Copy-Item -LiteralPath (Join-Path $nsis 'Bin\zlib1.dll') -Destination (Join-Path $tools 'zlib1.dll') -Force
 pnpm --filter '@babelforge/desktop' run pack:win --publish never
 ```
 

@@ -1,12 +1,36 @@
 <section class="intro" aria-labelledby="home-title">
   <div class="copy">
-    <h1 id="home-title" tabindex="-1">{{ i18n.t('home.title') }}</h1>
+    <h1 id="home-title" tabindex="-1">{{ i18n.t('home.headline') }}<br /><span>{{ i18n.t('home.headlineAccent') }}</span></h1>
     <p>{{ i18n.t('home.description') }}</p>
-    <button #addButton type="button" class="btn primary" [attr.aria-disabled]="busy() || null"
-            [attr.aria-expanded]="adding()" [attr.aria-controls]="adding() ? 'folder-form' : null"
-            (click)="!busy() && addFolder.emit(addButton)">
-      {{ i18n.t('library.addFolder') }}
-    </button>
+    <div class="actions">
+      <button #addButton type="button" class="btn primary" [attr.aria-disabled]="busy() || null"
+              [attr.aria-expanded]="adding()" [attr.aria-controls]="adding() ? 'folder-form' : null"
+              (click)="!busy() && addFolder.emit(addButton)">
+        <svg class="pixel-icon" aria-hidden="true"><use href="brand/pixel-icons.svg#i-plus" /></svg>
+        {{ i18n.t('library.addFolder') }}
+      </button>
+      <a class="btn" routerLink="/library">{{ i18n.t('home.openLibrary') }}</a>
+    </div>
   </div>
-  <bf-translation-preview />
+  <div class="art"><img src="brand/cartridge.png" width="244" height="158" alt="" /></div>
 </section>
+@if (wb.job(); as job) {
+  @if (wb.project().data; as project) {
+    <section class="home-job" [attr.aria-label]="i18n.t('project.progress')">
+      <div>
+        <p class="caption">{{ i18n.t('job.' + job.state) }}</p>
+        <strong>{{ project.gameTitle }}</strong> <span class="tag">{{ project.languages.target }}</span>
+      </div>
+      <div>
+        @let progress = (job.progress * 100 | number: '1.0-0');
+        <div class="meta"><span>{{ i18n.t('project.batches') }} · {{ job.batches }}</span><span>{{ progress }}%</span></div>
+        <div class="heat" [class.scanning]="job.state === 'running'" role="progressbar"
+             [attr.aria-valuenow]="job.progress * 100" aria-valuemin="0" aria-valuemax="100"
+             [attr.aria-label]="i18n.t('project.progress')">
+          <span class="heat-fill" [style.width.%]="job.progress * 100"></span>
+        </div>
+      </div>
+      <a class="btn" routerLink="/projects">{{ i18n.t('nav.projects') }}</a>
+    </section>
+  }
+}

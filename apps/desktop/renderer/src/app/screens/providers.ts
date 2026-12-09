@@ -16,7 +16,7 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
 @Component({
   selector: 'bf-providers',
   template: `
-    <header class="page-head">
+    <header class="page-head work-header">
       <div>
         <h1 tabindex="-1">{{ i18n.t('ai.title') }}</h1>
         <p class="sub">{{ i18n.t('ai.intro') }}</p>
@@ -24,12 +24,12 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
     </header>
 
     @if (!loaded()) {
-      <p role="status">{{ i18n.t('ai.loading') }}</p>
+      <p class="providers-message" role="status">{{ i18n.t('ai.loading') }}</p>
       @if (loadError(); as code) {
-        <p class="reason" role="alert">{{ i18n.t('error.' + code) }}</p>
+        <p class="reason providers-message" role="alert">{{ i18n.t('error.' + code) }}</p>
       }
     } @else {
-      <form class="panel" (submit)="$event.preventDefault(); save()">
+      <form class="panel providers-panel" (submit)="$event.preventDefault(); save()">
         <fieldset class="choices">
           <legend><h2>{{ i18n.t('ai.choose') }}</h2></legend>
 
@@ -164,12 +164,26 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
     }
   `,
   styles: `
-    fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+    fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 12px; min-width: 0; }
     legend { padding: 0; }
     legend h2 { margin: 0 0 6px; }
-    .choice { display: flex; gap: 10px; align-items: flex-start; min-height: 36px; }
+    .providers-panel, .providers-message { margin-inline: var(--bf-page-inset); }
+    .providers-panel { max-width: 54rem; padding: clamp(14px, 2.6vw, 24px); }
+    .choice {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      padding: 12px 14px;
+      min-height: 44px;
+      background: var(--bf-bg);
+      border: 1px solid var(--bf-border);
+      border-radius: var(--bf-radius);
+      cursor: pointer;
+    }
+    .choice:has(:checked) { border-color: var(--bf-accent); }
+    .choice:focus-within { outline: 2px solid var(--bf-accent-hot); outline-offset: 2px; }
     .choice input { margin-top: 4px; }
-    .sub-fields { display: grid; gap: 10px; margin-inline-start: 28px; max-width: 40rem; }
+    .sub-fields { display: grid; gap: 12px; margin-inline-start: clamp(4px, 2vw, 24px); max-width: 40rem; }
     p { margin: 0; }
     .howto ol { margin: 4px 0 0; padding-inline-start: 20px; }
     form { display: grid; gap: 14px; }

@@ -1,0 +1,34 @@
+.library-body .cards { margin: 0; }
+.library-body .card { gap: 14px; padding: 18px; }
+.library-body .facts { row-gap: 8px; }
+.library-body .path { padding: 8px 10px; background: var(--bf-bg); border-radius: var(--bf-radius); }
+.game-actions {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  border-top: 1px solid var(--bf-border);
+  padding-block-start: 12px;
+}
+.library-notice .btn { margin-block-start: 8px; }
+.library-status { margin-inline: 0; }
+.library-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px 12px;
+}
+.library-folder label { grid-column: 1 / -1; font-weight: 600; }
+@media (max-width: 500px) {
+  .library-folder { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .library-folder button { justify-self: start; }
+}
+
+.library-heading { margin:0 0 14px; font:22px var(--bf-display); color:var(--bf-highlight); }
+.library-body .cards { grid-template-columns:repeat(auto-fit,minmax(min(100%,242px),1fr)); }
+.library-body .card { position:relative; overflow:hidden; gap:12px; }
+.game-art { height:76px; margin:-18px -18px 0; display:grid; place-items:center; border-bottom:1px solid var(--bf-border); background:radial-gradient(#b87e3e95 .65px,transparent 1px) 0 0/5px 5px,#2c2115; color:var(--bf-accent); }
+.game:nth-child(3n+2) .game-art { color:#f3cb91; }
+.game:nth-child(3n+3) .game-art { color:#f2a67e; }
+.game-art span { font:36px/1 var(--bf-display); letter-spacing:-.08em; background:#21180de8; padding:3px 10px; }
+.game-close { position:absolute; inset:7px 7px auto auto; }
+.game-actions { justify-items:start; }

@@ -90,6 +90,8 @@ describe('Relatório de compatibilidade', () => {
     button(el(), 'Ver relatório').click();
     await settle(harness);
     const text = el().textContent ?? '';
+    expect(el().querySelector('details.report-technical')?.hasAttribute('open')).toBe(false);
+    expect(el().querySelector('.report-ready button')?.textContent).toContain('Criar projeto');
     expect(text).toContain('data/strings.json');
     expect(text).toContain('fixture-json');
     expect(text).toContain('Arquivos novos sobrepostos');
@@ -110,6 +112,7 @@ describe('Relatório de compatibilidade', () => {
   it('shows an empty state without a selected game', async () => {
     const { el } = await setup('/compatibility');
     expect(el().textContent).toContain('Nenhum jogo selecionado');
+    expect(el().querySelector('.work-area bf-state a')?.getAttribute('href')).toContain('library');
   });
 });
 
@@ -120,7 +123,8 @@ describe('Projeto e progresso', () => {
     expect(el().textContent).toContain('Fixture Quest PT-BR');
     expect(el().textContent).toContain('en');
     expect(el().textContent).toContain('Ollama');
-    expect(button(el(), 'Traduzir')).toBeTruthy();
+    expect(button(el(), 'Traduzir').closest('.project-ai')).toBeTruthy();
+    expect(el().querySelector('.project-total')?.textContent).toContain('trechos traduzidos ou revisados');
   });
 
   it('tracks job progress from events, pauses, resumes and cancels', async () => {
@@ -169,7 +173,7 @@ describe('Projeto e progresso', () => {
   it.each([
     ['unreachable', 'não conseguiu se conectar', 'Ollama'],
     ['model_missing', 'Modelo de IA ausente', 'mock-1'],
-    ['unconfigured', 'IA ainda não configurada', 'IA de tradução'],
+    ['unconfigured', 'IA ainda não configurada', 'Trocar IA'],
   ] as const)('explains %s and rechecks readiness before starting', async (state, title, hint) => {
     const { el, core, harness } = await toProject();
     core.providerState = state;

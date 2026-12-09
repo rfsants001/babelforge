@@ -1,0 +1,153 @@
+<header class="page-head work-header">
+  <div>
+    <h1 tabindex="-1">{{ i18n.t('project.title') }}</h1>
+    @if (wb.project().data; as p) {
+      <p class="sub">{{ p.name }}</p>
+    }
+  </div>
+</header>
+
+<div class="work-area">
+  @if (wb.project().phase === 'loading') {
+    <bf-state kind="loading" title="project.creating" />
+  } @else if (wb.project().data; as p) {
+    @if (wb.job(); as j) {
+      <section class="panel project-job" aria-labelledby="h-job">
+        <h2 id="h-job">{{ i18n.t('project.progress') }}</h2>
+        <div class="heat" [class.scanning]="j.state === 'running'" role="progressbar" [attr.aria-valuenow]="pct()" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="i18n.t('project.progress')">
+          <span class="heat-fill" [style.width.%]="pct()"></span>
+        </div>
+        @if (j.state === 'running' && j.stage === 'review') {
+          <p role="status">{{ i18n.t('review.running') }}</p>
+        }
+        <p class="heat-meta">
+          <strong>{{ pct() }}%</strong>
+          <span role="status" class="state-pill" [class]="'job-' + j.state">{{ i18n.t('job.' + j.state) }}</span>
+          <span class="dim">{{ i18n.t('project.batches') }}: {{ j.batches }}</span>
+          <span class="dim">{{ i18n.t('project.tokens') }}: {{ j.tokensIn }} / {{ j.tokensOut }}</span>
+        </p>
+        @if (j.state === 'failed' && j.error) {
+          <p class="reason" role="alert">{{ i18n.t('error.' + j.error) }}</p>
+        }
+        @if (wb.jobActionError(); as error) {
+          <p class="reason" role="alert">{{ i18n.t('error.' + error) }}</p>
+        }
+        <div class="cta-row">
+          @if (j.state === 'finished') {
+            <a class="btn primary" routerLink="/editor">{{ i18n.t('flow.review') }}</a>
+          }
+          @if (j.state === 'paused') {
+            <button type="button" class="btn" [disabled]="wb.jobAction()" (click)="wb.controlJob('resume')">{{ i18n.t('project.resume') }}</button>
+          } @else {
+            <button type="button" class="btn" [disabled]="j.state !== 'running' || wb.jobAction()" (click)="wb.controlJob('pause')">{{ i18n.t('project.pause') }}</button>
+          }
+          <button type="button" class="btn danger" [disabled]="!active() || wb.jobAction()" (click)="wb.controlJob('cancel')">{{ i18n.t('project.cancel') }}</button>
+        </div>
+      </section>
+    }
+    <div class="project-layout">
+      <div class="project-column">
+        <section class="panel project-ai" aria-labelledby="h-ai">
+          <h2 id="h-ai">{{ i18n.t('provider.heading') }}</h2>
+          @if (providerId()) {
+            <p class="translator-name">{{ providerName() }}</p>
+          }
+          <div role="status" id="provider-readiness" class="provider-status panel-copy" [class.provider-ready]="readiness() === 'ready'">
+            <p><strong>{{ i18n.t('provider.' + readiness() + '.title') }}</strong></p>
+            <p>{{ i18n.t(providerHint(), { model: model() ?? '' }) }}</p>
+            @if (readiness() === 'ready' && model(); as configuredModel) {
+              <p>{{ i18n.t('provider.model', { model: configuredModel }) }}</p>
+            }
+          </div>
+          @if (glossaryBusy()) {
+            <p id="glossary-busy" role="status">{{ i18n.t('glossary.waitToTranslate') }}</p>
+          }
+          @if (switchOptions().length) {
+            <div class="field">
+              <label for="project-translator">{{ i18n.t('ai.project.switchLabel') }}</label>
+              <div class="actions translator-controls">
+                <select id="project-translator" class="input" [disabled]="active() || switching() || wb.jobAction()" (change)="selectAi($event)">
+                  @for (o of switchOptions(); track o) {
+                    <option [value]="o" [selected]="o === chosen()">{{ nameOf(o) }}</option>
+                  }
+                </select>
+                <button type="button" class="btn" [disabled]="active() || wb.jobAction() || switching() || chosen() === currentId()" (click)="switchAi()">{{ i18n.t('ai.project.switch') }}</button>
+              </div>
+            </div>
+          }
+          @if (switched()) {
+            <p role="status">{{ i18n.t('ai.project.switched') }}</p>
+          }
+          @if (switchError(); as code) {
+            <p class="reason" role="alert">{{ i18n.t('error.' + code) }}</p>
+          }
+          <div class="actions project-primary">
+            <button type="button" class="btn primary" [attr.aria-describedby]="glossaryBusy() ? 'provider-readiness glossary-busy' : 'provider-readiness'"
+                    [attr.aria-disabled]="!canTranslate() || null" (click)="canTranslate() && wb.translate()">{{ i18n.t('project.translate') }}</button>
+            <a class="btn" routerLink="/providers">{{ i18n.t('ai.project.configure') }}</a>
+            @if (providerId() && readiness() !== 'ready') {
+              <button type="button" class="btn" [attr.aria-disabled]="provider.isLoading() || null"
+                      (click)="!provider.isLoading() && provider.reload()">{{ i18n.t('provider.recheck') }}</button>
+            }
+          </div>
+        </section>
+
+
+      </div>
+      <div class="project-column">
+        <section class="panel" aria-labelledby="h-counts">
+          <h2 id="h-counts">{{ i18n.t('project.texts') }}</h2>
+          @if (wb.segmentsPhase().phase === 'loading') {
+            <bf-state kind="loading" title="project.loadingSegments" />
+          } @else if (wb.segmentsPhase().phase === 'error') {
+            <bf-state kind="error" [code]="wb.segmentsPhase().error" />
+          } @else {
+            @if (totalCount() > 0) {
+              <p class="project-total">{{ i18n.t('project.translatedTotal', { done: i18n.number(translatedCount()), total: i18n.number(totalCount()) }) }}</p>
+              <details>
+                <summary>{{ i18n.t('project.segmentDetails') }}</summary>
+                <ul class="counters">
+                  @for (s of statuses; track s) {
+                    <li>
+                      <span class="dot" [class]="'st-' + s" aria-hidden="true"></span>
+                      <span class="count">{{ i18n.number(wb.counts()[s]) }}</span>
+                      <span class="dim">{{ i18n.t('status.' + s) }}</span>
+                    </li>
+                  }
+                </ul>
+              </details>
+            } @else {
+              @let estimate = projectEstimate();
+              @if (estimate !== undefined && estimate > 0) {
+                <p class="project-total">{{ i18n.t('project.estimatedTotal', { total: i18n.number(estimate) }) }}</p>
+              }
+              <p class="dim project-total">{{ i18n.t('project.waitingForText') }}</p>
+            }
+          }
+        </section>
+        <section class="panel" aria-labelledby="h-setup">
+          <h2 id="h-setup">{{ i18n.t('project.setup') }}</h2>
+          <dl class="facts wide">
+            <dt>{{ i18n.t('project.game') }}</dt>
+            <dd>{{ p.gameTitle }}</dd>
+            <dt>{{ i18n.t('project.languages') }}</dt>
+            <dd class="mono">{{ p.languages.source }} <span aria-label="{{ i18n.t('project.to') }}">&rarr;</span> {{ p.languages.target }}</dd>
+          </dl>
+          <div class="cta-row">
+            <a class="btn" routerLink="/glossary">{{ i18n.t('glossary.title') }}</a>
+          </div>
+          <p class="dim">{{ i18n.t('glossary.before') }}</p>
+          <bf-review-settings [project]="p" [busy]="active() || wb.jobAction()" />
+        </section>
+      </div>
+    </div>
+  } @else if (wb.project().phase === 'error') {
+    <bf-state kind="error" [code]="wb.project().error">
+      <a class="btn" routerLink="/compatibility">{{ i18n.t('nav.compatibility') }}</a>
+    </bf-state>
+  } @else {
+    <bf-state kind="empty" title="project.none" hint="project.noneHint">
+      <a class="btn" routerLink="/library">{{ i18n.t('nav.library') }}</a>
+    </bf-state>
+  }
+</div>

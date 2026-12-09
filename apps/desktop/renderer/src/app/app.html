@@ -1,29 +1,47 @@
-<div class="shell">
+<div class="shell" [class.compact]="compact()">
   <a class="skip btn" href="#main" (click)="$event.preventDefault(); focusMain(main)">{{ i18n.t('shell.skip') }}</a>
   <header class="top">
-    <a class="brand" routerLink="/home"><img class="brand-mark" src="brand/babelforge.svg" width="26" height="26" alt="" />{{ i18n.t('app.name') }}</a>
-    <nav [attr.aria-label]="i18n.t('shell.menu')">
-      <a routerLink="/home" routerLinkActive="active" ariaCurrentWhenActive="page">{{ i18n.t('shell.home') }}</a>
-      <a routerLink="/library" routerLinkActive="active" ariaCurrentWhenActive="page">{{ i18n.t('nav.library') }}</a>
-      <a routerLink="/providers" routerLinkActive="active" ariaCurrentWhenActive="page">{{ i18n.t('nav.providers') }}</a>
-      <a routerLink="/logs" routerLinkActive="active" ariaCurrentWhenActive="page">{{ i18n.t('nav.logs') }}</a>
-    </nav>
+    <div class="top-start">
+      @let toggleLabel = i18n.t(compact() ? 'shell.expand' : 'shell.collapse');
+      <button type="button" class="icon-btn" [attr.aria-expanded]="!compact()" aria-controls="sidebar"
+              [attr.aria-label]="toggleLabel" [title]="toggleLabel" (click)="compact.set(!compact())">
+        <svg class="pixel-icon" aria-hidden="true"><use href="brand/pixel-icons.svg#i-menu" /></svg>
+      </button>
+      <a class="brand" routerLink="/home"><span class="brand-mark" aria-hidden="true">B</span>{{ i18n.t('app.name') }}</a>
+    </div>
     <label class="lang">
-      <span>{{ i18n.t('common.language') }}</span>
+      <svg class="pixel-icon" aria-hidden="true"><use href="brand/pixel-icons.svg#i-globe" /></svg>
+      <span class="sr-only">{{ i18n.t('common.language') }}</span>
       <select [value]="i18n.lang()" (change)="onLang($event)">
-        <option value="pt-BR" lang="pt-BR">Português</option>
-        <option value="en" lang="en">English</option>
+        <option value="pt-BR" lang="pt-BR">PT-BR</option>
+        <option value="en" lang="en">EN</option>
       </select>
+      <svg class="pixel-icon chevron" aria-hidden="true"><use href="brand/pixel-icons.svg#i-chevron-down" /></svg>
     </label>
   </header>
-  @if (!home()) {
-    <nav class="workflow-nav" [attr.aria-label]="i18n.t('shell.workflow')">
-      @for (id of screens; track id) {
-        <a [routerLink]="['/', id]" routerLinkActive="active" ariaCurrentWhenActive="step">{{ i18n.t('nav.' + id) }}</a>
+  <nav id="sidebar" class="sidebar" [attr.aria-label]="i18n.t('shell.menu')">
+    <div class="nav-group">
+      <p class="nav-caption">{{ i18n.t('shell.games') }}</p>
+      @for (item of primary; track item.id) {
+        <a [routerLink]="['/', item.id]" routerLinkActive="active" ariaCurrentWhenActive="page"
+           [attr.aria-label]="i18n.t(item.key)" [title]="i18n.t(item.key)">
+          <svg class="pixel-icon" aria-hidden="true"><use [attr.href]="'brand/pixel-icons.svg#i-' + item.icon" /></svg>
+          <span>{{ i18n.t(item.key) }}</span>
+        </a>
       }
-    </nav>
-  }
+    </div>
+    <div class="nav-group">
+      <p class="nav-caption">{{ i18n.t('project.setup') }}</p>
+      @for (item of settings; track item.id) {
+        <a [routerLink]="['/', item.id]" routerLinkActive="active" ariaCurrentWhenActive="page"
+           [attr.aria-label]="i18n.t(item.key)" [title]="i18n.t(item.key)">
+          <svg class="pixel-icon" aria-hidden="true"><use [attr.href]="'brand/pixel-icons.svg#i-' + item.icon" /></svg>
+          <span>{{ i18n.t(item.key) }}</span>
+        </a>
+      }
+    </div>
+  </nav>
   <main #main id="main" class="content" tabindex="-1">
-    <router-outlet (activate)="onScreen($event, main)" />
+    <router-outlet (activate)="onScreen(main)" />
   </main>
 </div>

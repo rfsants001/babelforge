@@ -58,6 +58,10 @@ export class I18nService {
     return params ? text.replace(/\{(\w+)\}/g, (m, k: string) => String(params[k] ?? m)) : text;
   }
 
+  number(value: number): string {
+    return value.toLocaleString(this.lang());
+  }
+
   setLang(lang: Lang): void {
     this.lang.set(lang);
     this.document.documentElement.lang = lang;

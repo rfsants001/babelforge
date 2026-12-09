@@ -1,0 +1,37 @@
+<button #trigger type="button" [class]="iconOnly() ? 'icon-btn card-remove' : 'btn'"
+        [attr.aria-label]="title() ? i18n.t('remove.open') + ' · ' + title() : i18n.t('remove.open')"
+        [title]="i18n.t('remove.open')" aria-haspopup="dialog" (click)="open()">
+  @if (iconOnly()) {
+    <svg class="pixel-icon" aria-hidden="true"><use href="brand/pixel-icons.svg#i-close" /></svg>
+  } @else {
+    {{ i18n.t('remove.open') }}
+  }
+</button>
+<dialog #confirmation [attr.aria-label]="i18n.t('remove.title')" (cancel)="$event.preventDefault(); close()">
+  <h2>{{ i18n.t('remove.title') }}</h2>
+  @if (info()?.title || title(); as gameTitle) { <p class="game-title">{{ gameTitle }}</p> }
+  <p>{{ i18n.t('remove.filesSafe') }}</p>
+  @if (info(); as details) {
+    @if (details.patchInstalled) { <p>{{ i18n.t('remove.patch') }}</p> }
+    @if (details.jobRunning) { <p class="reason" role="status">{{ i18n.t('remove.running') }}</p> }
+    @if (details.hasProject) {
+      <fieldset [disabled]="details.jobRunning || busy()">
+        <legend>{{ i18n.t('remove.options') }}</legend>
+        <label><input name="translation" type="radio" [checked]="!deleteProject()" (change)="deleteProject.set(false)" /> {{ i18n.t('remove.keepOption') }}</label>
+        <label><input name="translation" type="radio" [checked]="deleteProject()" (change)="deleteProject.set(true)" /> {{ i18n.t('remove.deleteOption') }}</label>
+        @if (deleteProject()) { <p>{{ i18n.t('remove.confirm', { project: details.projectName ?? details.title }) }}</p> }
+      </fieldset>
+    }
+  } @else if (!error()) {
+    <p role="status">{{ i18n.t('remove.checking') }}</p>
+  }
+  @if (error(); as code) {
+    <p class="reason" role="alert">{{ i18n.t(code === 'JOB_ALREADY_RUNNING' ? 'remove.running' : 'error.' + code) }}</p>
+  }
+  <div class="actions">
+    <button #cancel autofocus type="button" class="btn" [disabled]="busy()" (click)="close()">{{ i18n.t('project.cancel') }}</button>
+    <button type="button" class="btn danger" [disabled]="!info() || info()?.jobRunning || busy()" (click)="remove()">
+      {{ i18n.t(deleteProject() ? 'remove.confirmDelete' : info()?.hasProject ? 'remove.keep' : 'remove.open') }}
+    </button>
+  </div>
+</dialog>

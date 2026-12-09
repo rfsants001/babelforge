@@ -17,12 +17,12 @@ describe('App shell', () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const links = (fixture.nativeElement as HTMLElement).querySelectorAll('nav a');
-    expect(links.length).toBe(4);
+    expect(links.length).toBe(8);
     expect(links[0]?.textContent).toContain('Início');
     expect(fixture.nativeElement.querySelector('a[href="#main"]')).not.toBeNull();
   });
 
-  it('shows the English home and the five workflow links', async () => {
+  it('shows the English home and keeps sidebar links accessible when collapsed', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     await TestBed.inject(Router).navigateByUrl('/home');
@@ -34,13 +34,17 @@ describe('App shell', () => {
     select.dispatchEvent(new Event('change'));
     await fixture.whenStable();
 
-    expect(host.querySelector('main h1')?.textContent).toBe('Translate your game.');
+    expect(host.querySelector('main h1')?.textContent).toContain('Your games.');
     expect(host.querySelector('bf-home-intro button')?.textContent).toContain('Add game folder');
-    const workflow = Array.from(host.querySelectorAll<HTMLAnchorElement>('bf-workflow-cards a'));
-    expect(workflow.map((link) => link.getAttribute('href'))).toEqual([
-      '/library', '/compatibility', '/projects', '/editor', '/export',
+    const links = [...host.querySelectorAll('nav a')];
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/home', '/library', '/compatibility', '/projects', '/editor', '/export', '/providers', '/logs',
     ]);
-    expect(host.querySelector('bf-translation-preview [lang="pt-BR"]')?.textContent).toContain('A ponte');
+    const toggle = host.querySelector<HTMLButtonElement>('[aria-controls="sidebar"]')!;
+    toggle.click();
+    await fixture.whenStable();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(links[1]?.getAttribute('aria-label')).toBe('Library');
   });
 
   it('switches the UI language', async () => {

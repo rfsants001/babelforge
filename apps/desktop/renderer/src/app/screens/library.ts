@@ -5,17 +5,17 @@ import { Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { GameRemoval } from '../ui/game-removal';
 import { HomeIntro } from '../ui/home-intro';
-import { WorkflowCards } from '../ui/workflow-cards';
 import { StateView } from '../ui/state-view';
 
 @Component({
   selector: 'bf-library',
-  imports: [HomeIntro, WorkflowCards, StateView, GameRemoval],
+  imports: [HomeIntro, StateView, GameRemoval],
+  styleUrl: './library.css',
   template: `
     @if (home()) {
       <bf-home-intro [adding]="adding()" [busy]="choosing() || wb.library().phase === 'loading'" (addFolder)="toggleAdd($event)" />
     } @else {
-      <header class="page-head">
+      <header class="page-head work-header">
         <div>
           <h1 tabindex="-1">{{ i18n.t('library.title') }}</h1>
           <p class="sub">{{ i18n.t('library.sub') }}</p>
@@ -29,87 +29,89 @@ import { StateView } from '../ui/state-view';
       </header>
     }
 
-    @if (adding()) {
-      <form id="folder-form" class="inline-form" (submit)="$event.preventDefault(); add()">
-        <label for="folder-path">{{ i18n.t('library.pathLabel') }}</label>
-        <input id="folder-path" class="input mono" [value]="path()" readonly [placeholder]="i18n.t('library.pathPlaceholder')" />
-        <button #confirm type="submit" class="btn primary" [disabled]="path() === '' || wb.library().phase === 'loading'">{{ i18n.t('library.add') }}</button>
-      </form>
-    }
+    <div class="work-area library-body">
+      @if (adding()) {
+        <form id="folder-form" class="panel library-folder" (submit)="$event.preventDefault(); add()">
+          <label for="folder-path">{{ i18n.t('library.pathLabel') }}</label>
+          <input id="folder-path" class="input mono" [value]="path()" readonly [placeholder]="i18n.t('library.pathPlaceholder')" />
+          <button #confirm type="submit" class="btn primary" [disabled]="path() === '' || wb.library().phase === 'loading'">{{ i18n.t('library.add') }}</button>
+        </form>
+      }
 
-    @switch (wb.library().phase) {
-      @case ('loading') {
-        @if (wb.games().length === 0) {
-          <bf-state kind="loading" title="library.loading" />
+      @switch (wb.library().phase) {
+        @case ('loading') {
+          @if (wb.games().length === 0) {
+            <bf-state kind="loading" title="library.loading" />
+          }
+        }
+        @case ('error') {
+          <bf-state kind="error" [code]="wb.library().error">
+            <button type="button" class="btn" (click)="wb.loadLibrary()">{{ i18n.t('common.retry') }}</button>
+          </bf-state>
         }
       }
-      @case ('error') {
-        <bf-state kind="error" [code]="wb.library().error">
-          <button type="button" class="btn" (click)="wb.loadLibrary()">{{ i18n.t('common.retry') }}</button>
-        </bf-state>
-      }
-    }
 
-    @if (wb.removalNotice(); as notice) {
-      <section class="panel" (pointerenter)="wb.holdRemovalNotice('hover', true)" (pointerleave)="wb.holdRemovalNotice('hover', false)"
-               (focusin)="wb.holdRemovalNotice('focus', true)" (focusout)="wb.holdRemovalNotice('focus', false)">
-        <p role="status">{{ i18n.t(notice.restored ? 'remove.restored' : 'remove.removed', { title: notice.title }) }}</p>
-        @if (notice.canRestore) {
-          <button class="btn" type="button" [attr.aria-disabled]="wb.restoringGame() || null" (click)="wb.restoreRemovedGame()">{{ i18n.t('remove.undo') }}</button>
+      @if (wb.removalNotice(); as notice) {
+        <section class="panel library-notice panel-copy" (pointerenter)="wb.holdRemovalNotice('hover', true)" (pointerleave)="wb.holdRemovalNotice('hover', false)"
+                 (focusin)="wb.holdRemovalNotice('focus', true)" (focusout)="wb.holdRemovalNotice('focus', false)">
+          <p role="status">{{ i18n.t(notice.restored ? 'remove.restored' : 'remove.removed', { title: notice.title }) }}</p>
+          @if (notice.canRestore) {
+            <button class="btn" type="button" [attr.aria-disabled]="wb.restoringGame() || null" (click)="wb.restoreRemovedGame()">{{ i18n.t('remove.undo') }}</button>
+          }
+          @if (notice.error; as code) { <p class="reason" role="alert">{{ i18n.t('error.' + code) }}</p> }
+        </section>
+      }
+
+      <p class="library-status" role="status">{{ added() ? i18n.t('home.added') : '' }}</p>
+
+      @if (home()) {
+        <h2 class="library-heading" id="library-games">{{ i18n.t('home.yourGames') }}</h2>
+      }
+      @if (wb.library().phase === 'ready' && wb.games().length === 0) {
+        <bf-state kind="empty" title="library.empty" hint="library.emptyHint" />
+      }
+
+      <ul id="game-cards" class="cards" aria-label="{{ i18n.t('library.title') }}">
+        @for (g of wb.games(); track g.id) {
+          <li class="card game">
+            <div class="game-art" aria-hidden="true"><span>{{ initials(g.title) }}</span></div>
+            <bf-game-removal class="game-close" [gameId]="g.id" [title]="g.title" [iconOnly]="true" />
+            <div class="game-top">
+              <h2>{{ g.title }}</h2>
+              <span class="tag">{{ i18n.t('store.' + g.store) }}</span>
+            </div>
+            <p class="path mono" [title]="g.installDir">{{ g.installDir }}</p>
+            @let sum = wb.summaries()[g.id];
+            <dl class="facts">
+              @if (sum === undefined) {
+                <dt>{{ i18n.t('library.engine') }}</dt>
+                <dd class="dim">{{ i18n.t('library.analyzing') }}</dd>
+              } @else if (sum === null) {
+                <dt>{{ i18n.t('library.engine') }}</dt>
+                <dd class="dim">{{ i18n.t('library.unavailable') }}</dd>
+              } @else {
+                <dt>{{ i18n.t('library.engine') }}</dt>
+                <dd>{{ i18n.t('engine.' + sum.engine.engine) }}</dd>
+                <dt>{{ i18n.t('compat.detectionConfidence') }}</dt>
+                <dd>{{ pct(sum.engine.confidence) }}%</dd>
+                <dt>{{ i18n.t('library.support') }}</dt>
+                <dd>
+                  @if (sum.level) {
+                    <span class="level" [class]="'lv-' + sum.level">{{ sum.level }}</span>
+                    {{ i18n.t('level.' + sum.level) }}
+                  } @else {
+                    <span class="level lv-none">-</span> {{ i18n.t('level.none') }}
+                  }
+                </dd>
+              }
+            </dl>
+            <div class="game-actions">
+              <button type="button" class="btn" (click)="open(g)">{{ i18n.t('library.openReport') }}</button>
+            </div>
+          </li>
         }
-        @if (notice.error; as code) { <p class="reason" role="alert">{{ i18n.t('error.' + code) }}</p> }
-      </section>
-    }
-
-    <p class="library-status" role="status">{{ added() ? i18n.t('home.added') : '' }}</p>
-
-    @if (home()) {
-      <bf-workflow-cards [hasGames]="wb.games().length > 0" />
-    } @else if (wb.library().phase === 'ready' && wb.games().length === 0) {
-      <bf-state kind="empty" title="library.empty" hint="library.emptyHint" />
-    }
-
-    <ul class="cards" aria-label="{{ i18n.t('library.title') }}">
-      @for (g of wb.games(); track g.id) {
-        <li class="card game">
-          <div class="game-top">
-            <h2>{{ g.title }}</h2>
-            <span class="tag">{{ i18n.t('store.' + g.store) }}</span>
-          </div>
-          <p class="path mono" [title]="g.installDir">{{ g.installDir }}</p>
-          @let sum = wb.summaries()[g.id];
-          <dl class="facts">
-            @if (sum === undefined) {
-              <dt>{{ i18n.t('library.engine') }}</dt>
-              <dd class="dim">{{ i18n.t('library.analyzing') }}</dd>
-            } @else if (sum === null) {
-              <dt>{{ i18n.t('library.engine') }}</dt>
-              <dd class="dim">{{ i18n.t('library.unavailable') }}</dd>
-            } @else {
-              <dt>{{ i18n.t('library.engine') }}</dt>
-              <dd>{{ i18n.t('engine.' + sum.engine.engine) }}</dd>
-              <dt>{{ i18n.t('library.confidence') }}</dt>
-              <dd>
-                <span class="meter" role="img" [attr.aria-label]="pct(sum.engine.confidence) + '%'"
-                  ><span [style.width.%]="pct(sum.engine.confidence)"></span></span
-                >{{ pct(sum.engine.confidence) }}%
-              </dd>
-              <dt>{{ i18n.t('library.support') }}</dt>
-              <dd>
-                @if (sum.level) {
-                  <span class="level" [class]="'lv-' + sum.level">{{ sum.level }}</span>
-                  {{ i18n.t('level.' + sum.level) }}
-                } @else {
-                  <span class="level lv-none">-</span> {{ i18n.t('level.none') }}
-                }
-              </dd>
-            }
-          </dl>
-          <button type="button" class="btn" (click)="open(g)">{{ i18n.t('library.openReport') }}</button>
-          <bf-game-removal [gameId]="g.id" />
-        </li>
-      }
-    </ul>
+      </ul>
+    </div>
   `,
 })
 export class Library implements OnInit {
@@ -125,6 +127,10 @@ export class Library implements OnInit {
 
   ngOnInit(): void {
     if (this.wb.library().phase === 'idle') void this.wb.loadLibrary();
+  }
+
+  protected initials(title: string): string {
+    return title.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
   }
 
   protected pct(v: number): number {

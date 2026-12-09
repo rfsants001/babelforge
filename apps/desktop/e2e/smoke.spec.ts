@@ -82,6 +82,7 @@ test.afterAll(async () => {
 });
 
 test('fluxo completo: adicionar jogo, relatório, projeto, tradução, editor e instalador', async () => {
+  await page.getByRole('navigation').getByRole('link', { name: 'Biblioteca', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Biblioteca' })).toBeVisible();
 
   // Biblioteca: o botão abre o diálogo nativo (stubado) e preenche a pasta; depois confirma.
@@ -94,7 +95,7 @@ test('fluxo completo: adicionar jogo, relatório, projeto, tradução, editor e 
   // Relatório de compatibilidade.
   await viewReport.click();
   await expect(page.getByRole('heading', { level: 1, name: 'Relatório de compatibilidade' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Engine detectada' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Você pode criar um projeto' }).getByText('Engine detectada', { exact: true })).toBeVisible();
   const create = page.getByRole('button', { name: 'Criar projeto' });
   await expect(create).toBeEnabled();
   await create.click();

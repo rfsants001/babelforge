@@ -1,9 +1,9 @@
-section { padding: clamp(14px, 3.2vw, 30px) var(--bf-gutter); }
+section { margin-block: 0 var(--bf-stack-gap); }
 h2 { font: 600 23px/1.2 var(--bf-display); margin: 0 0 10px; }
-ul { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; }
+ul { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; }
 li { display: grid; min-width: 0; }
 a {
-  display: grid; align-content: start; justify-items: start; gap: 4px; min-height: 104px; padding: 10px;
+  display: grid; align-content: start; justify-items: start; gap: 6px; min-height: 112px; padding: 14px;
   color: var(--bf-text); background: var(--bf-surface); border: 1px solid var(--bf-control);
   border-top: 2px solid var(--bf-highlight); text-decoration: none; overflow-wrap: anywhere;
 }

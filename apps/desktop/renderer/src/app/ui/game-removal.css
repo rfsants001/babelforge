@@ -1,0 +1,11 @@
+:host { display:block; }
+.card-remove { width:36px; height:36px; }
+dialog { margin:auto; width:min(500px,calc(100vw - 34px)); max-height:calc(100dvh - 36px); color:var(--bf-text); background:var(--bf-surface); border:1px solid var(--bf-control); padding:22px; box-shadow:6px 6px #0008; }
+dialog::backdrop { background:#0a0806ce; }
+dialog p { margin:10px 0; }
+.game-title { font-weight:700; }
+fieldset { display:grid; gap:8px; padding:0; margin:15px 0; border:0; min-width:0; }
+legend { margin-bottom:8px; font-weight:600; }
+fieldset label { display:flex; gap:9px; padding:10px; border:1px solid var(--bf-border); }
+fieldset input { accent-color:var(--bf-accent); }
+.actions { margin-top:18px; }

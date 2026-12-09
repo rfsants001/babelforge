@@ -2,8 +2,6 @@ import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Workbench } from './core/workbench.service';
 import { I18nService, type Lang } from './i18n.service';
-import { Library } from './screens/library';
-import type { ScreenId } from './screens';
 
 @Component({
   selector: 'bf-root',
@@ -12,12 +10,22 @@ import type { ScreenId } from './screens';
   styleUrl: './app.css',
 })
 export class App {
-  protected readonly home = signal(true);
   protected readonly i18n = inject(I18nService);
-  protected readonly screens: readonly ScreenId[] = ['library', 'compatibility', 'projects', 'editor', 'export'];
+  protected readonly compact = signal(window.innerWidth <= 710);
+  protected readonly primary = [
+    { id: 'home', key: 'shell.home', icon: 'home' },
+    { id: 'library', key: 'nav.library', icon: 'gamepad' },
+    { id: 'compatibility', key: 'nav.compatibility', icon: 'check-shield' },
+    { id: 'projects', key: 'nav.projects', icon: 'folder' },
+    { id: 'editor', key: 'nav.editor', icon: 'edit' },
+    { id: 'export', key: 'nav.export', icon: 'download' },
+  ];
+  protected readonly settings = [
+    { id: 'providers', key: 'nav.providers', icon: 'cpu' },
+    { id: 'logs', key: 'nav.logs', icon: 'terminal' },
+  ];
 
-  protected onScreen(component: unknown, main: HTMLElement): void {
-    this.home.set(component instanceof Library && component.home());
+  protected onScreen(main: HTMLElement): void {
     requestAnimationFrame(() => this.focusMain(main));
   }
 
