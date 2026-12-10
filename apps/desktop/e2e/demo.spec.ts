@@ -48,6 +48,7 @@ test('demo do README', async () => {
     }, [[gameDir, join(scratch, 'out')], SIZE] as const);
 
     const page = await app.firstWindow();
+    await page.getByRole('button', { name: 'Pular introdução', exact: true }).click();
     await page.waitForLoadState('domcontentloaded');
     const beat = (ms = 1600) => page.waitForTimeout(ms);
 

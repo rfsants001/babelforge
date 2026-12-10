@@ -12,6 +12,8 @@ export interface VerifyPatchOptions {
   patchFile: string;
   /** Native bf-patcher binary runnable on this machine (Linux build in CI/tests, .exe on Windows). */
   patcherBin: string;
+  /** Resolves pristine source files when updating a patch that is already installed. */
+  originalFile?: (relative: string) => Promise<string | null>;
   /** Per command timeout, ms. Default 60 s. */
   timeoutMs?: number;
 }
@@ -109,10 +111,12 @@ export async function verifyPatchOnCopy(opts: VerifyPatchOptions): Promise<Patch
     const targets = new Set<string>(m.game.compatibleBuilds.map((b) => b.anchorFile));
     for (const op of m.operations) if (op.op !== 'add') targets.add(op.path);
     for (const rel of targets) {
+      const source = opts.originalFile ? await opts.originalFile(rel) : join(opts.installDir, ...rel.split('/'));
+      if (!source) throw new PatchBuilderError('PATCH_TEST_FAILED', `target file missing in the original install: ${rel}`);
       const dest = join(game, ...rel.split('/'));
       await mkdir(dirname(dest), { recursive: true });
       try {
-        await copyFile(join(opts.installDir, ...rel.split('/')), dest);
+        await copyFile(source, dest);
       } catch {
         throw new PatchBuilderError('PATCH_TEST_FAILED', `target file missing in the original install: ${rel}`);
       }

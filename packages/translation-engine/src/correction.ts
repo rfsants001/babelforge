@@ -10,7 +10,7 @@ import type {
 } from '@babelforge/contracts';
 import { defaultRules, validateSegments } from '@babelforge/validation';
 import { buildRequest, type RequestContext } from './batching.js';
-import { addUsage, applyTargets, checkItems } from './translate-batch.js';
+import { addUsage, applyTargets, translateBatch } from './translate-batch.js';
 
 export const DEFAULT_MAX_RETRIES = 2;
 
@@ -91,14 +91,13 @@ export async function correctBatch(
         correction: { previousAttempt: targets.get(s.id) ?? '', issues: errors.get(s.id) ?? [] },
       })),
     };
-    const res = await provider.translate(req, signal);
+    const res = await translateBatch(provider, { batchId: req.batchId, segments: bad, request: req }, rctx, signal, { splitBadResponse: false });
     if (!res.ok) {
       // A malformed correction response just burns the attempt; real provider failures abort.
       if (res.error.code === 'PROVIDER_BAD_RESPONSE') continue;
       return { ok: false, error: res.error };
     }
     usage = addUsage(usage, res.value.usage);
-    if (checkItems(req, res.value.items)) continue;
     for (const it of res.value.items) targets.set(it.id, it.target);
     issues = validate();
   }

@@ -38,6 +38,35 @@ function type(input: HTMLInputElement, value: string): void {
 }
 
 describe('IA de tradução', () => {
+  it('finds Ollama models and saves the selected one on confirmation', async () => {
+    const { core, harness, el } = await setup();
+    const save = vi.spyOn(core, 'saveAiSettings');
+    button(el(), 'Configuração automática').click();
+    await settle(harness);
+    expect(save).not.toHaveBeenCalled();
+    const model = el().querySelector<HTMLSelectElement>('#quick-default-model')!;
+    model.value = 'llama3.1:8b';
+    button(el(), 'Usar Ollama').click();
+    await settle(harness);
+    expect(save).toHaveBeenCalledWith({
+      endpoint: { baseUrl: 'http://localhost:11434/v1', model: 'llama3.1:8b' }, defaultProvider: 'openai-compatible',
+    });
+    expect(el().textContent).toContain('Ollama configurado.');
+  });
+
+  it('shows installation and login steps when no provider was found', async () => {
+    const { core, harness, el } = await setup();
+    vi.spyOn(core, 'listModels').mockRejectedValue(new Error('offline'));
+    core.providerState = 'unreachable';
+    button(el(), 'Configuração automática').click();
+    await settle(harness);
+    const setupText = el().querySelector('bf-quick-ai-setup')?.textContent;
+    expect(setupText).toContain('Instale ou abra o Ollama');
+    expect(setupText).toContain('codex login');
+    expect(setupText).toContain('claude auth login');
+    expect(core.calls).not.toContain('saveAiSettings');
+  });
+
   it('chooses Ollama, fetches models and saves the endpoint', async () => {
     const { core, harness, el } = await setup();
     expect(radio(el(), 'local').checked).toBe(true);
@@ -66,6 +95,18 @@ describe('IA de tradução', () => {
     await settle(harness);
     expect(core.ai.defaultProvider).toBe('claude-code');
     expect(core.ai.endpoint).toBeNull();
+  });
+
+  it('saves a Codex model independently of the Claude model', async () => {
+    const { core, harness, el } = await setup();
+    core.ai.cliModels = { 'claude-code': 'sonnet' };
+    radio(el(), 'codex').click();
+    await settle(harness);
+    type(el().querySelector('#ai-cli-model') as HTMLInputElement, 'gpt-test');
+    button(el(), 'Salvar').click();
+    await settle(harness);
+    expect(core.ai.cliModels).toEqual({ codex: 'gpt-test', 'claude-code': 'sonnet' });
+    expect(core.ai.defaultProvider).toBe('codex');
   });
 
   it('saves a cloud key, never shows it, and can remove it', async () => {
@@ -112,11 +153,32 @@ describe('IA de tradução', () => {
 });
 
 describe('Painel de IA do projeto', () => {
+  it('uses a detected CLI for the project after login confirmation', async () => {
+    const { core, harness, el } = await setup('/library');
+    core.ai.defaultProvider = 'ollama';
+    vi.spyOn(core, 'providerStatus').mockImplementation(async (providerId) => ({
+      providerId, status: providerId === 'codex' ? 'ready' : 'unreachable',
+    }));
+    const update = vi.spyOn(core, 'updateProjectSettings');
+    button(el(), 'Ver relatório').click();
+    await settle(harness);
+    button(el(), 'Abrir projeto').click();
+    await settle(harness);
+    button(el(), 'Configuração automática').click();
+    await settle(harness);
+    expect(update).not.toHaveBeenCalled();
+    button(el(), 'Já fiz login. Usar Codex').click();
+    await settle(harness);
+    expect(update).toHaveBeenCalledWith(expect.any(String), { translator: 'codex' });
+    expect(core.ai.defaultProvider).toBe('ollama');
+    expect(el().querySelector('#provider-readiness')?.textContent).toContain('IA pronta');
+  });
+
   it('switches the project translator', async () => {
     const { core, harness, el } = await setup('/library');
     button(el(), 'Ver relatório').click();
     await settle(harness);
-    button(el(), 'Criar projeto').click();
+    button(el(), 'Abrir projeto').click();
     await settle(harness);
     expect(el().querySelector('a[href="/providers"]')?.textContent).toContain('Configurar IA');
     const select = el().querySelector('#project-translator') as HTMLSelectElement;

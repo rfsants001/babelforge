@@ -68,12 +68,15 @@
             </section>
           } @else {
             <section class="panel ok report-ready" aria-labelledby="compat-summary">
+              @let preview = wb.existingProject();
               <div class="panel-copy">
-                <h2 id="compat-summary">{{ i18n.t('flow.compatReady') }}</h2>
+                <h2 id="compat-summary">
+                  {{ i18n.t(preview.phase === 'ready' && preview.data.hasProject ? 'compat.existingProject' : 'flow.compatReady') }}
+                </h2>
                 @switch (report.adapterId) {
                   @case ('skyrim-classic') { <p>{{ i18n.t('compat.coverage.skyrim') }}</p> }
                   @case ('unity-localization') { <p>{{ i18n.t('compat.coverage.unity') }}</p> }
-                  @default { <p>{{ i18n.t('compat.nextAction') }}</p> }
+                  @default { @if (preview.phase !== 'ready' || !preview.data.hasProject) { <p>{{ i18n.t('compat.nextAction') }}</p> } }
                 }
                 <p class="dim">{{ i18n.t('compat.workingCopy') }}</p>
               </div>
@@ -89,12 +92,46 @@
                   </div>
                 }
               </dl>
-              <div class="actions">
-                <button type="button" class="btn primary" [disabled]="wb.project().phase === 'loading'" (click)="create()">
-                  {{ i18n.t(wb.project().phase === 'loading' ? 'project.creating' : 'compat.create') }}
-                </button>
-                <a class="btn" routerLink="/library">{{ i18n.t('nav.library') }}</a>
-              </div>
+              @if (preview.phase === 'ready') {
+                @if (preview.data.hasProject) {
+                  <p>{{ preview.data.projectName }}</p>
+                  @if (((preview.data.projectId || wb.existingProjectTarget()) && !preview.data.jobRunning) || wb.project().data) {
+                    <div class="actions">
+                      <button type="button" class="btn primary" [disabled]="wb.project().phase === 'loading'" (click)="create()">
+                        {{ i18n.t(wb.project().phase === 'loading' ? 'compat.opening' : 'compat.openProject') }}
+                      </button>
+                      <a class="btn" routerLink="/library">{{ i18n.t('nav.library') }}</a>
+                    </div>
+                  } @else {
+                    <p class="reason" role="status">{{ i18n.t(preview.data.jobRunning ? 'compat.projectBusy' : 'compat.projectLanguageUnknown') }}</p>
+                    <div class="actions"><a class="btn" routerLink="/library">{{ i18n.t('nav.library') }}</a></div>
+                  }
+                } @else {
+                  <form class="report-create" (submit)="$event.preventDefault(); create(target.value)">
+                    <div class="field">
+                      <label for="translation-target">{{ i18n.t('compat.targetLanguage') }}</label>
+                      <select #target id="translation-target" [disabled]="wb.project().phase === 'loading'">
+                        @for (language of targetLanguages; track language) {
+                          <option [value]="language">{{ i18n.t('language.' + language) }}</option>
+                        }
+                      </select>
+                    </div>
+                    <div class="actions">
+                      <button type="submit" class="btn primary" [disabled]="wb.project().phase === 'loading'">
+                        {{ i18n.t(wb.project().phase === 'loading' ? 'project.creating' : 'compat.create') }}
+                      </button>
+                      <a class="btn" routerLink="/library">{{ i18n.t('nav.library') }}</a>
+                    </div>
+                  </form>
+                }
+              } @else if (preview.phase === 'error') {
+                <p class="reason" role="alert">{{ i18n.t('error.' + preview.error) }}</p>
+                <div class="actions">
+                  <button type="button" class="btn" (click)="wb.checkExistingProject()">{{ i18n.t('common.retry') }}</button>
+                </div>
+              } @else {
+                <p role="status">{{ i18n.t('state.loading') }}</p>
+              }
               @if (wb.project().phase === 'error') {
                 <p class="reason" role="alert">{{ i18n.t('error.' + (wb.project().error ?? 'UNKNOWN')) }}</p>
               }
@@ -123,6 +160,24 @@
                   }
                 </dd>
               </dl>
+              @if (report.textCoverage; as coverage) {
+                <section class="panel panel-copy" aria-labelledby="text-coverage">
+                  <h3 id="text-coverage">{{ i18n.t('coverage.title') }}</h3>
+                  <p>{{ i18n.t('coverage.hint') }}</p>
+                  <dl class="facts">
+                    @for (entry of coverage; track entry.kind) {
+                      <dt>{{ i18n.t('coverage.' + entry.kind) }}</dt>
+                      <dd>
+                        {{ i18n.t('coverage.' + entry.status) }}
+                        @if (entry.status === 'included' && entry.segments !== undefined) {
+                          · {{ i18n.t('coverage.count', { n: number(entry.segments) }) }}
+                        }
+                      </dd>
+                    }
+                  </dl>
+                </section>
+              }
+
               @if (report.warnings.length > 0) {
                 <div>
                   <h3>{{ i18n.t('compat.warnings') }}</h3>

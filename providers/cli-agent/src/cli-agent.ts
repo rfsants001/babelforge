@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type {
@@ -15,6 +15,7 @@ import type {
   TranslationResponse,
   Usage,
 } from '@babelforge/contracts';
+import { UsageSchema } from '@babelforge/contracts';
 import {
   buildGlossaryMessage,
   buildReviewMessage,
@@ -51,6 +52,8 @@ export interface CliAgentOptions {
   /** Modelo; padrão o do próprio CLI/assinatura. */
   model?: string;
   timeoutMs: number;
+  /** App-owned working folder; defaults to the OS temporary directory for standalone callers. */
+  scratchRoot?: string;
   /** Provider id; padrão = profile. */
   id?: string;
 }
@@ -77,10 +80,13 @@ function run(
 ): Promise<Result<RunResult>> {
   return new Promise((resolve) => {
     let settled = false;
+    let interruption: Result<RunResult> | undefined;
+    let closeTimer: ReturnType<typeof setTimeout> | undefined;
     const done = (r: Result<RunResult>) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(closeTimer);
       opts.signal?.removeEventListener('abort', onAbort);
       resolve(r);
     };
@@ -93,19 +99,23 @@ function run(
     child.stderr.on('data', (d: Buffer) => {
       if (stderr.length < MAX_OUTPUT) stderr += d.toString('utf8');
     });
-    const timer = setTimeout(() => {
+    const stop = (reason: Result<RunResult>): void => {
+      if (settled || interruption) return;
+      interruption = reason;
       child.kill('SIGKILL');
-      done(fail('PROVIDER_UNAVAILABLE', `timeout após ${opts.timeoutMs}ms`));
-    }, opts.timeoutMs);
-    const onAbort = () => {
-      child.kill('SIGKILL');
-      done(fail('CANCELLED', 'requisição cancelada'));
+      // Wait for close before removing the working directory. Inherited pipes can keep close pending.
+      closeTimer = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        done(reason);
+      }, 3_000);
     };
-    if (opts.signal?.aborted) return onAbort();
+    const timer = setTimeout(() => stop(fail('PROVIDER_TIMEOUT', `timeout após ${opts.timeoutMs}ms`)), opts.timeoutMs);
+    const onAbort = () => stop(fail('CANCELLED', 'requisição cancelada'));
     opts.signal?.addEventListener('abort', onAbort, { once: true });
     child.on('error', (e: NodeJS.ErrnoException) => {
       const missing = e.code === 'ENOENT';
-      done(
+      done(interruption ??
         fail(
           'PROVIDER_UNAVAILABLE',
           missing ? `${bin} não encontrado no PATH` : `falha ao iniciar ${bin}: ${e.message}`,
@@ -113,9 +123,10 @@ function run(
         ),
       );
     });
-    child.on('close', (code) => done({ ok: true, value: { code, stdout, stderr } }));
+    child.on('close', (code) => done(interruption ?? { ok: true, value: { code, stdout, stderr } }));
     child.stdin.on('error', () => undefined);
-    child.stdin.end(opts.stdin);
+    if (opts.signal?.aborted) onAbort();
+    else child.stdin.end(opts.stdin);
   });
 }
 
@@ -151,16 +162,51 @@ function readClaude(stdout: string, fallbackModel: string): Result<AgentReply> {
     return fail(limited ? 'PROVIDER_RATE_LIMIT' : 'PROVIDER_UNAVAILABLE', `claude: ${msg}`);
   }
   const u = body.usage;
-  const usage: Usage | undefined =
-    u && typeof u.output_tokens === 'number'
-      ? {
-          inputTokens: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
-          outputTokens: u.output_tokens,
-          ...(typeof body.total_cost_usd === 'number' ? { costUsd: body.total_cost_usd } : {}),
-        }
-      : undefined;
+  const measured = UsageSchema.safeParse({
+    inputTokens: (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0),
+    outputTokens: u?.output_tokens,
+    ...(typeof body.total_cost_usd === 'number' ? { costUsd: body.total_cost_usd } : {}),
+  });
+  const usage = measured.success ? measured.data : undefined;
   const model = Object.keys(body.modelUsage ?? {})[0] ?? fallbackModel;
   return { ok: true, value: { text: body.result, model, ...(usage ? { usage } : {}) } };
+}
+
+function readCodexTelemetry(stdout: string, fallbackModel: string): Omit<AgentReply, 'text'> {
+  const lines = stdout.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line?.includes('"turn.completed"')) continue;
+    try {
+      const event = JSON.parse(line) as {
+        type?: string;
+        model?: unknown;
+        usage?: { input_tokens?: unknown; output_tokens?: unknown };
+      };
+      if (event.type !== 'turn.completed') continue;
+      const usage = UsageSchema.safeParse({
+        inputTokens: event.usage?.input_tokens,
+        outputTokens: event.usage?.output_tokens,
+      });
+      return {
+        model: typeof event.model === 'string' && event.model ? event.model : fallbackModel,
+        ...(usage.success ? { usage: usage.data } : {}),
+      };
+    } catch {
+      // A malformed event is independent of the structured translation in the last-message file.
+    }
+  }
+  return { model: fallbackModel };
+}
+
+async function removeSandbox(dir: string): Promise<void> {
+  await rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 75 }).catch(() => {
+    // Some Windows background processes release their handles after the child exits.
+    // A cleanup error must never replace a successful response or the provider's original error.
+    setTimeout(() => {
+      void rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 }).catch(() => undefined);
+    }, 5_000).unref();
+  });
 }
 
 export function createCliAgentProvider(options: CliAgentOptions): TranslationProvider {
@@ -175,12 +221,21 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
     models: [modelLabel],
   };
 
-  async function withSandbox<T>(fn: (dir: string) => Promise<T>): Promise<T> {
-    const dir = await mkdtemp(join(tmpdir(), 'bf-agent-'));
+  async function withSandbox<T>(fn: (dir: string) => Promise<Result<T>>): Promise<Result<T>> {
+    const root = options.scratchRoot ?? tmpdir();
+    let dir: string | undefined;
     try {
+      if (options.scratchRoot) await mkdir(root, { recursive: true, mode: 0o700 });
+      dir = await mkdtemp(join(root, 'bf-agent-'));
       return await fn(dir);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!dir || code === 'EACCES' || code === 'EPERM' || code === 'EBUSY' || code === 'EROFS' || code === 'ENOSPC') {
+        return fail('TEMP_WORKSPACE_UNAVAILABLE', 'não foi possível usar a pasta temporária da IA');
+      }
+      return fail('PROVIDER_UNAVAILABLE', 'falha ao executar o cliente da IA');
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      if (dir) await removeSandbox(dir);
     }
   }
 
@@ -212,6 +267,7 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
       await writeFile(schemaFile, JSON.stringify(schema));
       const args = [
         'exec',
+        '--json',
         '--sandbox', 'read-only',
         '--skip-git-repo-check',
         '--ephemeral',
@@ -234,7 +290,7 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
         const limited = /limit|quota|rate/i.test(tail);
         return fail(limited ? 'PROVIDER_RATE_LIMIT' : 'PROVIDER_UNAVAILABLE', `codex saiu com código ${res.value.code}: ${tail}`);
       }
-      return { ok: true, value: { text, model: modelLabel } };
+      return { ok: true, value: { text, ...readCodexTelemetry(res.value.stdout, modelLabel) } };
     });
   }
 

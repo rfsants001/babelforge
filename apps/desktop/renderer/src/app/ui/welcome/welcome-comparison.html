@@ -1,0 +1,19 @@
+<figure>
+  <div class="comparison" [style.--split]="split() + '%'" [class.original-only]="!showTranslation()" [class.translation-only]="!showOriginal()">
+    <canvas #scene width="520" height="176" aria-hidden="true"></canvas>
+    <div class="captions">
+      <div class="original" [class.visually-hidden]="!showOriginal()">
+        <span class="label">{{ i18n.t('welcome.original') }}</span>
+        <p lang="en"><small>Gatekeeper</small>The gates close at dusk. Come back before the last bell.</p>
+      </div>
+      <div class="translation" [class.visually-hidden]="!showTranslation()">
+        <span class="label">{{ i18n.t('welcome.translation') }}</span>
+        <p lang="pt-BR"><small>Guarda do portão</small>Os portões fecham ao anoitecer. Volte antes do último sino.</p>
+      </div>
+    </div>
+    <span class="divider" aria-hidden="true"><b>‹ ›</b></span>
+    <input #slider type="range" min="0" max="100" [value]="split()" [attr.aria-label]="i18n.t('welcome.slider')"
+           [attr.aria-valuetext]="position()" (input)="split.set(slider.valueAsNumber)">
+  </div>
+  <figcaption>{{ i18n.t('welcome.example') }}</figcaption>
+</figure>

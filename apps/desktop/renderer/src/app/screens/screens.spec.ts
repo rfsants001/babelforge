@@ -29,7 +29,7 @@ async function settle(h: RouterTestingHarness): Promise<void> {
 }
 
 function button(el: HTMLElement, text: string): HTMLButtonElement {
-  const b = [...el.querySelectorAll('button, a.btn')].find((x) => x.textContent?.trim() === text);
+  const b = [...el.querySelectorAll('button, a.btn')].find((x) => !x.closest('dialog:not([open])') && x.textContent?.trim() === text);
   if (!b) throw new Error(`button not found: ${text}`);
   return b as HTMLButtonElement;
 }
@@ -39,7 +39,7 @@ async function toProject(url = '/library') {
   const ctx = await setup(url);
   button(ctx.el(), 'Ver relatório').click();
   await settle(ctx.harness);
-  button(ctx.el(), 'Criar projeto').click();
+  button(ctx.el(), 'Abrir projeto').click();
   await settle(ctx.harness);
   return ctx;
 }
@@ -85,8 +85,26 @@ describe('Biblioteca', () => {
 });
 
 describe('Relatório de compatibilidade', () => {
+  it('shows detected menu labels and content outside the adapter coverage', async () => {
+    const { el, harness, wb } = await setup('/library');
+    button(el(), 'Ver relatório').click();
+    await settle(harness);
+    const report = wb.report();
+    wb.report.set({ ...report, data: { ...report.data!, textCoverage: [
+      { kind: 'menu', status: 'included', segments: 382 },
+      { kind: 'mods', status: 'unsupported' },
+    ] } });
+    await settle(harness);
+    const coverage = el().querySelector('[aria-labelledby="text-coverage"]');
+    expect(coverage?.textContent).toContain('382 trechos');
+    expect(coverage?.textContent).toContain('Fora da cobertura');
+  });
+
   it('shows evidence, adapter and strategy, and enables project creation', async () => {
-    const { el, harness } = await setup('/library');
+    const { core, el, harness } = await setup('/library');
+    vi.spyOn(core, 'removeGamePreview').mockResolvedValue({
+      gameId: 'steam:1000001', title: 'Fixture Quest', hasProject: false, patchInstalled: false, jobRunning: false,
+    });
     button(el(), 'Ver relatório').click();
     await settle(harness);
     const text = el().textContent ?? '';
@@ -96,6 +114,40 @@ describe('Relatório de compatibilidade', () => {
     expect(text).toContain('fixture-json');
     expect(text).toContain('Arquivos novos sobrepostos');
     expect(button(el(), 'Criar projeto').disabled).toBe(false);
+  });
+
+  it.each(['pt-BR', 'es', 'fr'])('creates a new project with translation target %s', async (language) => {
+    const { core, el, harness, wb } = await setup('/library');
+    vi.spyOn(core, 'removeGamePreview').mockResolvedValue({
+      gameId: 'steam:1000001', title: 'Fixture Quest', hasProject: false, patchInstalled: false, jobRunning: false,
+    });
+    const create = vi.spyOn(core, 'createProject');
+    button(el(), 'Ver relatório').click();
+    await settle(harness);
+
+    const select = el().querySelector<HTMLSelectElement>('select#translation-target')!;
+    expect([...select.options].map((option) => option.value)).toEqual(['pt-BR', 'es', 'fr']);
+    expect(select.value).toBe('pt-BR');
+    select.value = language;
+    select.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle(harness);
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ sourceLang: 'en', targetLang: language }));
+    expect(wb.project().data?.languages).toEqual({ source: 'en', target: language });
+  });
+
+  it('reopens the existing project with its saved language', async () => {
+    const { core, el, harness, wb } = await setup('/library');
+    vi.spyOn(core, 'removeGamePreview').mockResolvedValue({
+      gameId: 'steam:1000001', title: 'Fixture Quest', hasProject: true, projectName: 'Fixture Quest FR',
+      patchInstalled: false, jobRunning: false,
+    });
+    button(el(), 'Ver relatório').click();
+    await settle(harness);
+    expect(el().querySelector('#translation-target')).toBeNull();
+    button(el(), 'Abrir projeto').click();
+    await settle(harness);
+    expect(wb.project().data?.languages.target).toBe('fr');
   });
 
   it('disables "Criar projeto" with the reason when blocked', async () => {
@@ -120,7 +172,7 @@ describe('Projeto e progresso', () => {
   it('flows Biblioteca -> Relatório -> Projeto', async () => {
     const { el, core } = await toProject();
     expect(core.calls).toContain('createProject');
-    expect(el().textContent).toContain('Fixture Quest PT-BR');
+    expect(el().textContent).toContain('Fixture PT-BR');
     expect(el().textContent).toContain('en');
     expect(el().textContent).toContain('Ollama');
     expect(button(el(), 'Traduzir').closest('.project-ai')).toBeTruthy();
@@ -132,12 +184,18 @@ describe('Projeto e progresso', () => {
     button(el(), 'Traduzir').click();
     await settle(harness);
     core.emit({ type: 'job.started', jobId: 'job-1', kind: 'translate' });
+    await settle(harness);
+    expect(el().querySelector('.job-usage')?.textContent).toContain('ainda não informou');
     core.emit({ type: 'job.progress', jobId: 'job-1', progress: 0.5 });
-    core.emit({ type: 'batch.done', jobId: 'job-1', batchId: 'b1', usage: { inputTokens: 10, outputTokens: 5 } });
+    core.emit({ type: 'batch.done', jobId: 'job-1', batchId: 'b1', usage: { inputTokens: 1000, outputTokens: 5, costUsd: 0.014 } });
+    core.emit({ type: 'batch.done', jobId: 'job-1', batchId: 'b2', usage: { inputTokens: 42, outputTokens: 20 } });
     await settle(harness);
     const bar = el().querySelector('[role=progressbar]');
     expect(bar?.getAttribute('aria-valuenow')).toBe('50');
-    expect(el().textContent).toContain('10 / 5');
+    const usage = el().querySelector('.job-usage')?.textContent;
+    expect(usage).toContain('Tokens de entrada1.042');
+    expect(usage).toContain('Tokens de saída25');
+    expect(usage).toContain('0,014');
     expect(wb.segments().every((segment) => segment.target === '')).toBe(true);
 
     button(el(), 'Pausar').click();
@@ -156,6 +214,47 @@ describe('Projeto e progresso', () => {
     core.emit({ type: 'job.finished', jobId: 'job-1', ok: true });
     await settle(harness);
     expect(el().textContent).toContain('Concluído');
+  });
+
+  it('explains a locked translator temporary folder without exposing its path', async () => {
+    const { el, core, harness } = await toProject();
+    button(el(), 'Traduzir').click();
+    await settle(harness);
+    core.emit({
+      type: 'job.finished', jobId: 'job-1', ok: false,
+      error: { code: 'PROVIDER_UNAVAILABLE', message: "EBUSY: resource busy or locked, rmdir '/private/bf-agent-fixture'" },
+    });
+    await settle(harness);
+    const error = el().querySelector('.project-job [role=alert]')?.textContent;
+    expect(error).toContain('O Windows bloqueou a pasta temporária');
+    expect(error).not.toContain('bf-agent');
+  });
+
+  it('explains a provider timeout in the translation panel', async () => {
+    const { el, core, harness } = await toProject();
+    button(el(), 'Traduzir').click();
+    await settle(harness);
+    core.emit({
+      type: 'job.finished', jobId: 'job-1', ok: false,
+      error: { code: 'PROVIDER_TIMEOUT', message: 'timeout after 150000ms' },
+    });
+    await settle(harness);
+    expect(el().querySelector('.project-job [role=alert]')?.textContent)
+      .toContain('A IA demorou demais para responder');
+  });
+
+  it('reports project coverage rather than the number of pipeline stages', async () => {
+    const { el, core, harness } = await toProject();
+    button(el(), 'Traduzir').click();
+    await settle(harness);
+    core.emit({ type: 'job.progress', jobId: 'job-1', progress: 0.25 });
+    core.emit({ type: 'translation.progress', jobId: 'job-1', ready: 30_480, total: 68_116, deferred: 1 });
+    await settle(harness);
+    expect(el().querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe('44');
+    expect(el().textContent).toContain('30.480 de 68.116');
+    core.emit({ type: 'job.finished', jobId: 'job-1', ok: false, error: { code: 'TRANSLATION_INCOMPLETE', message: 'one pending' } });
+    await settle(harness);
+    expect(el().textContent).toContain('Com pendências');
   });
 
   it('cancels a running job', async () => {
@@ -332,6 +431,28 @@ describe('Exportar instalador', () => {
     button(el(), 'Gerar instalador').click();
     await settle(harness);
     expect(el().querySelector('[data-testid=installer-path]')?.textContent).toContain('installer-mock.exe');
+  });
+
+  it('links an incompatible segment before asking for a folder or building a patch', async () => {
+    const { el, harness, core, wb } = await toProject();
+    const segment = wb.segments()[0]!;
+    const pickFolder = vi.spyOn(core, 'pickFolder');
+    const build = vi.spyOn(core, 'buildInstaller');
+    vi.spyOn(core, 'validate').mockResolvedValue([{
+      rule: 'encoding', severity: 'error', segmentId: segment.id, message: 'windows-1252 U+1F3AE',
+    }]);
+    await harness.navigateByUrl('/export');
+    await settle(harness);
+    button(el(), 'Gerar instalador').click();
+    await settle(harness);
+    expect(pickFolder).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
+    const link = el().querySelector<HTMLAnchorElement>('.panel.danger a')!;
+    expect(link.textContent).toBe(segment.id);
+    expect(el().querySelector('.panel.danger')?.textContent).toContain('U+1F3AE');
+    await harness.navigateByUrl(link.getAttribute('href')!);
+    await settle(harness);
+    expect(el().querySelector<HTMLInputElement>('input[type=search]')?.value).toBe(segment.id);
   });
 
   it('shows a translated error when the build fails', async () => {

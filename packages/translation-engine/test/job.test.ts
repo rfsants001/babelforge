@@ -87,6 +87,167 @@ describe('runTranslationJob', () => {
     expect(stores.checkpoints.listByJob('j').find((c) => c.state === 'done' && c.attempts === 2)).toBeTruthy();
   });
 
+  it('runs two batches at a time and keeps the successful batch when the other throws', async () => {
+    const base = createMockProvider({ latencyMs: 20 });
+    let active = 0;
+    let peak = 0;
+    let calls = 0;
+    const provider: TranslationProvider = {
+      ...base,
+      async translate(req, signal) {
+        calls++;
+        const fail = calls === 2;
+        active++;
+        peak = Math.max(peak, active);
+        try {
+          if (fail) throw new Error('temporary directory unexpectedly locked');
+          return await base.translate(req, signal);
+        } finally {
+          active--;
+        }
+      },
+    };
+    const stores = memoryStores();
+    const original = segs(8);
+    const partial = await runTranslationJob({
+      ...opts, concurrency: 2, jobId: 'parallel', segments: original, provider, stores,
+    });
+    expect(peak).toBe(2);
+    expect(calls).toBe(2);
+    expect(partial.status).toBe('failed');
+    expect(partial.segments.filter((s) => s.status === 'translated')).toHaveLength(2);
+    expect(stores.usageRows).toHaveLength(1);
+    const resumed = counted(base);
+    const result = await runTranslationJob({
+      ...opts, concurrency: 2, jobId: 'retry', segments: partial.segments, provider: resumed.provider, stores,
+    });
+    expect(result.status).toBe('completed');
+    expect(resumed.calls()).toBe(3);
+  });
+
+  it('processes 68,116 segments with a long book and retries only a deferred field', async () => {
+    const count = 68_116;
+    const input = segs(count);
+    const book = 'Read this paragraph, {player}.\r\n\r\n'.repeat(1_400);
+    input[0] = { ...input[0]!, source: book, protectedTokens: Array.from({ length: 1_400 }, () => ['{player}', '\r\n', '\r\n']).flat() };
+    const base = createMockProvider();
+    let poison = true;
+    let furthest = 0;
+    let persisted = 0;
+    const provider: TranslationProvider = {
+      ...base,
+      async translate(req, signal) {
+        for (const s of req.segments) {
+          if (s.source.length > 2_500) throw new Error('oversized field reached provider');
+          furthest = Math.max(furthest, Number.parseInt(s.id.split(':')[1]!, 10));
+        }
+        if (poison && req.segments.some((s) => s.id === 'f:2')) return {
+          ok: false, error: { code: 'PROVIDER_BAD_RESPONSE', message: 'synthetic isolated malformed response' },
+        };
+        return base.translate(req, signal);
+      },
+    };
+    const stores = memoryStores();
+    const first = await runTranslationJob({
+      ...baseCtx, batchSize: 40, maxBatchChars: 5_000, resilient: true, concurrency: 2, jobId: 'big', segments: input, provider, stores,
+      persistProgress: async (segments) => { persisted = segments.filter((s) => s.status === 'translated').length; },
+    });
+    expect(furthest).toBe(count);
+    expect(persisted).toBeGreaterThan(65_000);
+    expect(first).toMatchObject({ status: 'partial', stats: { deferredSegments: 1 } });
+    expect(first.segments[0]!.target.replaceAll('[pt-BR] ', '')).toBe(book);
+    expect(first.segments.filter((s) => s.status !== 'translated').map((s) => s.id)).toEqual(['f:2']);
+
+    poison = false;
+    const retry = counted(provider);
+    const resumed = await runTranslationJob({
+      ...baseCtx, batchSize: 40, maxBatchChars: 5_000, resilient: true, jobId: 'big-retry',
+      segments: first.segments, provider: retry.provider, stores,
+    });
+    expect(resumed.status).toBe('completed');
+    expect(retry.calls()).toBe(1);
+    expect(resumed.segments.every((s) => s.status === 'translated')).toBe(true);
+  }, 20_000);
+
+  it('reuses the completed pieces of a book after interruption', async () => {
+    const base = createMockProvider();
+    const input = [{ ...segs(1)[0]!, source: 'An ordinary paragraph.\n'.repeat(500), protectedTokens: Array(500).fill('\n') }];
+    const seen: string[] = [];
+    const provider: TranslationProvider = {
+      ...base,
+      async translate(req, signal) {
+        const id = req.segments[0]!.id;
+        seen.push(id);
+        if (seen.length === 2) return { ok: false, error: { code: 'PROVIDER_TIMEOUT', message: 'test timeout' } };
+        return base.translate(req, signal);
+      },
+    };
+    const stores = memoryStores();
+    const prior = await runTranslationJob({ ...baseCtx, maxBatchChars: 5_000, resilient: true, jobId: 'book', segments: input, provider, stores });
+    expect(prior.status).toBe('partial');
+    const retried = await runTranslationJob({ ...baseCtx, maxBatchChars: 5_000, resilient: true, jobId: 'book-retry', segments: input, provider, stores });
+    expect(retried.status).toBe('completed');
+    expect(seen.filter((id) => id.endsWith('#fragment:1'))).toHaveLength(1);
+    expect(retried.segments[0]!.target.replaceAll('[pt-BR] ', '')).toBe(input[0]!.source);
+  });
+
+  it('keeps protected edge line breaks when assembling fresh and cached book fragments', async () => {
+    const base = createMockProvider();
+    const source = 'A sign\r\n' + 'An ordinary paragraph with words. '.repeat(120);
+    const original = { ...segs(1)[0]!, source, protectedTokens: ['\r\n'] };
+    const provider: TranslationProvider = {
+      ...base,
+      async translate(req) {
+        const items = req.segments.map(({ id, source }) => ({
+          id,
+          target: source.includes('\r\n')
+            ? source.replace('\r\n', ' ').toUpperCase() + '\r\n'
+            : '  ' + source.toUpperCase() + '  ',
+        }));
+        return { ok: true, value: { batchId: req.batchId, items, model: 'mock-1' } };
+      },
+    };
+    const stores = memoryStores();
+    const job = { ...baseCtx, maxBatchChars: 256, segments: [original], provider, stores };
+    const first = await runTranslationJob({ ...job, jobId: 'book-fresh' });
+    const replay = counted(provider);
+    const fragmentCache: TranslationStores = {
+      ...stores,
+      cache: {
+        set: stores.cache.set,
+        get: (key) => {
+          const value = stores.cache.get(key);
+          // A blocked book can have cached fragments even when its assembled result was never cached.
+          if (value && JSON.parse(value).items[0].id.includes('#fragment:')) return value;
+          return undefined;
+        },
+      },
+    };
+    const second = await runTranslationJob({ ...job, jobId: 'book-cached', provider: replay.provider, stores: fragmentCache });
+    expect(first.status).toBe('completed');
+    expect(first.segments[0]!.target.match(/\r\n/g)).toEqual(['\r\n']);
+    expect(first.segments[0]!.target.trim().replace('\r\n', '')).toBe(source.replace('\r\n', ' ').toUpperCase().trim());
+    expect(second.segments[0]!.target).toBe(first.segments[0]!.target);
+    expect(replay.calls()).toBe(0);
+  });
+
+  it('stops sending batches when the provider repeatedly times out without producing anything', async () => {
+    const base = createMockProvider();
+    let requests = 0;
+    const provider: TranslationProvider = {
+      ...base,
+      async translate() {
+        requests++;
+        return { ok: false, error: { code: 'PROVIDER_TIMEOUT', message: 'offline' } };
+      },
+    };
+    const result = await runTranslationJob({
+      ...baseCtx, batchSize: 1, resilient: true, jobId: 'outage', segments: segs(1_000), provider, stores: memoryStores(),
+    });
+    expect(result).toMatchObject({ status: 'failed', error: { code: 'PROVIDER_TIMEOUT' } });
+    expect(requests).toBe(3);
+  });
+
   it('cache hit (different job, same content) does not call the provider', async () => {
     const stores = memoryStores();
     await runTranslationJob({ ...opts, jobId: 'a', segments: segs(4), provider: createMockProvider(), stores });

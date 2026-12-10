@@ -5,12 +5,13 @@ import { packagedTools, shouldUseMockCore } from '../src/main/tools.js';
 
 describe('packagedTools', () => {
   const res = join('/app', 'resources');
-  const all = new Set([join(res, 'bin', 'bf-patcher.exe'), join(res, 'bin', 'GenPat.exe'), join(res, 'bin', 'nsis', 'makensis.exe')]);
+  const all = new Set([join(res, 'bin', 'bf-patcher.exe'), join(res, 'bin', 'bf-unity', 'bf-unity.exe'), join(res, 'bin', 'GenPat.exe'), join(res, 'bin', 'nsis', 'makensis.exe')]);
 
   it('points to resources/bin when packaged', () => {
     expect(packagedTools(res, true, (p) => all.has(p))).toEqual({
       patcherExe: join(res, 'bin', 'bf-patcher.exe'),
       patcherBin: join(res, 'bin', 'bf-patcher.exe'),
+      unityBin: join(res, 'bin', 'bf-unity', 'bf-unity.exe'),
       genPat: join(res, 'bin', 'GenPat.exe'),
       makensis: join(res, 'bin', 'nsis', 'makensis.exe'),
     });

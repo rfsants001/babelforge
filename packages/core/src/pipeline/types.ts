@@ -11,6 +11,7 @@ import type {
   Result,
   StoreScanner,
   TranslationProvider,
+  ValidationContext,
 } from '@babelforge/contracts';
 import type { EngineDetectorRegistry } from '@babelforge/engine-detector';
 import type { JobStats } from '@babelforge/translation-engine';
@@ -36,6 +37,7 @@ export type StageName = (typeof STAGES)[number];
 
 /** External tools, injected as paths (never looked up inside the core except GenPat/makensis defaults on PATH). */
 export interface PipelineTools {
+  unityBin?: string;
   /** GenPat (VPatch generator). Default: found on PATH. */
   genPat?: string;
   /** makensis. Default: found on PATH. */
@@ -124,6 +126,8 @@ export interface InspectResult {
 }
 
 export interface Pipeline {
+  /** Adds the output constraints of the registered adapter for this project. */
+  validationContext(context: ValidationContext): ValidationContext;
   /** Runs `from..to` as one job. Never throws: failures come back as `{ ok:false, error }`. */
   run(req: PipelineRequest, opts?: RunOptions): Promise<Result<PipelineResult>>;
   /** Continues a failed/cancelled/interrupted job from the stage that did not complete. */

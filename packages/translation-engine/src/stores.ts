@@ -61,4 +61,6 @@ export type JobEvent =
       /** Segments re-prompted in this attempt. */
       pending: number;
     }
+  | { type: 'translation.progress'; jobId: string; ready: number; total: number; deferred: number }
+  | { type: 'provider.usage'; jobId: string; usage: Usage }
   | { type: 'job.progress'; jobId: string; done: number; total: number; fraction: number };

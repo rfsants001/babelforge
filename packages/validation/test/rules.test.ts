@@ -70,9 +70,24 @@ describe('line-breaks', () => {
 });
 
 describe('encoding', () => {
-  it('utf-8 aceita qualquer caractere e nem se aplica', () => {
-    expect(encodingRule.appliesTo(seg('a', 'ő 🎮'), ctx())).toBe(false);
+  it('aceita texto Unicode válido em UTF-8 e ignora arquivos sem codificação declarada', () => {
+    expect(encodingRule.check(seg('a', 'ő 🎮'), ctx())).toEqual([]);
     expect(encodingRule.appliesTo(seg('a', 'ő'), ctx({ targetEncoding: undefined }))).toBe(false);
+  });
+
+  it('uses the file encoding before the adapter default and checks its prepared output', () => {
+    const original = seg('An action.', 'Ac\u0327a\u0303o.');
+    const cp1252 = ctx({ targetEncoding: 'windows-1252', prepareExportTarget: (segment) => segment.target.normalize('NFC') });
+    expect(encodingRule.check(original, cp1252)).toEqual([]);
+    const utf8File = { ...original, target: '日本語 🎮', context: { ...original.context, targetEncoding: 'utf-8' as const } };
+    expect(encodingRule.check(utf8File, cp1252)).toEqual([]);
+    expect(encodingRule.check({ ...utf8File, target: '\uD800' }, cp1252)[0]).toMatchObject({
+      rule: 'encoding', severity: 'error', segmentId: original.id, message: expect.stringContaining('U+D800'),
+    });
+    expect(encodingRule.check({ ...original, target: 'Ação 🎮.' }, cp1252)[0]).toMatchObject({
+      rule: 'encoding', severity: 'error', segmentId: original.id, message: expect.stringContaining('U+1F3AE'),
+    });
+    expect(original.target).toBe('Ac\u0327a\u0303o.');
   });
 
   it('windows-1252 aceita acentos latinos e os mapeamentos 0x80..0x9F', () => {

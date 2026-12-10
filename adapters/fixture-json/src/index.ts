@@ -14,6 +14,7 @@ export const manifest: AdapterManifest = {
   stability: 'experimental',
   level: 'L2',
   formats: ['json'],
+  targetEncoding: 'utf-8',
   patchStrategies: ['binary-diff'],
   license: 'MIT',
 };

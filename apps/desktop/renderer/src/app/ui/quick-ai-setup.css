@@ -1,0 +1,13 @@
+.quick-ai, .quick-option { display: grid; gap: 10px; }
+.quick-ai p, .quick-ai h3 { margin: 0; }
+.quick-ai [role="status"]:empty { display: none; }
+.quick-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 12px; }
+.quick-option {
+  align-content: start;
+  padding: 14px;
+  background: var(--bf-bg);
+  border: 1px solid var(--bf-border);
+  border-radius: var(--bf-radius);
+}
+.quick-option .btn { justify-self: start; }
+.quick-option p { color: var(--bf-text-dim); }

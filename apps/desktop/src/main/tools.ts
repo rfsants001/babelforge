@@ -16,10 +16,12 @@ export function packagedTools(
   const bin = join(resourcesPath, 'bin');
   const pick = (p: string): string | undefined => (exists(p) ? p : undefined);
   const patcherExe = pick(join(bin, 'bf-patcher.exe'));
+  const unityBin = pick(join(bin, 'bf-unity', 'bf-unity.exe'));
   const genPat = pick(join(bin, 'GenPat.exe'));
   const makensis = pick(join(bin, 'nsis', 'makensis.exe'));
   return {
     ...(patcherExe ? { patcherExe, patcherBin: patcherExe } : {}),
+    ...(unityBin ? { unityBin } : {}),
     ...(genPat ? { genPat } : {}),
     ...(makensis ? { makensis } : {}),
   };

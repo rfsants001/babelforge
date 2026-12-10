@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { Evidence } from '@babelforge/contracts';
-import { Workbench } from '../core/workbench.service';
+import { TRANSLATION_TARGETS, Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { GameRemoval } from '../ui/game-removal';
 import { StateView } from '../ui/state-view';
@@ -17,6 +17,7 @@ export class Compatibility {
   protected readonly i18n = inject(I18nService);
   private readonly router = inject(Router);
 
+  protected readonly targetLanguages = TRANSLATION_TARGETS;
   protected readonly copied = signal(false);
   protected readonly unsupported = computed(() => {
     const code = this.wb.report().error ?? this.wb.report().data?.blockers[0]?.code;
@@ -59,7 +60,7 @@ export class Compatibility {
     if (g) void this.wb.inspect(g);
   }
 
-  protected async create(): Promise<void> {
-    if (await this.wb.createProject()) await this.router.navigate(['/projects']);
+  protected async create(target?: string): Promise<void> {
+    if (await this.wb.createProject(target)) await this.router.navigate(['/projects']);
   }
 }

@@ -8,7 +8,7 @@ import { PatchStrategyKindSchema } from './patch.js';
 import type { GameInstall } from './game.js';
 import type { ProjectManifest } from './project.js';
 import type { ExtractedSegment, Segment } from './segment.js';
-import { ValidationIssueSchema } from './validation.js';
+import { TargetEncodingSchema, ValidationIssueSchema } from './validation.js';
 
 export const AdapterManifestSchema = z.object({
   id: AdapterIdSchema,
@@ -18,11 +18,18 @@ export const AdapterManifestSchema = z.object({
   stability: StabilitySchema,
   level: SupportLevelSchema,
   formats: z.array(z.string()),
+  targetEncoding: TargetEncodingSchema.optional(),
   patchStrategies: z.array(PatchStrategyKindSchema),
   sidecar: z.object({ id: z.enum(['bf-unreal', 'bf-unity']), minVersion: SemverSchema }).optional(),
   license: SpdxSchema,
 });
 export type AdapterManifest = z.infer<typeof AdapterManifestSchema>;
+
+export const TextCoverageSchema = z.object({
+  kind: z.enum(['game-text', 'menu', 'mods', 'scripts', 'audio', 'images']),
+  status: z.enum(['included', 'missing', 'unsupported']),
+  segments: z.number().int().nonnegative().optional(),
+});
 
 export const CompatibilityReportSchema = z.object({
   gameId: GameIdSchema,
@@ -33,6 +40,7 @@ export const CompatibilityReportSchema = z.object({
   strategy: PatchStrategyKindSchema.nullable(),
   estimatedSegments: z.number().int().nonnegative().optional(),
   estimatedChars: z.number().int().nonnegative().optional(),
+  textCoverage: z.array(TextCoverageSchema).optional(),
   blockers: z.array(z.object({ code: BfErrorCodeSchema, message: z.string() })),
   warnings: z.array(z.string()),
 });
@@ -81,6 +89,8 @@ export interface Adapter {
   inspect(ctx: AdapterContext): Promise<CompatibilityReport>;
   /** Reads resources, returns segments with stable ids. Never writes to the game. */
   extract(ctx: AdapterContext): Promise<ExtractedSegment[]>;
+  /** Makes a target compatible with the file format without rewriting the project. */
+  prepareExportTarget?(segment: Segment): string;
   /** Applies translated/reviewed targets to copies under workDir/applied. */
   apply(ctx: AdapterContext, segments: Segment[]): Promise<ApplyResult>;
   /** Repackages into workDir/build. */

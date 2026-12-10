@@ -57,7 +57,7 @@ describe('AiSettings', () => {
       canStoreSecrets: true,
     });
     expect(await ai.defaultProvider()).toBeNull();
-    expect(await ai.providerConfig()).toEqual({});
+    expect((await ai.providerConfig()).cliAgents?.codex?.scratchRoot).toMatch(/agent-temp$/);
   });
 
   it('falls back to BF_OPENAI_* while nothing was saved', async () => {
@@ -75,7 +75,7 @@ describe('AiSettings', () => {
     const file = await readFile(join(dataDir, 'ai-settings.json'), 'utf8');
     expect(file).not.toContain('sk-secret');
     expect(secrets.data.get('openai-compatible')).toBe('sk-secret');
-    expect(changes.at(-1)).toEqual({ openaiCompatible: { baseUrl: 'https://api.example.com/v1', model: 'gpt-x', timeoutMs: 120_000, apiKey: 'sk-secret' } });
+    expect(changes.at(-1)).toMatchObject({ openaiCompatible: { baseUrl: 'https://api.example.com/v1', model: 'gpt-x', timeoutMs: 120_000, apiKey: 'sk-secret' } });
 
     // persistiu: uma instância nova lê o mesmo arquivo
     const again = new AiSettings({ dataDir, secrets });
@@ -107,6 +107,23 @@ describe('AiSettings', () => {
     const { ai } = setup();
     expect((await ai.save({ defaultProvider: 'claude-code' })).defaultProvider).toBe('claude-code');
     expect(await ai.defaultProvider()).toBe('claude-code');
+  });
+
+  it('persists separate CLI models, forwards them to the runtime and can reset to the default', async () => {
+    const { ai, dataDir, secrets } = setup();
+    await Promise.all([
+      ai.save({ cliModels: { codex: 'gpt-test' }, defaultProvider: 'codex' }),
+      ai.save({ cliModels: { 'claude-code': 'sonnet' } }),
+    ]);
+    const reopened = new AiSettings({ dataDir, secrets });
+    expect((await reopened.view()).cliModels).toEqual({ codex: 'gpt-test', 'claude-code': 'sonnet' });
+    expect((await reopened.providerConfig()).cliAgents).toMatchObject({
+      codex: { model: 'gpt-test', scratchRoot: join(dataDir, 'agent-temp') },
+      'claude-code': { model: 'sonnet', scratchRoot: join(dataDir, 'agent-temp') },
+    });
+    await reopened.save({ cliModels: { codex: null } });
+    expect((await reopened.providerConfig()).cliAgents?.codex?.model).toBeUndefined();
+    expect((await reopened.providerConfig()).cliAgents?.['claude-code']?.model).toBe('sonnet');
   });
 
   it('refuses a default server that does not exist and a key without a vault', async () => {

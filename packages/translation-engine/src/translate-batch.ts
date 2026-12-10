@@ -37,15 +37,19 @@ export function checkItems(req: TranslationRequest, items: { id: string }[]): st
   return undefined;
 }
 
+// Two splits are enough to reduce the standard CLI batch from 40 segments to 10.
+const TIMEOUT_SPLITS = 2;
+
 /**
- * Translates one batch. On PROVIDER_BAD_RESPONSE (format/ID errors) the batch is halved recursively
- * down to a single segment before giving up; any other error is returned as is.
+ * Splits batches on invalid output or timeouts. An invalid reply can be isolated to one segment.
+ * Timeout splits are bounded so a stalled service cannot generate a long series of requests.
  */
 export async function translateBatch(
   provider: TranslationProvider,
   batch: Pick<PlannedBatch, 'batchId' | 'segments' | 'request'>,
   ctx: RequestContext,
   signal?: AbortSignal,
+  retry: { timeoutSplits?: number; splitBadResponse?: boolean } = {},
 ): Promise<Result<TranslatedItems>> {
   const res = await provider.translate(batch.request, signal);
   let error = res.ok ? undefined : res.error;
@@ -64,21 +68,27 @@ export async function translateBatch(
     error = { code: 'PROVIDER_BAD_RESPONSE', message: problem };
   }
   if (!error) throw new Error('unreachable');
-  if (error.code !== 'PROVIDER_BAD_RESPONSE' || batch.segments.length <= 1) return { ok: false, error };
+  const timedOut = error.code === 'PROVIDER_TIMEOUT';
+  const timeoutSplits = retry.timeoutSplits ?? TIMEOUT_SPLITS;
+  const canSplit = (error.code === 'PROVIDER_BAD_RESPONSE' && retry.splitBadResponse !== false) || (timedOut && timeoutSplits > 0);
+  if (!canSplit || batch.segments.length <= 1) return { ok: false, error };
 
   const mid = Math.ceil(batch.segments.length / 2);
   const halves = [batch.segments.slice(0, mid), batch.segments.slice(mid)];
+  const originalInputs = new Map(batch.request.segments.map((segment) => [segment.id, segment]));
   const items: TranslatedItems['items'] = [];
   let usage: Usage | undefined;
   let model = '';
   for (const [i, segs] of halves.entries()) {
     if (signal?.aborted) return { ok: false, error: { code: 'CANCELLED', message: 'tradução cancelada' } };
     const batchId = `${batch.batchId}.${i}`;
+    const request = buildRequest(batchId, segs, ctx);
+    // Keep corrections attached to their original segments while narrowing contextual data to this half.
+    request.segments = request.segments.map((segment) => originalInputs.get(segment.id) ?? segment);
+    if (batch.request.previousTranslations) request.previousTranslations = batch.request.previousTranslations;
     const part = await translateBatch(
-      provider,
-      { batchId, segments: segs, request: buildRequest(batchId, segs, ctx) },
-      ctx,
-      signal,
+      provider, { batchId, segments: segs, request }, ctx, signal,
+      { ...retry, timeoutSplits: timedOut ? timeoutSplits - 1 : timeoutSplits },
     );
     if (!part.ok) return part;
     items.push(...part.value.items);
@@ -97,6 +107,9 @@ export function applyTargets(
   const byId = new Map(items.map((i) => [i.id, i.target]));
   return segments.map((s) => {
     const target = byId.get(s.id);
-    return target === undefined ? s : { ...s, target, status: 'translated', translatedBy };
+    if (target === undefined) return s;
+    const updated: Segment = { ...s, target, status: 'translated', translatedBy };
+    delete updated.issues;
+    return updated;
   });
 }

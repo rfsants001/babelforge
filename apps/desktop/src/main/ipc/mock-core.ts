@@ -259,6 +259,7 @@ export class MockCoreService {
       ok: true,
       value: {
         ...MOCK_AI,
+        ...(req.cliModels ? { cliModels: req.cliModels } : {}),
         endpoint: req.endpoint ? { baseUrl: req.endpoint.baseUrl, model: req.endpoint.model, hasApiKey: req.endpoint.apiKey !== undefined, local: true } : null,
         defaultProvider: req.defaultProvider ?? null,
       },

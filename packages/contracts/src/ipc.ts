@@ -48,6 +48,7 @@ export const GameRemovalInfoSchema = z.object({
   /** The app has a translation project (workspace) for this game. */
   hasProject: z.boolean(),
   projectName: z.string().optional(),
+  projectId: z.string().optional(),
   /** A Babelforge patch is installed in the game folder (bf-patcher receipt present). Removing does NOT uninstall it. */
   patchInstalled: z.boolean(),
   /** A job is running for the game's project: removal is refused until it ends. */
@@ -60,6 +61,14 @@ const HttpUrlSchema = z
   .max(500)
   .url()
   .refine((u) => /^https?:\/\//i.test(u), 'only http(s) URLs');
+
+export const CliModelSchema = z.string().trim().max(120)
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:\[[a-zA-Z0-9]+\])?$/);
+export const CliModelsSchema = z.object({
+  codex: CliModelSchema.nullable().optional(),
+  'claude-code': CliModelSchema.nullable().optional(),
+});
+export type CliModels = z.infer<typeof CliModelsSchema>;
 
 /** Translation AI choices, as the settings screen sees them. Never carries the API key itself. */
 export const AiSettingsViewSchema = z.object({
@@ -75,6 +84,7 @@ export const AiSettingsViewSchema = z.object({
     .nullable(),
   /** Provider new projects use; null = the person has not chosen yet. */
   defaultProvider: ProviderIdSchema.nullable(),
+  cliModels: CliModelsSchema.optional(),
   /** What the UI can offer. `cli-agent` uses the person's own logged-in CLI (Claude Code, Codex). */
   providers: z.array(z.object({ id: ProviderIdSchema, kind: z.enum(['endpoint', 'cli-agent']), configured: z.boolean() })),
   /** OS secure storage is available, so an API key can be saved. */
@@ -240,6 +250,7 @@ export const IpcChannels = {
         .nullable()
         .optional(),
       defaultProvider: ProviderIdSchema.nullable().optional(),
+      cliModels: CliModelsSchema.optional(),
     }),
     response: resultSchema(AiSettingsViewSchema),
   },

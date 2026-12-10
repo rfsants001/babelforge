@@ -1,5 +1,5 @@
 import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import type { SegmentStatus } from '@babelforge/contracts';
 import type { EditorSegment } from '../core/core.service';
 import { checkTarget, splitTokens } from '../core/segments';
@@ -146,7 +146,7 @@ export class Editor {
   protected readonly pageSize = PAGE_SIZE;
   private readonly pageIndex = signal(0);
   protected readonly status = signal<SegmentStatus | 'all' | 'ai-review'>('all');
-  protected readonly query = signal('');
+  protected readonly query = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('segment') ?? '');
   protected readonly editing = signal<string | null>(null);
   private readonly input = viewChild<ElementRef<HTMLTextAreaElement>>('editInput');
 
@@ -154,7 +154,7 @@ export class Editor {
     const st = this.status();
     const q = this.query().trim().toLowerCase();
     return this.wb.segments().filter(
-      (s) => (st === 'all' || (st === 'ai-review' ? Boolean(this.visibleReview(s)) : s.status === st)) && (q === '' || s.id.includes(q) || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
+      (s) => (st === 'all' || (st === 'ai-review' ? Boolean(this.visibleReview(s)) : s.status === st)) && (q === '' || s.id.toLowerCase().includes(q) || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
     );
   });
 

@@ -4,7 +4,7 @@
 
 **Translate game text with AI, review it, and build a Windows installer players can run offline.** Babelforge checks how much of a game it can handle before you start a project.
 
-[Install on Windows](#install-on-windows) · [How to use](#how-to-use) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+[Install on Windows](#install-on-windows) · [How to use](#how-to-use) · [Game coverage](#game-coverage) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
 ## Install on Windows
 
@@ -18,23 +18,39 @@ Babelforge is in early development and targets **Windows 10 and 11, x64**. Use a
 
 ## How to use
 
-1. **Add a game.** Select **Add game folder** on Home or in the Library. To try it with original demo data, choose `fixtures/fixture-game-json/game` from a source checkout.
-2. **Check compatibility.** Select **View report** on the game card. Read the detected engine, available translation coverage, and any blockers. Select **Create project** when the report allows it.
-3. **Choose the translation AI.** Open **Translation AI** from the sidebar. Set a default for new projects or choose an available provider under **This project's AI** in **Projects**.
-4. **Translate.** Add preferred terms in **Glossary** if needed. When the project shows **AI is ready**, select **Translate**. The progress card shows completed work and lets you pause, resume, or cancel.
-5. **Review.** Open **Editor** to check source and translated text, fix flagged segments, and save edits.
-6. **Export.** Open **Export installer**, enter the title, credits and license, then select **Generate installer** and choose an output folder.
+1. **Open Babelforge.** On first launch, browse the introduction or select **Skip introduction** to go straight to Home.
+2. **Add a game and check coverage.** Select **Add game folder**, then **View report** on the game card. The report shows the engine, the text resources the adapter found, and any blockers. To try the workflow with demo data, select `fixtures/fixture-game-json/game` from a source checkout.
+3. **Create a project.** Choose **Brazilian Portuguese**, **Spanish**, or **French** as the target language for English text. An existing translation project keeps its selected language when you reopen it.
+4. **Choose an AI and translate.** Select the provider under **This project's AI**. Add preferred terms in **Glossary** if needed. When the project shows **AI is ready**, select **Translate**. The progress card shows ready segments and reported input and output tokens. Restarting a translation reuses completed text and processes pending, changed, or blocked segments.
+5. **Review.** Open **Editor** to compare source and target text, fix flagged segments, and save edits.
+6. **Export.** Enter the title, credits, and license on **Export installer**. **Generate installer** checks placeholders, line breaks, and the destination file's encoding before it builds the patch. If a segment blocks export, open it from the error list in the Editor. After validation passes, choose the output folder.
 
 Use the menu button next to the Babelforge logo to switch to the compact icon sidebar. To remove a game from the Library, select **×** on its card and choose whether to keep or delete its translation project.
 
 ### Connect your translation AI
 
-- **Codex or Claude Code.** Install the CLI on Windows and sign in there, then choose it under **Translation AI**. The app checks whether the CLI is available on the same machine.
+- **Codex or Claude Code.** Choose the provider under **Translation AI**. Babelforge checks the Windows CLI and its sign-in status. Follow the setup prompts if the CLI or sign-in is missing. Enter a model name to override the CLI default.
 - **Local or OpenAI-compatible server.** Enter the server URL and model under **Translation AI**. For a local Ollama setup, use `http://localhost:11434/v1` and the exact model name shown by `ollama list`. Add an API key if your server requires one.
+
+## Game coverage
+
+The project percentage measures detected segments. Check the compatibility report for the formats the adapter can read and the types of content outside its coverage.
+
+| Adapter | Text it can extract and export |
+| --- | --- |
+| **Skyrim Classic** | Official English `.STRINGS`, `.DLSTRINGS`, and `.ILSTRINGS` tables, plus the separate menu dictionary when present. The adapter handles Windows-1252 game tables and the UTF-16 menu table. Mods that override descriptions, text embedded in Flash UI, scripts, images, and voices are outside this adapter's coverage. |
+| **Unity Mono and IL2CPP** | English text in supported localization catalogs and CSV TextAssets. Compatibility depends on the assets used by the game. |
+| **Fixture JSON** | The synthetic Fixture Quest game bundled with the source for local testing. |
+
+When updating a Skyrim translation, Babelforge can read the original files from the verified backup of its installed patch. To apply the newly generated translation installer, remove the previous translation through Windows **Installed apps** first.
 
 ## Screenshots
 
-Captured in the installed Windows app with the English UI. The demo uses synthetic Fixture Quest text and a local test provider.
+Captured in the Windows app. The project and editor screens use synthetic Fixture Quest text and a local test provider.
+
+### Introduction
+
+<img src="assets/readme/welcome.png" width="100%" alt="First-run introduction in Brazilian Portuguese, with the animated ASCII cartridge and a Skip introduction button." />
 
 ### Home
 
@@ -66,7 +82,7 @@ Captured in the installed Windows app with the English UI. The demo uses synthet
 
 ## Build from source
 
-Use **PowerShell on Windows x64**. Install Git for Windows, Node.js 24, Rust stable with the MSVC toolchain, and Visual Studio Build Tools with **Desktop development with C++**. For translation export and packaging, use an NSIS installation that includes **GenPat**. [Git](https://git-scm.com/install/windows) · [Node.js](https://nodejs.org/en/download) · [Rust](https://rustup.rs/) · [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio) · [NSIS](https://nsis.sourceforge.io/Download)
+Use **PowerShell on Windows x64**. Install Git for Windows, Node.js 24, Rust stable with the MSVC toolchain, the .NET 8 SDK, and Visual Studio Build Tools with **Desktop development with C++**. For translation export and packaging, use an NSIS installation that includes **GenPat**. [Git](https://git-scm.com/install/windows) · [Node.js](https://nodejs.org/en/download) · [Rust](https://rustup.rs/) · [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) · [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio) · [NSIS](https://nsis.sourceforge.io/Download)
 
 ### Clone and launch
 
@@ -78,6 +94,7 @@ npm install --global pnpm@12.23.0
 pnpm install --frozen-lockfile
 rustup target add x86_64-pc-windows-msvc
 cargo build --manifest-path sidecars/Cargo.toml --release --target x86_64-pc-windows-msvc -p bf-patcher
+dotnet publish sidecars/bf-unity -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o apps/desktop/resources/tools/bf-unity
 ```
 
 Set the tool paths before launching. Replace the NSIS folder below if you installed or extracted it elsewhere.
@@ -88,6 +105,7 @@ $env:BF_MAKENSIS = Join-Path $nsis 'makensis.exe'
 $env:BF_GENPAT = Join-Path $nsis 'Bin\GenPat.exe'
 $env:BF_PATCHER_EXE = (Resolve-Path 'sidecars\target\x86_64-pc-windows-msvc\release\bf-patcher.exe').Path
 $env:BF_PATCHER_BIN = $env:BF_PATCHER_EXE
+$env:BF_UNITY_BIN = (Resolve-Path 'apps\desktop\resources\tools\bf-unity\bf-unity.exe').Path
 pnpm dev:desktop
 ```
 

@@ -15,7 +15,9 @@ export interface RequestContext {
 export interface PlanOptions extends RequestContext {
   /** Default 40 (SECURITY T4: only the batch goes to the provider). */
   batchSize?: number;
-  /** When set, only these ids are planned (any status except blocked/orphaned is still required to be pending unless listed). */
+  /** Source and placeholder budget. An oversized segment is isolated for fragment translation. */
+  maxBatchChars?: number;
+  /** When set, only these ids are planned, regardless of their current status. */
   ids?: readonly string[];
 }
 
@@ -70,20 +72,34 @@ function batchIdFor(index: number, segments: readonly Segment[]): string {
   return `b${String(index + 1).padStart(4, '0')}-${hash}`;
 }
 
-/** Splits pending segments (untranslated | stale, or the requested ids) into batches. */
+/** Splits pending segments (untranslated, stale or blocked) into batches. */
 export function planBatches(segments: readonly Segment[], options: PlanOptions): PlannedBatch[] {
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
   if (!Number.isInteger(batchSize) || batchSize < 1) throw new RangeError('batchSize deve ser inteiro >= 1');
   const wanted = options.ids ? new Set(options.ids) : undefined;
   const pending = segments.filter((s) =>
-    wanted ? wanted.has(s.id) : s.status === 'untranslated' || s.status === 'stale',
+    wanted ? wanted.has(s.id) : s.status === 'untranslated' || s.status === 'stale' || s.status === 'blocked',
   );
   const batches: PlannedBatch[] = [];
-  for (let i = 0; i < pending.length; i += batchSize) {
-    const chunk = pending.slice(i, i + batchSize);
+  const budget = options.maxBatchChars ?? Infinity;
+  let chunk: Segment[] = [];
+  let chars = 0;
+  const flush = () => {
+    if (!chunk.length) return;
     const index = batches.length;
     const batchId = batchIdFor(index, chunk);
     batches.push({ batchId, index, segments: chunk, request: buildRequest(batchId, chunk, options) });
+    chunk = [];
+    chars = 0;
+  };
+  for (const segment of pending) {
+    const size = segment.source.length + segment.protectedTokens.reduce((n, token) => n + token.length, 0) + 100;
+    const oversized = segment.source.length > Math.floor(budget / 2);
+    if (oversized || chunk.length >= batchSize || chars + size > budget) flush();
+    chunk.push(segment);
+    chars += size;
+    if (oversized) flush();
   }
+  flush();
   return batches;
 }

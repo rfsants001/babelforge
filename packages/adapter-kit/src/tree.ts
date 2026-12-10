@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir, readFile, realpath } from 'node:fs/promises';
+import { isAbsolute, join, relative, sep } from 'node:path';
 
 /** Relative POSIX paths of all regular files under `dir`, sorted. Missing dir -> []. */
 export async function listFiles(dir: string, rel = ''): Promise<string[]> {
@@ -28,4 +28,15 @@ export async function hashTree(dir: string): Promise<string> {
     h.update(createHash('sha256').update(await readFile(join(dir, f))).digest());
   }
   return h.digest('hex');
+}
+
+/** Pipeline output must stay in a workspace disjoint from the game, including resolved links. */
+export async function checkedWorkDir(gameDir: string, workDir: string): Promise<string> {
+  const [game, work] = await Promise.all([realpath(gameDir), realpath(workDir)]);
+  const outside = (parent: string, child: string) => {
+    const path = relative(parent, child);
+    return path === '..' || path.startsWith('..' + sep) || isAbsolute(path);
+  };
+  if (!outside(game, work) || !outside(work, game)) throw new Error('Workspace overlaps the installed game');
+  return work;
 }

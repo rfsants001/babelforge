@@ -5,7 +5,7 @@ import { applyTargets, planBatches, translateBatch } from '../src/index.js';
 import { baseCtx, seg, segs } from './helpers.js';
 
 describe('planBatches', () => {
-  it('uses batch size 40 by default and only plans untranslated|stale', () => {
+  it('uses batch size 40 by default and plans untranslated, stale and blocked', () => {
     const all = [
       ...segs(85),
       seg(100, { status: 'translated' }),
@@ -14,8 +14,8 @@ describe('planBatches', () => {
       seg(103, { status: 'stale' }),
     ];
     const batches = planBatches(all, baseCtx);
-    expect(batches.map((b) => b.segments.length)).toEqual([40, 40, 6]);
-    expect(batches[2]!.segments.at(-1)!.id).toBe('f:103');
+    expect(batches.map((b) => b.segments.length)).toEqual([40, 40, 7]);
+    expect(batches[2]!.segments.map((segment) => segment.status)).toContain('blocked');
     expect(new Set(batches.map((b) => b.batchId)).size).toBe(3);
     expect(batches[0]!.request.batchId).toBe(batches[0]!.batchId);
   });
@@ -123,6 +123,38 @@ describe('translateBatch', () => {
     };
     const res = await translateBatch(lax, batch!, baseCtx);
     expect(res.ok).toBe(true);
+  });
+
+  it('retries timed-out batches with smaller portions and stops when the service stalls', async () => {
+    const base = createMockProvider();
+    const sizes: number[] = [];
+    const timedProvider = (limit: number): TranslationProvider => ({
+      ...base,
+      async translate(req, signal) {
+        sizes.push(req.segments.length);
+        if (req.segments.length > limit) return { ok: false, error: { code: 'PROVIDER_TIMEOUT', message: 'timeout' } };
+        return base.translate(req, signal);
+      },
+    });
+    const [batch] = planBatches(segs(40), baseCtx);
+    const correction = { previousAttempt: 'bad target', issues: ['token lost'] };
+    batch!.request.segments[0]!.correction = correction;
+    let firstInput: TranslationRequest['segments'][number] | undefined;
+    const provider = timedProvider(20);
+    const translate = provider.translate;
+    provider.translate = async (request, signal) => {
+      if (request.segments.length === 20 && request.segments[0]?.id === batch!.request.segments[0]?.id) firstInput = request.segments[0];
+      return translate(request, signal);
+    };
+    const split = await translateBatch(provider, batch!, baseCtx);
+    expect(firstInput?.correction).toEqual(correction);
+    expect(split.ok && split.value.items).toHaveLength(40);
+    expect(sizes).toEqual([40, 20, 20]);
+
+    sizes.length = 0;
+    const unavailable = await translateBatch(timedProvider(0), batch!, baseCtx);
+    expect(unavailable).toMatchObject({ ok: false, error: { code: 'PROVIDER_TIMEOUT' } });
+    expect(sizes).toEqual([40, 20, 10]);
   });
 
   it('does not bisect other errors', async () => {

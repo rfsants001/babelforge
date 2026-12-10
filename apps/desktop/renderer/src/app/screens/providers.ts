@@ -3,11 +3,13 @@ import type { AiSettingsView } from '../core/core.service';
 import { BfFailure, CoreService } from '../core/core.service';
 import type { ErrorKey } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
+import { OLLAMA_URL, QuickAiSetup } from '../ui/quick-ai-setup';
 
-type Choice = 'local' | 'claude-code' | 'codex' | 'cloud';
+type CliChoice = 'claude-code' | 'codex';
+type Choice = 'local' | CliChoice | 'cloud';
 
 const PRESETS = [
-  { id: 'ollama', url: 'http://localhost:11434/v1' },
+  { id: 'ollama', url: OLLAMA_URL },
   { id: 'lmstudio', url: 'http://localhost:1234/v1' },
 ] as const;
 
@@ -15,6 +17,7 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
 
 @Component({
   selector: 'bf-providers',
+  imports: [QuickAiSetup],
   template: `
     <header class="page-head work-header">
       <div>
@@ -29,8 +32,14 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
         <p class="reason providers-message" role="alert">{{ i18n.t('error.' + code) }}</p>
       }
     } @else {
+      @if (view(); as settings) {
+        <div class="panel providers-panel quick-panel">
+          <bf-quick-ai-setup [settings]="settings" [disabled]="saving() || testing() || fetching()"
+                             (applyingChange)="quickApplying.set($event)" (configured)="load()" />
+        </div>
+      }
       <form class="panel providers-panel" (submit)="$event.preventDefault(); save()">
-        <fieldset class="choices">
+        <fieldset class="choices" [disabled]="quickApplying()">
           <legend><h2>{{ i18n.t('ai.choose') }}</h2></legend>
 
           <label class="choice">
@@ -99,8 +108,22 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
             <input type="radio" name="ai-choice" value="codex" [checked]="choice() === 'codex'" (change)="choice.set('codex')" />
             <span><strong>{{ i18n.t('ai.codex.title') }}</strong></span>
           </label>
-          @if (choice() === 'claude-code' || choice() === 'codex') {
-            <p class="dim sub-fields">{{ i18n.t('ai.cli.note') }}</p>
+          @if (cliChoice(); as cli) {
+            <div class="sub-fields">
+              <p class="dim">{{ i18n.t('ai.cli.note') }}</p>
+              <div class="field">
+                <label for="ai-cli-model">{{ i18n.t('ai.model') }}</label>
+                <input id="ai-cli-model" class="input" autocomplete="off" maxlength="120"
+                       [attr.list]="cli === 'claude-code' ? 'claude-model-aliases' : null"
+                       [value]="cliModels()[cli]" [placeholder]="i18n.t('ai.cli.defaultModel')"
+                       aria-describedby="ai-cli-model-hint"
+                       (input)="setCliModel(cli, $any($event.target).value)" />
+                <datalist id="claude-model-aliases">
+                  <option value="sonnet"></option><option value="haiku"></option><option value="opus"></option>
+                </datalist>
+                <p class="dim" id="ai-cli-model-hint">{{ i18n.t('ai.cli.modelHint') }}</p>
+              </div>
+            </div>
           }
 
           <label class="choice">
@@ -149,8 +172,8 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
         </fieldset>
 
         <div class="cta-row">
-          <button type="submit" class="btn primary" [disabled]="!valid() || saving()">{{ i18n.t(saving() ? 'ai.saving' : 'ai.save') }}</button>
-          <button type="button" class="btn" [disabled]="testing() || saving()" (click)="check()">{{ i18n.t(testing() ? 'ai.testing' : 'ai.test') }}</button>
+          <button type="submit" class="btn primary" [disabled]="!valid() || saving() || quickApplying()">{{ i18n.t(saving() ? 'ai.saving' : 'ai.save') }}</button>
+          <button type="button" class="btn" [disabled]="testing() || saving() || quickApplying()" (click)="check()">{{ i18n.t(testing() ? 'ai.testing' : 'ai.test') }}</button>
         </div>
         <div role="status" aria-live="polite" class="result">
           @if (message(); as m) {
@@ -168,6 +191,7 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
     legend { padding: 0; }
     legend h2 { margin: 0 0 6px; }
     .providers-panel, .providers-message { margin-inline: var(--bf-page-inset); }
+    .quick-panel { margin-block-end: var(--bf-stack-gap); }
     .providers-panel { max-width: 54rem; padding: clamp(14px, 2.6vw, 24px); }
     .choice {
       display: flex;
@@ -201,6 +225,11 @@ export class Providers {
   protected readonly preset = signal<string>('ollama');
   protected readonly cloudUrl = signal('');
   protected readonly model = signal('');
+  protected readonly cliModels = signal<Record<CliChoice, string>>({ codex: '', 'claude-code': '' });
+  protected readonly cliChoice = computed(() => {
+    const choice = this.choice();
+    return choice === 'codex' || choice === 'claude-code' ? choice : null;
+  });
   protected readonly apiKey = signal('');
   protected readonly showKey = signal(false);
   protected readonly models = signal<string[]>([]);
@@ -208,6 +237,7 @@ export class Providers {
   protected readonly modelsFetched = signal(false);
   protected readonly modelsFailed = signal(false);
   protected readonly saving = signal(false);
+  protected readonly quickApplying = signal(false);
   protected readonly testing = signal(false);
   protected readonly message = signal('');
   protected readonly error = signal<ErrorKey | null>(null);
@@ -222,10 +252,11 @@ export class Providers {
     void this.load();
   }
 
-  private async load(): Promise<void> {
+  protected async load(): Promise<void> {
     try {
       const view = await this.core.aiSettings();
       this.view.set(view);
+      this.cliModels.set({ codex: view.cliModels?.codex ?? '', 'claude-code': view.cliModels?.['claude-code'] ?? '' });
       const ep = view.endpoint;
       if (ep) {
         this.model.set(ep.model);
@@ -245,6 +276,10 @@ export class Providers {
 
   private code(e: unknown): ErrorKey {
     return e instanceof BfFailure ? e.error.code : 'UNKNOWN';
+  }
+
+  protected setCliModel(cli: CliChoice, model: string): void {
+    this.cliModels.update((models) => ({ ...models, [cli]: model }));
   }
 
   protected onPreset(id: string): void {
@@ -286,7 +321,12 @@ export class Providers {
       const endpoint = this.isEndpoint()
         ? { baseUrl: this.baseUrl(), model: this.model().trim(), ...(this.choice() === 'cloud' && key && this.view()?.canStoreSecrets ? { apiKey: key } : {}) }
         : undefined;
-      const view = await this.core.saveAiSettings({ ...(endpoint ? { endpoint } : {}), defaultProvider: this.providerId() });
+      const cli = this.cliChoice();
+      const view = await this.core.saveAiSettings({
+        ...(endpoint ? { endpoint } : {}),
+        ...(cli ? { cliModels: { [cli]: this.cliModels()[cli].trim() || null } } : {}),
+        defaultProvider: this.providerId(),
+      });
       this.view.set(view);
       this.apiKey.set('');
       await this.runCheck(this.i18n.t('ai.saved') + ' ');

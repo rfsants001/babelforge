@@ -45,6 +45,8 @@ export interface BuildPatchOptions {
   meta: PatchMeta;
   /** Path to GenPat; defaults to the one found on PATH. */
   genPat?: string;
+  /** Resolves pristine source files when updating a patch that is already installed. */
+  originalFile?: (relative: string) => Promise<string | null>;
 }
 
 export interface BuildPatchResult {
@@ -85,7 +87,9 @@ function readme(meta: PatchMeta): string {
 export async function buildPatch(opts: BuildPatchOptions): Promise<BuildPatchResult> {
   const { installDir, buildDir, outFile, meta } = opts;
   const genPat = await locateGenPat(opts.genPat);
-  const anchor = await readIfExists(join(installDir, ...meta.game.anchorFile.split('/')));
+  const originalFile = (rel: string) => opts.originalFile ? opts.originalFile(rel) : Promise.resolve(join(installDir, ...rel.split('/')));
+  const anchorPath = await originalFile(meta.game.anchorFile);
+  const anchor = anchorPath === null ? null : await readIfExists(anchorPath);
   if (!anchor) {
     throw new PatchBuilderError('BUILD_FAILED', `anchor file not found in install dir: ${meta.game.anchorFile}`);
   }
@@ -97,7 +101,8 @@ export async function buildPatch(opts: BuildPatchOptions): Promise<BuildPatchRes
   try {
     for (const rel of await listFilesStrict(buildDir)) {
       const built = await readFile(join(buildDir, ...rel.split('/')));
-      const original = await readIfExists(join(installDir, ...rel.split('/')));
+      const sourcePath = await originalFile(rel);
+      const original = sourcePath === null ? null : await readIfExists(sourcePath);
       const idx = String(operations.length + 1).padStart(4, '0');
       if (original === null) {
         const payload = `payload/${idx}.bin`;
@@ -109,7 +114,7 @@ export async function buildPatch(opts: BuildPatchOptions): Promise<BuildPatchRes
       } else {
         const payload = `payload/${idx}.pat`;
         const patFile = join(tmp, `${idx}.pat`);
-        await generateVPatch(genPat, join(installDir, ...rel.split('/')), join(buildDir, ...rel.split('/')), patFile);
+        await generateVPatch(genPat, sourcePath!, join(buildDir, ...rel.split('/')), patFile);
         files.set(payload, await readFile(patFile));
         operations.push({ op: 'diff', path: rel, sourceHash: sha256(original), targetHash: sha256(built), payload });
         counts.diff++;

@@ -1,0 +1,49 @@
+<main class="opening" aria-labelledby="welcome-title">
+  <header class="masthead">
+    <span class="brand"><span class="brand-mark" aria-hidden="true">B</span>{{ i18n.t('app.name') }}</span>
+    <button type="button" class="skip-intro" (click)="dismiss.emit()">{{ i18n.t('welcome.skip') }}</button>
+  </header>
+
+  <div class="body">
+    @let stage = stages[slide()];
+    <div #stageContent class="stage" [class.intro]="stage === 'intro'">
+      <div class="copy">
+        <h1 id="welcome-title" #title tabindex="-1" aria-describedby="welcome-description">{{ i18n.t('welcome.' + stage + '.title') }}
+          @if (stage === 'intro') { <span>{{ i18n.t('welcome.intro.accent') }}</span> }
+        </h1>
+        <p id="welcome-description">{{ i18n.t('welcome.' + stage + '.description') }}</p>
+      </div>
+
+      @switch (stage) {
+        @case ('intro') { <bf-welcome-cartridge /> }
+        @case ('compare') { <bf-welcome-comparison /> }
+        @case ('workflow') {
+          <ol class="workflow">
+            @for (step of steps; track step; let index = $index) {
+              <li>
+                <span class="step-index" aria-hidden="true">0{{ index + 1 }}</span>
+                <div><h2>{{ i18n.t('welcome.' + step + '.title') }}</h2><p>{{ i18n.t('welcome.' + step + '.description') }}</p></div>
+              </li>
+            }
+          </ol>
+        }
+      }
+    </div>
+
+    <footer class="controls">
+      <nav class="markers" [attr.aria-label]="i18n.t('welcome.navigation')">
+        @for (item of stages; track item; let index = $index) {
+          <button type="button" [class.current]="index === slide()" [attr.aria-current]="index === slide() ? 'step' : null"
+                  [attr.aria-label]="i18n.t('welcome.marker', { index: index + 1, total: stages.length }) + ' — ' + i18n.t('welcome.' + item + '.title')"
+                  (click)="goTo(index)"><span aria-hidden="true"></span></button>
+        }
+      </nav>
+      <div class="actions">
+        @if (slide() > 0) { <button type="button" class="btn" (click)="goTo(slide() - 1)">{{ i18n.t('welcome.back') }}</button> }
+        <button type="button" class="btn primary" (click)="next()">
+          {{ i18n.t(slide() === stages.length - 1 ? 'welcome.start' : 'welcome.next') }} <span aria-hidden="true">→</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+</main>

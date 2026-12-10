@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Sha256Schema } from './base.js';
-import { ValidationIssueSchema } from './validation.js';
+import { TargetEncodingSchema, ValidationIssueSchema } from './validation.js';
 
 export const SegmentStatusSchema = z.enum([
   'untranslated', 'draft', 'translated', 'reviewed', 'blocked', 'stale', 'orphaned',
@@ -13,6 +13,8 @@ export type TokenProfile = z.infer<typeof TokenProfileSchema>;
 export const SegmentContextSchema = z.object({
   file: z.string(), // relative to installDir
   key: z.string().optional(),
+  /** Overrides the adapter default for this source file. */
+  targetEncoding: TargetEncodingSchema.optional(),
   speaker: z.string().optional(),
   scene: z.string().optional(),
   maxLength: z.number().int().positive().optional(),

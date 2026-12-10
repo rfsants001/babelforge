@@ -70,6 +70,7 @@ test.beforeAll(async () => {
   }, [gameDir]);
 
   page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Pular introdução', exact: true }).click();
   page.on('console', (m) => {
     if (m.type() === 'error') consoleErrors.push(`console.error: ${m.text()}`);
   });

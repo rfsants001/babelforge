@@ -1,9 +1,10 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { ProviderIdSchema, type AiSettingsView, type IpcRequest } from '@babelforge/contracts';
+import { CliModelsSchema, ProviderIdSchema, type AiSettingsView, type IpcRequest } from '@babelforge/contracts';
 import { DEFAULT_BASE_URL, isLocalBaseUrl } from '@babelforge/provider-openai-compatible';
-import type { ProviderConfig } from '@babelforge/runtime';
+import { CLI_AGENT_TIMEOUT_MS, type ProviderConfig } from '@babelforge/runtime';
 import { z } from 'zod';
+import { findWindowsCodex } from './windows-codex.js';
 
 /** Id de provider que aponta para o servidor OpenAI-compatível configurado. */
 export const ENDPOINT_PROVIDER_ID = 'openai-compatible';
@@ -18,6 +19,7 @@ const FileSchema = z.object({
   version: z.literal(1),
   endpoint: z.object({ baseUrl: z.string().min(1), model: z.string().min(1) }).nullable(),
   defaultProvider: ProviderIdSchema.nullable(),
+  cliModels: CliModelsSchema.optional(),
 });
 type SettingsFile = z.infer<typeof FileSchema>;
 
@@ -58,6 +60,7 @@ const trimSlash = (u: string): string => u.replace(/\/+$/, '');
  */
 export class AiSettings {
   private cached: SettingsFile | undefined;
+  private saving = Promise.resolve();
 
   constructor(private readonly o: AiSettingsOptions) {}
 
@@ -97,6 +100,7 @@ export class AiSettings {
     return {
       endpoint: s.endpoint ? { ...s.endpoint, hasApiKey, local: isLocalBaseUrl(s.endpoint.baseUrl) } : null,
       defaultProvider: s.defaultProvider,
+      ...(s.cliModels ? { cliModels: s.cliModels } : {}),
       providers: [
         { id: ENDPOINT_PROVIDER_ID, kind: 'endpoint', configured: s.endpoint !== null },
         ...CLI_AGENT_IDS.map((id) => ({ id, kind: 'cli-agent' as const, configured: true })),
@@ -111,7 +115,13 @@ export class AiSettings {
     return s.defaultProvider ?? (s.endpoint ? ENDPOINT_PROVIDER_ID : null);
   }
 
-  async save(req: IpcRequest<'settings.ai.save'>): Promise<AiSettingsView> {
+  save(req: IpcRequest<'settings.ai.save'>): Promise<AiSettingsView> {
+    const result = this.saving.then(() => this.persist(req));
+    this.saving = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private async persist(req: IpcRequest<'settings.ai.save'>): Promise<AiSettingsView> {
     const cur = await this.load();
     const next: SettingsFile = { ...cur };
     if (req.endpoint === null) {
@@ -138,6 +148,7 @@ export class AiSettings {
       }
       next.defaultProvider = req.defaultProvider;
     }
+    if (req.cliModels) next.cliModels = { ...cur.cliModels, ...req.cliModels };
     await this.write(next);
     this.o.onChange?.(await this.providerConfig());
     return this.view();
@@ -146,9 +157,22 @@ export class AiSettings {
   /** Config do runtime: servidor + key do cofre (se houver). */
   async providerConfig(): Promise<ProviderConfig> {
     const s = await this.load();
-    if (!s.endpoint) return {};
+    const codex = process.platform === 'win32' && findWindowsCodex(this.o.env ?? process.env);
+    const scratchRoot = join(this.o.dataDir, 'agent-temp');
+    const agent = (id: (typeof CLI_AGENT_IDS)[number]) => {
+      const model = s.cliModels?.[id];
+      return { scratchRoot, timeoutMs: CLI_AGENT_TIMEOUT_MS, ...(model ? { model } : {}) };
+    };
+    const cli: ProviderConfig = {
+      cliAgents: {
+        codex: { ...agent('codex'), ...(codex ? { bin: codex } : {}) },
+        'claude-code': agent('claude-code'),
+      },
+    };
+    if (!s.endpoint) return cli;
     const apiKey = await this.o.secrets.get(ENDPOINT_SECRET).catch(() => undefined);
     return {
+      ...cli,
       openaiCompatible: { baseUrl: s.endpoint.baseUrl, model: s.endpoint.model, timeoutMs: ENDPOINT_TIMEOUT_MS, ...(apiKey ? { apiKey } : {}) },
     };
   }

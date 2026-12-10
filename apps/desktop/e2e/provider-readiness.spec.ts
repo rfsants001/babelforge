@@ -44,6 +44,7 @@ async function openProject(baseUrl: string): Promise<{ app: ElectronApplication;
     dialog.showOpenDialog = (() => Promise.resolve({ canceled: false, filePaths: [dir] })) as typeof dialog.showOpenDialog;
   }, gameDir);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Pular introdução', exact: true }).click();
   await page.getByRole('button', { name: 'Adicionar pasta' }).click();
   await page.getByRole('button', { name: 'Adicionar', exact: true }).click();
   await page.getByRole('button', { name: 'Ver relatório' }).click();

@@ -101,3 +101,8 @@ describe('compareProtectedTokens', () => {
     expect(compareProtectedTokens('a\\nb', 'a\nb').ok).toBe(false);
   });
 });
+
+it('does not read natural-language percentages as printf placeholders', () => {
+  expect(extractProtectedTokens('12% said yes, 8% disseram não.')).toEqual([]);
+  expect(extractProtectedTokens('Remaining: % d, score=%04d, player=%sName')).toEqual(['% d', '%04d', '%s']);
+});

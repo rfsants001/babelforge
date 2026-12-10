@@ -90,6 +90,13 @@ export class MockCoreService extends CoreService {
     await this.enter('inspect');
     return gameId === 'gog:2048' ? BLOCKED_REPORT : { ...OK_REPORT, gameId };
   }
+  async openProject(projectId: string): Promise<ProjectManifest> {
+    const manifest = await this.createProject({
+      gameId: 'steam:1000001', adapterId: 'fixture-json', name: 'Fixture PT-BR',
+      sourceLang: 'en', targetLang: 'pt-BR', providerChain: [this.ai.defaultProvider ?? 'ollama'],
+    });
+    return { ...manifest, id: projectId };
+  }
   async createProject(req: NewProject): Promise<ProjectManifest> {
     await this.enter('createProject');
     return {
@@ -173,6 +180,7 @@ export class MockCoreService extends CoreService {
     this.ai = {
       ...this.ai,
       endpoint,
+      ...(req.cliModels ? { cliModels: { ...this.ai.cliModels, ...req.cliModels } } : {}),
       defaultProvider: req.defaultProvider === undefined ? this.ai.defaultProvider : req.defaultProvider,
       providers: this.ai.providers.map((p) => (p.kind === 'endpoint' ? { ...p, configured: endpoint !== null } : p)),
     };

@@ -1,0 +1,53 @@
+<section class="quick-ai" [attr.aria-label]="i18n.t('ai.quick.title')">
+  <div class="actions">
+    <button type="button" class="btn" [disabled]="disabled() || detecting() || applying()" (click)="detect()">
+      {{ i18n.t(detecting() ? 'ai.quick.detecting' : result() ? 'ai.quick.retry' : 'ai.quick.title') }}
+    </button>
+  </div>
+  <div role="status" aria-live="polite">
+    @if (detecting()) { <p>{{ i18n.t('ai.quick.detectingHint') }}</p> }
+    @if (applied()) { <p>{{ i18n.t('ai.quick.applied', { provider: applied() }) }}</p> }
+  </div>
+  @if (result(); as detected) {
+    @if (!detecting() && !applied()) {
+      <div class="quick-options">
+        <div class="quick-option">
+          <h3>Ollama</h3>
+          @if (detected.models?.length) {
+            @if (usingOtherEndpoint()) {
+              <p>{{ i18n.t('ai.quick.endpointConfigured') }}</p>
+            } @else {
+              <div class="field">
+                <label [attr.for]="projectId() ? 'quick-project-model' : 'quick-default-model'">{{ i18n.t('ai.quick.localModel') }}</label>
+                <select #localModel [id]="projectId() ? 'quick-project-model' : 'quick-default-model'" [disabled]="applying() || disabled()">
+                  @for (model of detected.models; track model) { <option [value]="model">{{ model }}</option> }
+                </select>
+                <button type="button" class="btn" [disabled]="applying() || disabled()" (click)="apply('openai-compatible', localModel.value)">{{ i18n.t('ai.quick.useOllama') }}</button>
+              </div>
+            }
+          } @else if (detected.models === null) {
+            <p>{{ i18n.t('ai.quick.ollamaOffline') }}</p>
+          } @else {
+            <p>{{ i18n.t('ai.quick.noModel') }} <code>ollama pull qwen2.5:7b</code></p>
+          }
+        </div>
+        @for (agent of agents; track agent.id) {
+          <div class="quick-option">
+            <h3>{{ agent.name }}</h3>
+            @if (detected.available.includes(agent.id)) {
+              <p>{{ i18n.t('ai.quick.cliFound') }} <code>{{ agent.login }}</code></p>
+              <button type="button" class="btn" [disabled]="applying() || disabled()" (click)="apply(agent.id)">
+                {{ i18n.t('ai.quick.useCli', { provider: agent.name }) }}
+              </button>
+            } @else {
+              <p>{{ i18n.t('ai.quick.cliMissing', { provider: agent.name }) }} <code>{{ agent.login }}</code></p>
+            }
+          </div>
+        }
+      </div>
+    }
+  }
+  @if (error(); as code) {
+    <p class="reason" role="alert">{{ i18n.t('error.' + code) }}</p>
+  }
+</section>

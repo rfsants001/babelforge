@@ -24,6 +24,18 @@ export const SafeRelativePathSchema = z.string().min(1).superRefine((p, ctx) => 
   if (/[<>"|?*\x00-\x1f]/.test(p)) fail('character invalid on Windows');
 });
 
+export const InstalledPatchFilesSchema = z.object({
+  receiptVersion: z.literal(1),
+  patchId: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/),
+  files: z.array(z.object({
+    path: SafeRelativePathSchema,
+    op: z.enum(['diff', 'add', 'remove-added']),
+    before: Sha256Schema.optional(),
+    after: Sha256Schema.optional(),
+    backup: z.string().regex(/^files\/[0-9]+$/).optional(),
+  })),
+});
+
 export const PatchOperationSchema = z.object({
   op: z.enum(['diff', 'add', 'remove-added']),
   path: SafeRelativePathSchema,

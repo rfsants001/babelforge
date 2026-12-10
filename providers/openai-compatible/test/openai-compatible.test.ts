@@ -134,10 +134,10 @@ describe('openai-compatible: translate', () => {
     expect(await p.translate(req)).toMatchObject({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE' } });
   });
 
-  it('maps timeout and connection refusal to PROVIDER_UNAVAILABLE', async () => {
+  it('distinguishes a timeout from a refused connection', async () => {
     const baseUrl = await serve(() => { /* never answers */ });
     const slow = createOpenAICompatibleProvider({ baseUrl, model: 'm', timeoutMs: 80 });
-    expect(await slow.translate(req)).toMatchObject({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE' } });
+    expect(await slow.translate(req)).toMatchObject({ ok: false, error: { code: 'PROVIDER_TIMEOUT' } });
     const refused = createOpenAICompatibleProvider({ baseUrl: 'http://127.0.0.1:1/v1', model: 'm', timeoutMs: 1000 });
     expect(await refused.translate(req)).toMatchObject({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE' } });
   });

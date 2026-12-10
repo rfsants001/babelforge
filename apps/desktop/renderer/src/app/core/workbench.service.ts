@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import type { BfErrorCode, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentStatus } from '@babelforge/contracts';
-import { BfFailure, CoreService, type EditorSegment, type InstallerMeta, type ProjectSettings } from './core.service';
+import type { BfErrorCode, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentStatus, ValidationIssue } from '@babelforge/contracts';
+import { BfFailure, CoreService, type EditorSegment, type GameRemovalInfo, type InstallerMeta, type ProjectSettings } from './core.service';
 
 export type ErrorKey = BfErrorCode | 'UNKNOWN';
 export type Phase = 'idle' | 'loading' | 'ready' | 'error';
@@ -15,7 +15,7 @@ export interface LogLine {
   params: Record<string, string | number>;
 }
 
-export type JobState = 'running' | 'paused' | 'finished' | 'failed' | 'cancelled';
+export type JobState = 'running' | 'paused' | 'finished' | 'partial' | 'failed' | 'cancelled';
 export interface JobView {
   id: string;
   kind: string;
@@ -23,10 +23,22 @@ export interface JobView {
   progress: number;
   stage?: string;
   batches: number;
-  tokensIn: number;
-  tokensOut: number;
+  tokensIn?: number;
+  tokensOut?: number;
+  costUsd?: number;
+  providerId?: string;
+  tempFolderBusy?: boolean;
+  coverage?: { ready: number; total: number; deferred: number };
   error?: ErrorKey;
 }
+
+export const TRANSLATION_TARGETS = ['pt-BR', 'es', 'fr'] as const;
+export type TranslationTarget = (typeof TRANSLATION_TARGETS)[number];
+
+type ExistingProject =
+  | { phase: 'loading' }
+  | { phase: 'error'; error: ErrorKey }
+  | { phase: 'ready'; data: GameRemovalInfo };
 
 export const STATUSES: readonly SegmentStatus[] = ['untranslated', 'draft', 'translated', 'reviewed', 'blocked', 'stale', 'orphaned'];
 
@@ -44,10 +56,17 @@ export class Workbench {
   readonly selected = signal<GameInstall | null>(null);
   readonly report = signal<{ phase: Phase; error?: ErrorKey; data?: CompatibilityReport }>({ phase: 'idle' });
   readonly project = signal<{ phase: Phase; error?: ErrorKey; data?: ProjectManifest }>({ phase: 'idle' });
+  readonly existingProject = signal<ExistingProject>({ phase: 'loading' });
+  readonly existingProjectTarget = computed(() => {
+    const state = this.existingProject();
+    const name = state.phase === 'ready' ? state.data.projectName : undefined;
+    // Desktop project names end in their target tag. The IPC preview exposes the name, but not the manifest.
+    return TRANSLATION_TARGETS.find((target) => name?.endsWith(` ${target.toUpperCase()}`));
+  });
   readonly segments = signal<EditorSegment[]>([]);
   readonly segmentsPhase = signal<{ phase: Phase; error?: ErrorKey }>({ phase: 'idle' });
   readonly job = signal<JobView | null>(null);
-  readonly installer = signal<{ phase: Phase; error?: ErrorKey; path?: string; sha256?: string }>({ phase: 'idle' });
+  readonly installer = signal<{ phase: Phase; error?: ErrorKey; path?: string; sha256?: string; issues?: ValidationIssue[] }>({ phase: 'idle' });
   readonly logs = signal<LogLine[]>([]);
 
   /** Contadores por status, derivados dos segmentos. */
@@ -124,6 +143,7 @@ export class Workbench {
       this.selected.set(null);
       this.report.set({ phase: 'idle' });
       this.project.set({ phase: 'idle' });
+      this.existingProject.set({ phase: 'loading' });
       this.segments.set([]);
       this.job.set(null);
       this.installer.set({ phase: 'idle' });
@@ -187,6 +207,7 @@ export class Workbench {
   async inspect(game: GameInstall): Promise<void> {
     if (this.selected()?.id !== game.id) {
       this.project.set({ phase: 'idle' });
+      this.existingProject.set({ phase: 'loading' });
       this.segments.set([]);
       this.job.set(null);
       this.installer.set({ phase: 'idle' });
@@ -195,6 +216,7 @@ export class Workbench {
     const cached = this.summaries()[game.id];
     if (cached) {
       this.report.set({ phase: 'ready', data: cached });
+      if (!this.createBlocker()) void this.checkExistingProject();
       return;
     }
     this.report.set({ phase: 'loading' });
@@ -202,6 +224,7 @@ export class Workbench {
       const data = await this.core.inspect(game.id);
       if (this.selected()?.id !== game.id) return;
       this.report.set({ phase: 'ready', data });
+      if (!this.createBlocker()) void this.checkExistingProject();
       this.log(data.blockers.length ? 'warn' : 'info', 'log.inspected', { title: game.title, blockers: data.blockers.length });
     } catch (e) {
       if (this.selected()?.id === game.id) this.report.set({ phase: 'error', error: this.fail(e) });
@@ -217,29 +240,64 @@ export class Workbench {
     return null;
   });
 
-  async createProject(): Promise<boolean> {
+  async checkExistingProject(): Promise<void> {
+    const game = this.selected();
+    if (!game) return;
+    const loading = { phase: 'loading' } as const;
+    this.existingProject.set(loading);
+    try {
+      const data = await this.core.removeGamePreview(game.id);
+      if (this.selected() === game && this.existingProject() === loading) this.existingProject.set({ phase: 'ready', data });
+    } catch (error) {
+      if (this.selected() === game && this.existingProject() === loading) {
+        this.existingProject.set({ phase: 'error', error: this.fail(error) });
+      }
+    }
+  }
+
+  async createProject(requestedTarget?: string): Promise<boolean> {
     const game = this.selected();
     const report = this.report().data;
-    if (!game || !report?.adapterId || this.createBlocker()) return false;
-    this.project.set({ phase: 'loading' });
+    const preview = this.existingProject();
+    if (!game || !report?.adapterId || this.createBlocker() || this.project().phase === 'loading' || preview.phase !== 'ready') {
+      return false;
+    }
+    if (this.project().data) return true;
+    const { hasProject, projectName, projectId, jobRunning } = preview.data;
+    const target = hasProject
+      ? this.existingProjectTarget()
+      : TRANSLATION_TARGETS.find((language) => language === requestedTarget);
+    if ((!target && !projectId) || jobRunning) return false;
+
+    const loading = { phase: 'loading' } as const;
+    this.project.set(loading);
     try {
-      // A IA escolhida nas configurações; sem escolha, o servidor local (alias `ollama`), como antes.
-      const ai = await this.core.aiSettings().catch(() => null);
-      const provider = ai?.defaultProvider ?? (ai?.endpoint ? 'openai-compatible' : 'ollama');
-      const data = await this.core.createProject({
-        gameId: game.id,
-        adapterId: report.adapterId,
-        name: `${game.title} PT-BR`,
-        sourceLang: 'en',
-        targetLang: 'pt-BR',
-        providerChain: [provider],
-      });
+      let data: ProjectManifest;
+      if (projectId) {
+        data = await this.core.openProject(projectId);
+      } else if (target) {
+        const ai = await this.core.aiSettings().catch(() => null);
+        if (this.project() !== loading) return false;
+        const provider = ai?.defaultProvider ?? (ai?.endpoint ? 'openai-compatible' : 'ollama');
+        data = await this.core.createProject({
+          gameId: game.id,
+          adapterId: report.adapterId,
+          name: hasProject && projectName ? projectName : `${game.title} ${target.toUpperCase()}`,
+          sourceLang: 'en',
+          targetLang: target,
+          providerChain: [provider],
+        });
+      } else {
+        return false;
+      }
+      if (this.project() !== loading) return false;
+      this.existingProject.set({ phase: 'ready', data: { ...preview.data, hasProject: true, projectName: data.name, projectId: data.id } });
       this.project.set({ phase: 'ready', data });
       this.log('info', 'log.project', { name: data.name });
       void this.loadSegments(data.id);
       return true;
     } catch (e) {
-      this.project.set({ phase: 'error', error: this.fail(e) });
+      if (this.project() === loading) this.project.set({ phase: 'error', error: this.fail(e) });
       return false;
     }
   }
@@ -327,22 +385,28 @@ export class Workbench {
   async buildInstaller(outputTitle: string, meta?: InstallerMeta): Promise<string | null> {
     const project = this.project().data;
     if (!project) return null;
-    // A pasta de saída também precisa vir do diálogo nativo.
-    let outputDir: string | null;
+    const checking = { phase: 'loading' } as const;
+    this.installer.set(checking);
+    let outputDir: string | null = null;
     try {
+      const issues = (await this.core.validate(project.id)).filter((issue) => issue.severity === 'error');
+      if (this.project().data?.id !== project.id || this.installer() !== checking) return null;
+      if (issues.length > 0) {
+        this.installer.set({ phase: 'error', error: 'VALIDATION_FAILED', issues });
+        return null;
+      }
       outputDir = await this.core.pickFolder(outputTitle);
-    } catch (e) {
-      this.installer.set({ phase: 'error', error: this.fail(e) });
-      return null;
-    }
-    if (outputDir === null) return null;
-    this.installer.set({ phase: 'loading' });
-    try {
+      if (this.project().data?.id !== project.id || this.installer() !== checking) return null;
+      if (outputDir === null) {
+        this.installer.set({ phase: 'idle' });
+        return null;
+      }
       const r = await this.core.buildInstaller(project.id, outputDir, meta);
+      if (this.installer() !== checking) return null;
       this.installer.set({ phase: 'ready', path: r.installerPath, sha256: r.sha256 });
       this.log('info', 'log.installer', { path: r.installerPath });
     } catch (e) {
-      this.installer.set({ phase: 'error', error: this.fail(e) });
+      if (this.installer() === checking) this.installer.set({ phase: 'error', error: this.fail(e) });
     }
     return outputDir;
   }
@@ -375,7 +439,8 @@ export class Workbench {
 
   // --- internos ---
   private newJob(id: string, kind: string): JobView {
-    return { id, kind, state: 'running', progress: 0, batches: 0, tokensIn: 0, tokensOut: 0 };
+    const providerId = this.project().data?.translation.providerChain[0];
+    return { id, kind, state: 'running', progress: 0, batches: 0, ...(providerId ? { providerId } : {}) };
   }
 
   private fail(e: unknown): ErrorKey {
@@ -423,14 +488,23 @@ export class Workbench {
         this.job.set({ ...job, progress: e.progress });
         break;
       }
-      case 'batch.done':
+      case 'translation.progress':
+        this.job.set({ ...job, coverage: { ready: e.ready, total: e.total, deferred: e.deferred } });
+        break;
+      case 'provider.usage':
+      case 'batch.done': {
+        const usage = e.usage;
         this.job.set({
           ...job,
-          batches: job.batches + 1,
-          tokensIn: job.tokensIn + (e.usage?.inputTokens ?? 0),
-          tokensOut: job.tokensOut + (e.usage?.outputTokens ?? 0),
+          batches: job.batches + (e.type === 'batch.done' ? 1 : 0),
+          ...(usage ? {
+            tokensIn: (job.tokensIn ?? 0) + usage.inputTokens,
+            tokensOut: (job.tokensOut ?? 0) + usage.outputTokens,
+            ...(usage.costUsd !== undefined ? { costUsd: (job.costUsd ?? 0) + usage.costUsd } : {}),
+          } : {}),
         });
         break;
+      }
       case 'job.finished':
         if (e.ok) {
           this.job.set({ ...job, state: 'finished', progress: 1 });
@@ -443,7 +517,15 @@ export class Workbench {
           const projectId = this.project().data?.id;
           if (projectId) void this.loadSegments(projectId);
         }
-        else this.job.set({ ...job, state: 'failed', error: e.error?.code ?? 'UNKNOWN' });
+        else {
+          const tempFolderBusy = e.error?.code === 'PROVIDER_UNAVAILABLE' && /\bEBUSY\b.*bf-agent-/i.test(e.error.message);
+          this.job.set({
+            ...job, state: e.error?.code === 'TRANSLATION_INCOMPLETE' ? 'partial' : 'failed',
+            error: e.error?.code ?? 'UNKNOWN', ...(tempFolderBusy ? { tempFolderBusy } : {}),
+          });
+          const projectId = this.project().data?.id;
+          if (projectId && job.coverage) void this.loadSegments(projectId);
+        }
         break;
       default:
         break;

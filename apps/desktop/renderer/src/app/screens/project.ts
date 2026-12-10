@@ -2,14 +2,15 @@ import { Component, computed, inject, linkedSignal, resource, signal } from '@an
 import { RouterLink } from '@angular/router';
 import { BfFailure, CoreService } from '../core/core.service';
 import { GlossaryStore } from '../core/glossary.service';
-import { STATUSES, Workbench, type ErrorKey } from '../core/workbench.service';
+import { STATUSES, Workbench, type ErrorKey, type JobView } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
+import { QuickAiSetup } from '../ui/quick-ai-setup';
 import { ReviewSettings } from './review-settings';
 import { StateView } from '../ui/state-view';
 
 @Component({
   selector: 'bf-project',
-  imports: [StateView, RouterLink, ReviewSettings],
+  imports: [StateView, RouterLink, ReviewSettings, QuickAiSetup],
   templateUrl: './project.html',
   styleUrl: './project.css',
 })
@@ -29,6 +30,11 @@ export class Project {
     return this.provider.hasValue() ? this.provider.value().status : 'unconfigured';
   });
   protected readonly ai = resource({ loader: () => this.core.aiSettings() });
+  protected readonly tempPermission = computed(() => {
+    const error = this.provider.error();
+    return (error instanceof BfFailure && error.error.code === 'TEMP_WORKSPACE_UNAVAILABLE')
+      || this.wb.job()?.error === 'TEMP_WORKSPACE_UNAVAILABLE';
+  });
   /** `ollama` é apelido legado do endpoint OpenAI-compatível. */
   protected readonly currentId = computed(() => {
     const id = this.providerId();
@@ -41,6 +47,7 @@ export class Project {
     return ids.length && cur && !ids.includes(cur) ? [cur, ...ids] : ids;
   });
   protected readonly switching = signal(false);
+  protected readonly quickApplying = signal(false);
   protected readonly switched = signal(false);
   protected readonly switchError = signal<ErrorKey | null>(null);
   protected readonly providerName = computed(() => {
@@ -53,6 +60,7 @@ export class Project {
   protected readonly model = computed(() => this.provider.hasValue() ? this.provider.value().model : undefined);
   protected readonly providerHint = computed(() => {
     const state = this.readiness();
+    if (state === 'error' && this.tempPermission()) return 'error.TEMP_WORKSPACE_UNAVAILABLE';
     if (state === 'unconfigured' && this.switchOptions().some((id) => id !== this.currentId())) return 'provider.unconfigured.switch';
     if (state === 'unreachable' && (this.currentId() === 'claude-code' || this.currentId() === 'codex')) return 'provider.cli.unreachable';
     return state === 'model_missing' && !this.model() ? 'provider.model_missing.generic' : 'provider.' + state + '.hint';
@@ -63,6 +71,18 @@ export class Project {
     return name.startsWith('ai.project.name.') ? id : name;
   }
 
+  protected jobError(job: JobView): string {
+    if (job.tempFolderBusy) return this.i18n.t('project.tempFolderBusy');
+    if (job.error === 'PROVIDER_UNAVAILABLE' && (job.providerId === 'codex' || job.providerId === 'claude-code')) {
+      return this.i18n.t('project.cliFailed', { provider: this.nameOf(job.providerId) });
+    }
+    return this.i18n.t('error.' + job.error);
+  }
+
+  protected reportedUsd(value: number): string {
+    return value.toLocaleString(this.i18n.lang(), { style: 'currency', currency: 'USD', currencyDisplay: 'code', maximumFractionDigits: 4 });
+  }
+
   protected selectAi(event: Event): void {
     this.chosen.set((event.target as HTMLSelectElement).value);
     this.switched.set(false);
@@ -71,7 +91,7 @@ export class Project {
 
   protected async switchAi(): Promise<void> {
     const id = this.wb.project().data?.id;
-    if (!id || this.active() || this.wb.jobAction() || this.switching() || this.chosen() === this.currentId()) return;
+    if (!id || this.active() || this.wb.jobAction() || this.switching() || this.quickApplying() || this.chosen() === this.currentId()) return;
     this.switching.set(true);
     this.switched.set(false);
     this.switchError.set(null);
@@ -90,7 +110,7 @@ export class Project {
     const pending = id ? this.glossary.session(id).pending() : null;
     return pending !== null && pending !== 'load';
   });
-  protected readonly canTranslate = computed(() => this.readiness() === 'ready' && !this.switching() && !this.active() && !this.wb.jobAction() && !this.glossaryBusy());
+  protected readonly canTranslate = computed(() => this.readiness() === 'ready' && !this.switching() && !this.quickApplying() && !this.active() && !this.wb.jobAction() && !this.glossaryBusy());
   protected readonly statuses = STATUSES;
   protected readonly translatedCount = computed(() => this.wb.counts().translated + this.wb.counts().reviewed);
   protected readonly projectEstimate = computed(() => {
@@ -99,7 +119,11 @@ export class Project {
     return report && project?.gameId === report.gameId ? report.estimatedSegments : undefined;
   });
   protected readonly totalCount = computed(() => this.wb.segments().length - this.wb.counts().orphaned);
-  protected readonly pct = computed(() => Math.round((this.wb.job()?.progress ?? 0) * 100));
+  protected readonly pct = computed(() => {
+    const job = this.wb.job();
+    if (job?.coverage?.total) return Math.floor(job.coverage.ready * 100 / job.coverage.total);
+    return Math.round((job?.progress ?? 0) * 100);
+  });
   protected readonly active = computed(() => {
     const s = this.wb.job()?.state;
     return s === 'running' || s === 'paused';

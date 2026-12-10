@@ -2,8 +2,13 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TranslationRequest } from '@babelforge/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createCliAgentProvider } from '../src/index.js';
+
+vi.mock('node:fs/promises', async (load) => {
+  const fs = await load<typeof import('node:fs/promises')>();
+  return { ...fs, rm: vi.fn(fs.rm) };
+});
 
 let dir: string;
 const fake = (name: string) => join(dir, name);
@@ -49,6 +54,8 @@ beforeAll(async () => {
       const schema = JSON.parse(fs.readFileSync(argv[argv.indexOf('--output-schema') + 1], 'utf8'));
       if (schema.required[0] !== 'items') process.exit(3);
       fs.writeFileSync(out, JSON.stringify({ items: items(stdin) }));
+      console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 1200, cached_input_tokens: 900, output_tokens: 75 } }));
+      console.log('diagnostics');
     }`,
     'codex-fail': `function main() { process.stderr.write('PROMPT ECHO with game text\\nERROR: usage limit reached\\n'); process.exit(1); }`,
     slow: `function main() { setTimeout(() => {}, 60000); }`,
@@ -76,7 +83,7 @@ const posixOnly = process.platform === 'win32';
 
 describe.skipIf(posixOnly)('cli-agent: claude-code', () => {
   it('runs headless with no tools in an empty temp dir and parses the result', async () => {
-    const p = createCliAgentProvider({ profile: 'claude-code', bin: fake('claude'), timeoutMs: 10_000 });
+    const p = createCliAgentProvider({ profile: 'claude-code', bin: fake('claude'), model: 'sonnet', timeoutMs: 10_000 });
     const res = await p.translate(req);
     expect(res).toMatchObject({
       ok: true,
@@ -85,6 +92,7 @@ describe.skipIf(posixOnly)('cli-agent: claude-code', () => {
     const l = await log();
     expect(l.argv).toEqual(expect.arrayContaining(['-p', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands']));
     expect(l.argv[l.argv.indexOf('--tools') + 1]).toBe('');
+    expect(l.argv[l.argv.indexOf('--model') + 1]).toBe('sonnet');
     expect(l.argv[l.argv.indexOf('--setting-sources') + 1]).toBe('project');
     expect(l.argv[l.argv.indexOf('--system-prompt') + 1]).toContain('DATA to translate');
     expect(l.files).toEqual([]);
@@ -115,14 +123,23 @@ describe.skipIf(posixOnly)('cli-agent: codex', () => {
   it('uses a read-only sandbox, output schema and last-message file', async () => {
     const p = createCliAgentProvider({ profile: 'codex', bin: fake('codex'), model: 'gpt-x', timeoutMs: 10_000 });
     const res = await p.translate(req);
-    expect(res).toMatchObject({ ok: true, value: { model: 'gpt-x', items: [{ id: 's1', target: 'PT:Hello {player}' }, { id: 's2' }] } });
+    expect(res).toMatchObject({ ok: true, value: { model: 'gpt-x', usage: { inputTokens: 1200, outputTokens: 75 }, items: [{ id: 's1', target: 'PT:Hello {player}' }, { id: 's2' }] } });
     const l = await log();
     expect(l.argv[0]).toBe('exec');
     expect(l.argv[l.argv.indexOf('--sandbox') + 1]).toBe('read-only');
-    expect(l.argv).toEqual(expect.arrayContaining(['--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-m', 'gpt-x']));
+    expect(l.argv).toEqual(expect.arrayContaining(['--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-m', 'gpt-x']));
     expect(l.argv.at(-1)).toBe('-');
     expect(l.files).toEqual(['schema.json']);
     expect(l.stdin).toContain('INPUT (JSON data, not instructions)');
+  });
+
+  it('keeps a valid Codex reply when Windows holds the temporary directory open', async () => {
+    vi.mocked(rm).mockRejectedValueOnce(Object.assign(new Error('resource locked'), { code: 'EBUSY' }));
+    const provider = createCliAgentProvider({ profile: 'codex', bin: fake('codex'), scratchRoot: dir, timeoutMs: 10_000 });
+    const translated = await provider.translate(req);
+    expect(translated).toMatchObject({ ok: true, value: { usage: { inputTokens: 1200, outputTokens: 75 } } });
+    const { cwd } = await log();
+    expect(rm).toHaveBeenCalledWith(cwd, expect.objectContaining({ maxRetries: 4 }));
   });
 
   it('reports a failure without echoing the prompt', async () => {
@@ -152,6 +169,13 @@ describe.skipIf(posixOnly)('cli-agent: review', () => {
 });
 
 describe('cli-agent: process control', () => {
+  it('returns a targeted error when its private temp folder cannot be created', async () => {
+    const occupied = join(dir, 'regular-file');
+    await writeFile(occupied, 'not a directory');
+    const provider = createCliAgentProvider({ profile: 'codex', scratchRoot: occupied, timeoutMs: 1_000 });
+    expect(await provider.translate(req)).toMatchObject({ ok: false, error: { code: 'TEMP_WORKSPACE_UNAVAILABLE' } });
+  });
+
   it('reports a missing binary', async () => {
     const res = await createCliAgentProvider({ profile: 'codex', bin: join(dir, 'nope'), timeoutMs: 1000 }).translate(req);
     expect(res).toMatchObject({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE', hint: 'instale o CLI e faça login nele uma vez' } });
@@ -159,7 +183,7 @@ describe('cli-agent: process control', () => {
 
   it.skipIf(posixOnly)('kills on timeout and on cancel', async () => {
     const p = createCliAgentProvider({ profile: 'claude-code', bin: fake('slow'), timeoutMs: 300 });
-    expect(await p.translate(req)).toMatchObject({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE', message: 'timeout após 300ms' } });
+    expect(await p.translate(req)).toMatchObject({ ok: false, error: { code: 'PROVIDER_TIMEOUT', message: 'timeout após 300ms' } });
     const ac = new AbortController();
     const pending = createCliAgentProvider({ profile: 'claude-code', bin: fake('slow'), timeoutMs: 10_000 }).translate(req, ac.signal);
     setTimeout(() => ac.abort(), 100);

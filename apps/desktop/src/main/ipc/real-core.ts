@@ -24,7 +24,7 @@ import { buildInstaller } from '@babelforge/installer-builder';
 import { verifyPatchOnCopy } from '@babelforge/patch-builder';
 import type { Runtime } from '@babelforge/runtime';
 import { validateSegments } from '@babelforge/validation';
-import { readAllSegments, writeSegments } from '@babelforge/workspace';
+import { installedPatchBaseline, readAllSegments, writeSegments } from '@babelforge/workspace';
 import { z } from 'zod';
 import { SettingsError, type AiSettings } from '../ai-settings.js';
 import type { EmitEvent } from './mock-core.js';
@@ -48,7 +48,7 @@ const fail = (error: BfError): { ok: false; error: BfError } => ({ ok: false, er
 /** Estágios que cada tipo de job percorre (todos rodam no mesmo pipeline do core). */
 export const JOB_STAGES: Record<JobKind, readonly [StageName, StageName]> = {
   // A revisão por IA só roda quando o projeto tem revisor; sem ele o estágio não faz nada.
-  translate: ['extract', 'review'],
+  translate: ['extract', 'validate'],
   validate: ['validate', 'validate'],
   apply: ['apply', 'apply'],
   build: ['build', 'patch'],
@@ -118,6 +118,7 @@ export class RealCore {
   private readonly emit: EmitEvent;
   private readonly running = new Map<string, RunningJob>();
   private readonly projectDirs = new Map<string, string>();
+  private readonly creatingProjects = new Set<string>();
   private readonly segCache = new Map<string, SegmentIndex>();
   private games: Map<string, GameInstall> | undefined;
   /** Jogos removidos nesta sessão sem apagar o projeto: permitem o "desfazer" (`library.restore`). */
@@ -222,28 +223,46 @@ export class RealCore {
       this.guard('WORKSPACE_MISSING', async () => {
         const game = await this.gameById(req.gameId);
         const projectDir = this.projectDirOfGame(game);
-        const r = await this.pipeline.run({
-          projectDir,
-          gamePath: game.installDir,
-          languages: { source: req.sourceLang, target: req.targetLang },
-          ...(req.providerChain[0] !== undefined ? { provider: req.providerChain[0] } : {}),
-          to: 'project',
-        });
-        if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
-        const current = await this.readManifest(projectDir);
-        if (current.adapterId !== req.adapterId) {
-          throw new CoreError('ADAPTER_UNAVAILABLE', `adapter ${req.adapterId} does not match the detected one`);
+        this.assertIdle(projectDir);
+        this.creatingProjects.add(projectDir);
+        try {
+          const saved = await readJson(join(projectDir, 'babelforge.project.json'));
+          if (saved !== undefined) {
+            const manifest = ProjectManifestSchema.parse(saved);
+            if (manifest.adapterId !== req.adapterId) {
+              throw new CoreError('ADAPTER_UNAVAILABLE', 'the saved project uses a different adapter');
+            }
+            if (manifest.languages.source !== req.sourceLang || manifest.languages.target !== req.targetLang) {
+              throw new CoreError('VALIDATION_FAILED', 'the saved project uses different languages');
+            }
+            this.projectDirs.set(manifest.id, projectDir);
+            return manifest;
+          }
+          const r = await this.pipeline.run({
+            projectDir,
+            gamePath: game.installDir,
+            languages: { source: req.sourceLang, target: req.targetLang },
+            ...(req.providerChain[0] !== undefined ? { provider: req.providerChain[0] } : {}),
+            to: 'project',
+          });
+          if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
+          const current = await this.readManifest(projectDir);
+          if (current.adapterId !== req.adapterId) {
+            throw new CoreError('ADAPTER_UNAVAILABLE', `adapter ${req.adapterId} does not match the detected one`);
+          }
+          const manifest = ProjectManifestSchema.parse({
+            ...current,
+            name: req.name,
+            languages: { ...current.languages, source: req.sourceLang, target: req.targetLang },
+            translation: { ...current.translation, providerChain: req.providerChain },
+            updatedAt: new Date().toISOString(),
+          });
+          await writeJson(join(projectDir, 'babelforge.project.json'), manifest);
+          this.projectDirs.set(manifest.id, projectDir);
+          return manifest;
+        } finally {
+          this.creatingProjects.delete(projectDir);
         }
-        const manifest = ProjectManifestSchema.parse({
-          ...current,
-          name: req.name,
-          languages: { ...current.languages, source: req.sourceLang, target: req.targetLang },
-          translation: { ...current.translation, providerChain: req.providerChain },
-          updatedAt: new Date().toISOString(),
-        });
-        await writeJson(join(projectDir, 'babelforge.project.json'), manifest);
-        this.projectDirs.set(manifest.id, projectDir);
-        return manifest;
       }),
 
     'project.open': (req) =>
@@ -408,7 +427,12 @@ export class RealCore {
         if (!provider) return { providerId: req.providerId, status: 'unconfigured' as const };
         const health = await provider.healthCheck(AbortSignal.timeout(this.o.providerStatusTimeoutMs ?? PROVIDER_STATUS_TIMEOUT_MS));
         // Só o estado e o nome público do modelo saem do main; base URL e key ficam aqui.
-        if (!health.ok) return { providerId: req.providerId, status: 'unreachable' as const };
+        if (!health.ok) {
+          if (health.error.code === 'TEMP_WORKSPACE_UNAVAILABLE') {
+            throw new CoreError(health.error.code, health.error.message);
+          }
+          return { providerId: req.providerId, status: 'unreachable' as const };
+        }
         const { model, modelAvailable } = health.value;
         return { providerId: req.providerId, model, status: modelAvailable === false ? ('model_missing' as const) : ('ready' as const) };
       }),
@@ -437,15 +461,17 @@ export class RealCore {
             updatedAt: new Date().toISOString(),
           }),
         );
-        // A UI só dispara `translate`: validate/apply/build ainda não rodaram, então o patch parte de `validate`.
+        // O patch revalida o workspace, que pode ter sido editado desde a tradução.
         const patched = await this.pipeline.run({ projectDir, from: 'validate', to: 'patch' });
         if (!patched.ok) throw new CoreError(patched.error.code, patched.error.message, patched.error.hint);
         const { patchFile } = PatchInfoSchema.parse(await readJson(join(projectDir, '.babelforge', 'patch.json')));
 
+        const originalFile = await installedPatchBaseline(game.installDir, manifest.id);
         const verification = await verifyPatchOnCopy({
           installDir: game.installDir,
           patchFile,
           patcherBin: this.o.tools.patcherBin ?? this.o.tools.patcherExe,
+          ...(originalFile ? { originalFile } : {}),
         });
         const built = await buildInstaller({
           patchFile,
@@ -501,6 +527,7 @@ export class RealCore {
   }
 
   private assertIdle(projectDir: string): void {
+    if (this.creatingProjects.has(projectDir)) throw new CoreError('JOB_ALREADY_RUNNING', 'a project is being created');
     for (const job of this.running.values()) {
       if (job.projectDir === projectDir) throw new CoreError('JOB_ALREADY_RUNNING', 'a job is already running for this project');
     }
@@ -554,9 +581,9 @@ export class RealCore {
       gameId: game.id,
       title: game.title,
       hasProject: manifest !== undefined,
-      ...(manifest ? { projectName: manifest.name } : {}),
+      ...(manifest ? { projectName: manifest.name, projectId: manifest.id } : {}),
       patchInstalled,
-      jobRunning: [...this.running.values()].some((j) => j.projectDir === projectDir),
+      jobRunning: this.creatingProjects.has(projectDir) || [...this.running.values()].some((j) => j.projectDir === projectDir),
     };
   }
 
@@ -610,7 +637,9 @@ export class RealCore {
     const project = await this.readManifest(projectDir);
     const glossary = z.array(GlossaryEntrySchema).safeParse(await readJson(join(projectDir, 'glossary.json')));
     const characters = z.array(CharacterSchema).safeParse(await readJson(join(projectDir, 'characters.json')));
-    return { project, glossary: glossary.success ? glossary.data : [], characters: characters.success ? characters.data : [] };
+    return this.pipeline.validationContext({
+      project, glossary: glossary.success ? glossary.data : [], characters: characters.success ? characters.data : [],
+    });
   }
 
   /** Lê `translations/*.jsonl`; o cache é invalidado por mtime/tamanho dos arquivos. */

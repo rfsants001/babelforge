@@ -9,6 +9,11 @@ export const LICENSES = ['CC-BY-4.0', 'CC-BY-SA-4.0', 'CC-BY-NC-4.0', 'CC0-1.0',
 @Component({
   selector: 'bf-export',
   imports: [StateView, RouterLink],
+  styles: `
+    .danger li { overflow-wrap: anywhere; margin-block-end: 12px; }
+    .danger li a { color: var(--bf-highlight); }
+    .danger li p { margin: 3px 0 0; }
+  `,
   template: `
     <header class="page-head">
       <div>
@@ -54,7 +59,25 @@ export const LICENSES = ['CC-BY-4.0', 'CC-BY-SA-4.0', 'CC-BY-NC-4.0', 'CC0-1.0',
           <bf-state kind="loading" title="export.building" />
         }
         @case ('error') {
-          <bf-state kind="error" [code]="wb.installer().error" />
+          @if (wb.installer().issues; as issues) {
+            <section class="panel danger" aria-labelledby="export-issues">
+              <h2 id="export-issues" role="alert">{{ i18n.t('export.validationTitle') }}</h2>
+              <p>{{ i18n.t('export.validationHelp') }}</p>
+              <ul>
+                @for (issue of issues.slice(0, issueLimit()); track $index) {
+                  <li>
+                    <a [routerLink]="['/editor']" [queryParams]="{ segment: issue.segmentId }">{{ issue.segmentId }}</a>
+                    <p>{{ issue.message }}</p>
+                  </li>
+                }
+              </ul>
+              @if (issues.length > issueLimit()) {
+                <button type="button" class="btn" (click)="issueLimit.update(nextIssueLimit)">{{ i18n.t('export.moreIssues') }}</button>
+              }
+            </section>
+          } @else {
+            <bf-state kind="error" [code]="wb.installer().error" />
+          }
         }
         @case ('ready') {
           <section class="panel ok" aria-labelledby="h-done">
@@ -80,12 +103,15 @@ export class Export {
   protected readonly license = signal<string>('CC-BY-4.0');
   protected readonly outputDir = signal('');
   protected readonly choosing = signal(false);
+  protected readonly issueLimit = signal(20);
+  protected readonly nextIssueLimit = (current: number) => current + 20;
   protected readonly valid = computed(() => this.title().trim() !== '' && this.authorsList().length <= 20 && this.authorsList().every((author) => author.length <= 80));
 
   private readonly authorsList = computed(() => this.authors().split(',').map((author) => author.trim()).filter(Boolean));
 
   protected async generate(): Promise<void> {
     if (!this.valid() || this.choosing()) return;
+    this.issueLimit.set(20);
     const authors = this.authorsList();
     this.choosing.set(true);
     try {

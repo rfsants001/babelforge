@@ -125,7 +125,17 @@ app.whenReady().then(async () => {
     return dispatch(channel, payload);
   });
 
-  app.on('before-quit', () => void core.dispose());
+  let shutdown: 'idle' | 'stopping' | 'done' = 'idle';
+  app.on('before-quit', (event) => {
+    if (shutdown === 'done') return;
+    event.preventDefault();
+    if (shutdown === 'stopping') return;
+    shutdown = 'stopping';
+    void Promise.resolve().then(() => core.dispose()).catch(() => undefined).finally(() => {
+      shutdown = 'done';
+      app.quit();
+    });
+  });
 
   mainWindow = createWindow();
   mainWindow.on('closed', () => {

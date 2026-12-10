@@ -21,6 +21,8 @@
   },
   "dependencies": {
     "@babelforge/adapter-fixture-json": "workspace:*",
+    "@babelforge/adapter-skyrim": "workspace:*",
+    "@babelforge/adapter-unity": "workspace:*",
     "@babelforge/contracts": "workspace:*",
     "@babelforge/core": "workspace:*",
     "@babelforge/engine-detector": "workspace:*",

@@ -35,30 +35,40 @@ const TABLES: Readonly<Record<string, ReadonlySet<number>>> = {
   'iso-8859-1': LATIN1,
 };
 
-/** Encodings sem checagem própria (utf-8 sempre representa tudo; desconhecidos não são checados). */
-function tableFor(encoding: string | undefined): ReadonlySet<number> | undefined {
-  const key = (encoding ?? 'utf-8').trim().toLowerCase();
-  return TABLES[key];
+function encodingFor(segment: Segment, ctx: ValidationContext): string {
+  return (segment.context.targetEncoding ?? ctx.targetEncoding ?? '').trim().toLowerCase();
 }
 
-/** error: todo caractere do alvo precisa ser representável no encoding de destino do arquivo. */
+/** Checks the text that will be written to the destination file. */
 export const encodingRule: ValidationRule = {
   id: 'encoding',
-  appliesTo: (_seg: Segment, ctx: ValidationContext) => tableFor(ctx.targetEncoding) !== undefined,
-  check(seg: Segment, ctx: ValidationContext): ValidationIssue[] {
-    const table = tableFor(ctx.targetEncoding);
-    if (!table) return [];
+  appliesTo(segment, ctx) {
+    const encoding = encodingFor(segment, ctx);
+    return encoding === 'utf-8' || encoding === 'utf-16le' || Object.hasOwn(TABLES, encoding);
+  },
+  check(seg, ctx): ValidationIssue[] {
+    const encoding = encodingFor(seg, ctx);
+    const table = Object.hasOwn(TABLES, encoding) ? TABLES[encoding] : undefined;
+    if (!table && encoding !== 'utf-8' && encoding !== 'utf-16le') return [];
+    let target: string;
+    try {
+      target = ctx.prepareExportTarget?.(seg) ?? seg.target;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return [{ rule: 'encoding', severity: 'error', message, segmentId: seg.id }];
+    }
     const bad = new Set<string>();
-    for (const ch of seg.target) {
-      const cp = ch.codePointAt(0) ?? 0;
-      if (!table.has(cp)) bad.add(ch);
+    for (const ch of target) {
+      const cp = ch.codePointAt(0)!;
+      const representable = table ? table.has(cp) : cp < 0xd800 || cp > 0xdfff;
+      if (!representable) bad.add(ch);
     }
     if (bad.size === 0) return [];
-    const list = [...bad].map((c) => `${c} (U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')})`);
+    const list = [...bad].map((c) => `${c} (U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')})`);
     return [{
       rule: 'encoding',
       severity: 'error',
-      message: `caracteres não representáveis em ${ctx.targetEncoding}: ${list.join(', ')}`,
+      message: `caracteres não representáveis em ${encoding}: ${list.join(', ')}`,
       segmentId: seg.id,
     }];
   },

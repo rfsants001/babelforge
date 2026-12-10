@@ -112,7 +112,10 @@ export async function inspectGame(
     authors: [],
     now: (deps.now?.() ?? new Date()).toISOString(),
   });
-  const report = await adapter.inspect(adapterContext(deps, adapter, game, provisional, opts.workDir, signal));
+  const analyzed = await adapter.inspect(adapterContext(deps, adapter, game, provisional, opts.workDir, signal));
+  const report = analyzed.engine.engine === top.engine && analyzed.engine.evidences.length === 0
+    ? { ...analyzed, engine: { ...top, ...analyzed.engine, evidences: top.evidences } }
+    : analyzed;
   const blocker = report.blockers[0];
   if (blocker) throw failure(blocker.code, blocker.message);
   if (report.protection.verdict === 'blocked') {

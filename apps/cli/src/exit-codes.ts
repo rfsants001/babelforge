@@ -7,10 +7,11 @@ import type { BfErrorCode } from '@babelforge/contracts';
  *   2 usage error (bad command/option)
  *  10 game or workspace not found        11 engine unknown / no adapter
  *  12 protected game (encrypted, anti-cheat, signed)   13 source hash mismatch (game changed)
- *  20 validation failed (blocking issues)
- *  30 provider unavailable / bad response / rate limit / budget
+ *  20 validation failed (blocking issues) or translation incomplete
+ *  30 provider unavailable / timeout / bad response / rate limit / budget
  *  40 build or verify failed             41 patch test failed
  *  42 installer failed                   43 sidecar failed
+ *  44 temporary workspace unavailable
  * 130 cancelled (SIGINT)
  */
 export const EXIT = { ok: 0, internal: 1, usage: 2, cancelled: 130 } as const;
@@ -25,9 +26,11 @@ const BY_CODE: Record<BfErrorCode, number> = {
   PROTECTED_SIGNED: 12,
   SOURCE_HASH_MISMATCH: 13,
   VALIDATION_FAILED: 20,
+  TRANSLATION_INCOMPLETE: 20,
   JOB_ALREADY_RUNNING: 21,
   PATH_NOT_APPROVED: 2,
   PROVIDER_UNAVAILABLE: 30,
+  PROVIDER_TIMEOUT: 30,
   PROVIDER_RATE_LIMIT: 30,
   PROVIDER_BAD_RESPONSE: 30,
   BUDGET_EXCEEDED: 30,
@@ -36,6 +39,7 @@ const BY_CODE: Record<BfErrorCode, number> = {
   PATCH_TEST_FAILED: 41,
   INSTALLER_FAILED: 42,
   SIDECAR_FAILED: 43,
+  TEMP_WORKSPACE_UNAVAILABLE: 44,
   CANCELLED: 130,
 };
 

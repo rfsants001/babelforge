@@ -90,3 +90,36 @@ describe('Unity IL2CPP detector', () => {
     expect(await createDefaultRegistry().detectAll(game())).toEqual([]);
   });
 });
+
+describe('Unity Mono detector', () => {
+  it.each([
+    { exe: true, assembly: true, gameAssembly: false, expected: ['unity-mono'] },
+    { exe: false, assembly: true, gameAssembly: false, expected: [] },
+    { exe: true, assembly: false, gameAssembly: false, expected: [] },
+    { exe: true, assembly: true, gameAssembly: true, expected: ['unity-il2cpp'] },
+  ])('classifies the Windows layout with %j', async ({ exe, assembly, gameAssembly, expected }) => {
+    const data = join(dir, 'Sample Game_Data');
+    const managed = join(data, 'MANAGED');
+    await mkdir(managed, { recursive: true });
+    await writeFile(join(dir, 'UnityPlayer.dll'), '');
+    await writeFile(join(data, 'globalgamemanagers'), '');
+    if (exe) await writeFile(join(dir, 'sample game.EXE'), '');
+    if (assembly) await writeFile(join(managed, 'Assembly-CSharp.dll'), '');
+    if (gameAssembly) {
+      await mkdir(join(data, 'il2cpp_data'));
+      await writeFile(join(dir, 'GameAssembly.dll'), '');
+    }
+    expect((await createDefaultRegistry().detectAll(game())).map(({ engine }) => engine)).toEqual(expected);
+  });
+});
+
+describe('Skyrim detector', () => {
+  it.each(['TESV.exe', 'SkyrimSE.exe', 'SkyrimVR.exe'])('detects %s with the base master', async (exe) => {
+    const data = join(dir, 'Data');
+    await mkdir(data);
+    await writeFile(join(dir, exe), '');
+    expect(await createDefaultRegistry().detectAll(game())).toEqual([]);
+    await writeFile(join(data, 'SKYRIM.ESM'), '');
+    expect(await createDefaultRegistry().detectAll(game())).toMatchObject([{ engine: 'creation', confidence: 1 }]);
+  });
+});

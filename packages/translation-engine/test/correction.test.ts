@@ -84,6 +84,25 @@ describe('correction loop', () => {
     expect(out.stats).toMatchObject({ blocked: 1, corrections: 2 });
   });
 
+  it('retries only the blocked segment and removes the old error', async () => {
+    const stores = memoryStores();
+    const first = await runTranslationJob({
+      ...base, jobId: 'first', segments: segs(3), stores,
+      provider: createMockProvider({ tamper: { removeTokenFromId: 'f:2' } }),
+      validation: { context: vctx, maxRetries: 0 },
+    });
+    const { provider, requests } = spy(createMockProvider());
+    const retried = await runTranslationJob({
+      ...base, jobId: 'retry', segments: first.segments, stores, provider,
+      validation: { context: vctx },
+    });
+
+    expect(requests.map((request) => request.segments.map((segment) => segment.id))).toEqual([['f:2']]);
+    expect(retried.segments[0]).toEqual(first.segments[0]);
+    expect(retried.segments[1]).toMatchObject({ status: 'translated', target: '[pt-BR] Line 2 {x}' });
+    expect(retried.segments[1]?.issues?.some((issue) => issue.severity === 'error')).toBeFalsy();
+  });
+
   it('honours a custom maxRetries (0 = no re-prompt)', async () => {
     const { provider, requests } = spy(createMockProvider({ tamper: { removeTokenFromId: 'f:1' } }));
     const out = await runTranslationJob({

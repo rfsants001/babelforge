@@ -9,6 +9,7 @@ import { loadRequest, saveRequest } from './project-files.js';
 import { collectArtifacts, STAGE_FALLBACK, STAGE_IMPL, type RunState } from './stages.js';
 import { acceptSuggestions, readSuggestions, saveGlossary, suggestGlossary } from './glossary.js';
 import { readGlossary } from './project-files.js';
+import { withAdapterValidation } from './adapter-validation.js';
 import { newUlid } from './ulid.js';
 import {
   STAGES,
@@ -60,10 +61,11 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const state: RunState = { result: {} };
     const done: StageName[] = [];
     let current: StageName = from;
+    let latestProgress = 0;
     const finish = async (error?: BfError): Promise<Result<PipelineResult>> => {
       if (error) {
         const status: JobStatus = error.code === 'CANCELLED' ? 'cancelled' : 'failed';
-        setState(status, current, range.indexOf(current) / range.length, error);
+        setState(status, current, latestProgress, error);
         emit({ type: 'job.finished', jobId, ok: false, error });
         return fail(error);
       }
@@ -90,7 +92,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       const idx = range.indexOf(stage);
       if (signal.aborted) return finish({ code: 'CANCELLED', message: `cancelado antes do estágio ${stage}` });
       const started = Date.now();
-      setState('running', stage, idx / range.length);
+      latestProgress = idx / range.length;
+      setState('running', stage, latestProgress);
       emit({ type: 'stage.start', jobId, stage });
       try {
         await STAGE_IMPL[stage]({
@@ -102,6 +105,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
           emit,
           progress: (fraction) => {
             const overall = (idx + Math.min(1, Math.max(0, fraction))) / range.length;
+            latestProgress = Math.max(latestProgress, overall);
             emit({ type: 'job.progress', jobId, progress: overall });
           },
           state,
@@ -120,6 +124,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   }
 
   return {
+    validationContext: (context) => withAdapterValidation(context, deps.adapters.get(context.project.adapterId)),
+
     run: (req, opts = {}) => execute(req, req.jobId ?? (deps.newId ?? newUlid)(), opts, req.jobId !== undefined && jobs.get(req.jobId) !== undefined),
 
     async resume(jobId, opts = {}) {

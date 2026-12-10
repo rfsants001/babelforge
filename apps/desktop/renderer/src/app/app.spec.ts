@@ -1,16 +1,71 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
-import { App } from './app';
+import { App, WELCOME_SEEN_KEY } from './app';
+import { vi } from 'vitest';
 import { routes } from './app.routes';
 import { CoreService } from './core/core.service';
 import { MockCoreService } from './core/mock-core.service';
 
 describe('App shell', () => {
   beforeEach(async () => {
+    localStorage.setItem(WELCOME_SEEN_KEY, '1');
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [provideRouter(routes, withComponentInputBinding()), { provide: CoreService, useClass: MockCoreService }],
     }).compileComponents();
+  });
+
+  afterEach(() => {
+    localStorage.removeItem(WELCOME_SEEN_KEY);
+    vi.restoreAllMocks();
+  });
+
+  it('offers three introductory slides and goes to Home when completed', async () => {
+    localStorage.removeItem(WELCOME_SEEN_KEY);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const button = (text: string) => [...host.querySelectorAll('button')].find(el => el.textContent?.trim().startsWith(text))!;
+    expect(host.querySelector('main h1')?.textContent).toContain('Seu próximo jogo');
+    expect(button('Pular introdução')).toBeDefined();
+    button('Continuar').click();
+    await fixture.whenStable();
+    expect(host.querySelector('main h1')?.textContent).toContain('A mesma cena');
+    const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+    slider.value = '80';
+    slider.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(slider.getAttribute('aria-valuetext')).toBe('80% original, 20% traduzido');
+    expect(button('Pular introdução')).toBeDefined();
+    button('Voltar').click();
+    await fixture.whenStable();
+    expect(host.querySelector('main h1')?.textContent).toContain('Seu próximo jogo');
+    host.querySelector<HTMLButtonElement>('button[aria-label^="Slide 3 de 3"]')!.click();
+    await fixture.whenStable();
+    expect(host.querySelectorAll('.workflow li').length).toBe(3);
+    button('Ir para o Início').click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/home');
+    expect(host.querySelector('bf-home-intro')).not.toBeNull();
+    expect(localStorage.getItem(WELCOME_SEEN_KEY)).toBe('1');
+  });
+
+  it('skips directly to Home and remembers the choice on the next launch', async () => {
+    localStorage.removeItem(WELCOME_SEEN_KEY);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('bf-welcome .skip-intro').click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/home');
+    expect(fixture.nativeElement.querySelector('bf-home-intro')).not.toBeNull();
+    fixture.destroy();
+
+    const returning = TestBed.createComponent(App);
+    await returning.whenStable();
+    expect(returning.nativeElement.querySelector('bf-welcome')).toBeNull();
+    expect(returning.nativeElement.querySelector('bf-home-intro')).not.toBeNull();
   });
 
   it('shows the main menu and skip link', async () => {

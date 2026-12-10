@@ -5,8 +5,9 @@ import { buildInstaller } from '@babelforge/installer-builder';
 import { buildPatch, verifyPatchOnCopy, type PatchMeta, type PatchVerification } from '@babelforge/patch-builder';
 import { filterGlossary, runTranslationJob, type JobStats } from '@babelforge/translation-engine';
 import { hasBlockingIssues, validateSegments } from '@babelforge/validation';
-import { mergeIncremental } from '@babelforge/workspace';
+import { installedPatchBaseline, mergeIncremental } from '@babelforge/workspace';
 import { z } from 'zod';
+import { withAdapterValidation } from './adapter-validation.js';
 import { failure } from './errors.js';
 import { adapterContext, buildManifest, DEFAULT_LANGUAGES, inspectGame } from './inspect.js';
 import {
@@ -150,7 +151,7 @@ async function persistSettings(env: StageEnv): Promise<ProjectManifest> {
 
 const translate: Stage = async (env) => {
   await persistSettings(env);
-  const { project: manifest } = await loadAdapterContext(env);
+  const { project: manifest, adapter } = await loadAdapterContext(env);
   const providerId = env.req.provider ?? manifest.translation.providerChain[0] ?? 'mock';
   const provider = env.deps.providerFactory(providerId);
   if (!provider) throw failure('PROVIDER_UNAVAILABLE', `provider desconhecido: ${providerId}`);
@@ -159,6 +160,7 @@ const translate: Stage = async (env) => {
   const glossary = await readGlossary(env.projectDir);
   const characters = await readCharacters(env.projectDir);
 
+  const large = segments.filter((segment) => segment.status !== 'orphaned').length >= 1_000;
   const outcome = await runTranslationJob({
     jobId: env.jobId,
     segments,
@@ -170,8 +172,12 @@ const translate: Stage = async (env) => {
     characters,
     ...(manifest.translation.styleGuide !== undefined ? { styleGuide: manifest.translation.styleGuide } : {}),
     batchSize: env.req.batchSize ?? manifest.translation.batchSize,
+    ...(large || provider.info.kind === 'cli-agent' ? { maxBatchChars: 5_000 } : {}),
+    resilient: large,
+    concurrency: large && provider.info.kind === 'cli-agent' ? 2 : 1,
+    persistProgress: async (partial) => { await saveSegments(env.projectDir, partial); },
     validation: {
-      context: { project: manifest, glossary, characters },
+      context: withAdapterValidation({ project: manifest, glossary, characters }, adapter),
       maxRetries: env.req.maxRetries ?? manifest.translation.maxRetries,
     },
     signal: env.signal,
@@ -181,6 +187,8 @@ const translate: Stage = async (env) => {
         env.emit({ type: 'batch.done', jobId: env.jobId, batchId: e.batchId, ...(e.usage ? { usage: e.usage } : {}) });
       } else if (e.type === 'job.progress') {
         env.progress(e.fraction);
+      } else if (e.type === 'translation.progress' || e.type === 'provider.usage') {
+        env.emit(e);
       }
     },
   });
@@ -189,6 +197,7 @@ const translate: Stage = async (env) => {
   env.state.result.translation = outcome.stats as JobStats;
   if (outcome.status === 'cancelled') throw failure('CANCELLED', outcome.error?.message ?? 'tradução cancelada');
   if (outcome.status === 'failed' && outcome.error) throw failure(outcome.error.code, outcome.error.message, outcome.error.hint);
+  if (outcome.status === 'partial') throw failure('TRANSLATION_INCOMPLETE', `${outcome.stats.deferredSegments} trecho(s) pendente(s) após as tentativas`);
 };
 
 const REVIEW_BATCH = 25;
@@ -267,11 +276,11 @@ const review: Stage = async (env) => {
 };
 
 const validate: Stage = async (env) => {
-  const { project: manifest } = await loadAdapterContext(env);
+  const { project: manifest, adapter } = await loadAdapterContext(env);
   const segments = await loadSegments(env.projectDir);
   const glossary = await readGlossary(env.projectDir);
   const characters = await readCharacters(env.projectDir);
-  const issues = validateSegments(segments, { project: manifest, glossary, characters });
+  const issues = validateSegments(segments, withAdapterValidation({ project: manifest, glossary, characters }, adapter));
   const errors = issues.filter((i) => i.severity === 'error').length;
   const blocked = segments.filter((s) => s.status === 'blocked').length;
   env.state.result.validation = { issues: issues.length, errors, blocked };
@@ -333,6 +342,7 @@ const patch: Stage = async (env) => {
   const { project: manifest, game, adapter } = await loadAdapterContext(env);
   const anchor = env.req.anchorFile ?? game.executables[0];
   if (!anchor) throw failure('BUILD_FAILED', 'nenhum executável para usar como âncora de versão', 'passe anchorFile');
+  const originalFile = await installedPatchBaseline(game.installDir, manifest.id);
   const dir = env.req.patchDir ? resolve(env.req.patchDir) : layout(env.projectDir).out;
   const outFile = join(dir, `${slug(game.title)}-${manifest.languages.target}.bfpatch`);
   const built = await buildPatch({
@@ -340,6 +350,7 @@ const patch: Stage = async (env) => {
     buildDir: layout(env.projectDir).build,
     outFile,
     meta: patchMeta(manifest, game, adapter, anchor, nowIso(env.deps)),
+    ...(originalFile ? { originalFile } : {}),
     ...(env.deps.tools.genPat ? { genPat: env.deps.tools.genPat } : {}),
   });
   await writeJson(layout(env.projectDir).patchInfo, { patchFile: built.outFile, sha256: built.sha256 });
@@ -350,12 +361,14 @@ async function readPatchInfo(projectDir: string): Promise<z.infer<typeof PatchIn
 }
 
 const verify: Stage = async (env) => {
-  const game = await readGame(env.projectDir);
+  const [game, project] = await Promise.all([readGame(env.projectDir), readManifest(env.projectDir)]);
+  const originalFile = await installedPatchBaseline(game.installDir, project.id);
   const { patchFile } = await readPatchInfo(env.projectDir);
   env.state.verification = await verifyPatchOnCopy({
     installDir: game.installDir,
     patchFile,
     patcherBin: env.deps.tools.patcherBin ?? env.deps.tools.patcherExe,
+    ...(originalFile ? { originalFile } : {}),
   });
 };
 

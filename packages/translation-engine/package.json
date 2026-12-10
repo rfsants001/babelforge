@@ -25,7 +25,8 @@
   "dependencies": {
     "@babelforge/contracts": "workspace:*",
     "@babelforge/storage": "workspace:*",
-    "@babelforge/validation": "workspace:*"
+    "@babelforge/validation": "workspace:*",
+    "@babelforge/workspace": "workspace:*"
   },
   "devDependencies": {
     "@babelforge/provider-mock": "workspace:*",

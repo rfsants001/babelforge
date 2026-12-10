@@ -6,15 +6,20 @@ import {
   type TranslationProvider,
   type TranslationRequest,
   type Usage,
+  type Result,
   type ValidationIssue,
 } from '@babelforge/contracts';
-import { planBatches, type PlanOptions, type PlannedBatch } from './batching.js';
+import { normalizeFragmentTarget, splitText } from './fragments.js';
+import { buildRequest, planBatches, type PlanOptions, type PlannedBatch } from './batching.js';
 import { correctBatch, type CorrectionOptions } from './correction.js';
 import type { JobEvent, TranslationStores } from './stores.js';
 import { addUsage, applyTargets, checkItems, translateBatch } from './translate-batch.js';
 
 /** Version of the prompt the provider sends; part of the cache key. */
 export const DEFAULT_PROMPT_VERSION = 'translate.v1';
+const MAX_ISOLATION_REQUESTS = 13;
+const MAX_TIMEOUTS_PER_BATCH = 3;
+const MAX_BATCHES_WITHOUT_PROGRESS = 3;
 
 export interface RunTranslationJobOptions extends PlanOptions {
   jobId: string;
@@ -27,6 +32,12 @@ export interface RunTranslationJobOptions extends PlanOptions {
   validation?: CorrectionOptions;
   promptVersion?: string;
   now?: () => string;
+  /** Maximum number of requests in flight. Callers opt in for providers that can run in parallel. */
+  concurrency?: number;
+  /** Defer a batch-local failure and keep working through the rest of the queue. */
+  resilient?: boolean;
+  /** Persist a translation snapshot periodically, without blocking an individual provider call. */
+  persistProgress?: (segments: Segment[]) => Promise<void>;
 }
 
 export interface JobStats {
@@ -40,11 +51,12 @@ export interface JobStats {
   blocked: number;
   /** Correction re-prompt calls made to the provider. */
   corrections: number;
+  deferredSegments: number;
   usage?: Usage;
 }
 
 export interface JobOutcome {
-  status: 'completed' | 'failed' | 'cancelled';
+  status: 'completed' | 'partial' | 'failed' | 'cancelled';
   error?: BfError;
   /** Input segments with the targets of every batch finished so far applied. */
   segments: Segment[];
@@ -85,7 +97,7 @@ function readCache(raw: string | undefined, batch: PlannedBatch): CachedBatch | 
 }
 
 /**
- * Translates all pending segments batch by batch (sequentially). Each finished batch writes a checkpoint and a
+ * Translates pending segments in bounded groups. Each finished batch writes a checkpoint and a
  * response-cache entry; re-running the same job resumes without calling the provider for finished batches.
  * AbortSignal is honoured between batches (and forwarded to the provider).
  */
@@ -94,24 +106,90 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
   const promptVersion = opts.promptVersion ?? DEFAULT_PROMPT_VERSION;
   const now = opts.now ?? (() => new Date().toISOString());
   const batches = planBatches(opts.segments, opts);
+  const concurrency = opts.concurrency ?? 1;
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 4) {
+    throw new RangeError('concurrency must be an integer between 1 and 4');
+  }
   const done = new Map(stores.checkpoints.listByJob(jobId).filter((c) => c.state === 'done').map((c) => [c.batchId, c]));
   const attempts = new Map(stores.checkpoints.listByJob(jobId).map((c) => [c.batchId, c.attempts]));
 
   const translatedById = new Map<string, Segment>();
-  const stats: JobStats = { total: batches.length, translated: 0, resumed: 0, cacheHits: 0, blocked: 0, corrections: 0 };
+  const stats: JobStats = { total: batches.length, translated: 0, resumed: 0, cacheHits: 0, blocked: 0, corrections: 0, deferredSegments: 0 };
   const outcome = (status: JobOutcome['status'], error?: BfError): JobOutcome => ({
     status,
     ...(error ? { error } : {}),
     segments: opts.segments.map((s) => translatedById.get(s.id) ?? s),
     stats,
   });
-  const progress = (finished: number): void =>
+  const isReady = (s: Segment): boolean => s.status === 'translated' || s.status === 'reviewed';
+  let ready = opts.segments.filter(isReady).length;
+  const total = opts.segments.filter((segment) => segment.status !== 'orphaned').length;
+  const progress = (finished: number): void => {
     onEvent?.({ type: 'job.progress', jobId, done: finished, total: batches.length, fraction: batches.length ? finished / batches.length : 1 });
+    onEvent?.({ type: 'translation.progress', jobId, ready, total, deferred: stats.deferredSegments });
+  };
+  const recordUsage = (model: string, usage: Usage): void => {
+    stores.usage.add({ jobId, provider: provider.info.id, model, at: now(), ...usage });
+    stats.usage = addUsage(stats.usage, usage)!;
+  };
 
-  let finished = 0;
-  for (const batch of batches) {
-    if (signal?.aborted) return outcome('cancelled', { code: 'CANCELLED', message: 'job cancelado' });
+  const fragmentLimit = opts.maxBatchChars ? Math.floor(opts.maxBatchChars / 2) : undefined;
+  async function translateFragments(batch: PlannedBatch, segment: Segment, limit: number): Promise<Result<CachedBatch>> {
+    const parts = splitText(segment, limit);
+    const target: string[] = [];
+    let model = provider.info.models?.[0] ?? provider.info.id;
+    for (const part of parts) {
+      if (signal?.aborted) return { ok: false, error: { code: 'CANCELLED', message: 'tradução cancelada' } };
+      if (!part.segment) {
+        target.push(part.before);
+        continue;
+      }
+      const fragment = part.segment;
+      const batchId = fragment.id;
+      const request = buildRequest(batchId, [fragment], opts);
+      const work = { batchId, index: batch.index, segments: [fragment], request };
+      const key = cacheKey(provider, promptVersion, request);
+      let reply = readCache(stores.cache.get(key), work);
+      let piece = reply && normalizeFragmentTarget(fragment, reply.items[0]!.target);
+      if (!reply || piece === undefined) {
+        const result = await translateBatch(provider, work, opts, signal);
+        if (!result.ok) return result;
+        if (result.value.usage) {
+          recordUsage(result.value.model, result.value.usage);
+          onEvent?.({ type: 'provider.usage', jobId, usage: result.value.usage });
+        }
+        let items = result.value.items.map((item) => ({
+          ...item,
+          target: normalizeFragmentTarget(fragment, item.target) ?? item.target,
+        }));
+        if (opts.validation) {
+          const fixed = await correctBatch(provider, batchId, [fragment], items, opts,
+            { ...opts.validation, maxRetries: Math.min(1, opts.validation.maxRetries ?? 1) }, signal);
+          if (!fixed.ok) return fixed;
+          if (fixed.value.usage) {
+            recordUsage(result.value.model, fixed.value.usage);
+            onEvent?.({ type: 'provider.usage', jobId, usage: fixed.value.usage });
+          }
+          if (fixed.value.blockedIds.size) {
+            return { ok: false, error: { code: 'PROVIDER_BAD_RESPONSE', message: 'validação falhou em trecho longo' } };
+          }
+          items = fixed.value.items;
+        }
+        const item = items[0];
+        piece = item && normalizeFragmentTarget(fragment, item.target);
+        if (piece === undefined) {
+          return { ok: false, error: { code: 'PROVIDER_BAD_RESPONSE', message: 'marcadores inválidos em trecho longo' } };
+        }
+        reply = { items: [{ id: fragment.id, target: piece }], model: result.value.model };
+        stores.cache.set(key, JSON.stringify(reply));
+      }
+      model = reply.model;
+      target.push(part.before, piece, part.after);
+    }
+    return { ok: true, value: { items: [{ id: segment.id, target: target.join('') }], model } };
+  }
 
+  const runBatch = async (batch: PlannedBatch): Promise<BfError | undefined> => {
     const key = cacheKey(provider, promptVersion, batch.request);
     const cached = readCache(stores.cache.get(key), batch);
     const checkpoint = done.get(batch.batchId);
@@ -133,22 +211,32 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
         stats.cacheHits += 1;
       }
     } else {
-      const res = await translateBatch(provider, batch, opts, signal);
+      const [segment] = batch.segments;
+      const fragmented = segment !== undefined && batch.segments.length === 1
+        && fragmentLimit !== undefined && segment.source.length > fragmentLimit;
+      const res: Result<CachedBatch & { usage?: Usage }> = fragmented
+        ? await translateFragments(batch, segment, fragmentLimit)
+        : await translateBatch(provider, batch, opts, signal, opts.resilient ? { splitBadResponse: false, timeoutSplits: 0 } : {});
       const tries = (attempts.get(batch.batchId) ?? 0) + 1;
       if (!res.ok) {
         stores.checkpoints.upsert({ jobId, batchId: batch.batchId, state: 'failed', attempts: tries, usage: null });
-        return outcome(res.error.code === 'CANCELLED' ? 'cancelled' : 'failed', res.error);
+        return res.error;
       }
       ({ items, model } = res.value);
       usage = res.value.usage;
       if (opts.validation) {
-        const fixed = await correctBatch(
-          provider, batch.batchId, batch.segments, items, opts, opts.validation, signal,
+        const validateOnly = { ...opts.validation, maxRetries: 0 };
+        let fixed = await correctBatch(
+          provider, batch.batchId, batch.segments, items, opts, fragmented ? validateOnly : opts.validation, signal,
           (p) => onEvent?.({ type: 'correction.progress', jobId, ...p }),
         );
+        if (!fixed.ok && opts.resilient && fixed.error.code === 'PROVIDER_TIMEOUT') {
+          // Keep the valid targets; leave only the targets still needing correction blocked.
+          fixed = await correctBatch(provider, batch.batchId, batch.segments, items, opts, validateOnly);
+        }
         if (!fixed.ok) {
           stores.checkpoints.upsert({ jobId, batchId: batch.batchId, state: 'failed', attempts: tries, usage: null });
-          return outcome(fixed.error.code === 'CANCELLED' ? 'cancelled' : 'failed', fixed.error);
+          return fixed.error;
         }
         items = fixed.value.items;
         issuesById = fixed.value.issues;
@@ -160,11 +248,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
       stats.translated += 1;
       // Batches with blocked segments are not cached, so a re-run tries to correct them again.
       if (blockedIds.size === 0) stores.cache.set(key, JSON.stringify({ items, model, ...(usage ? { usage } : {}) }));
-      if (usage) {
-        stores.usage.add({ jobId, provider: provider.info.id, model, at: now(), ...usage });
-        const total = addUsage(stats.usage, usage);
-        if (total) stats.usage = total;
-      }
+      if (usage) recordUsage(model, usage);
       stores.checkpoints.upsert({ jobId, batchId: batch.batchId, state: 'done', attempts: tries, usage: usage ?? null });
     }
 
@@ -178,8 +262,10 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
         ...(issues?.length ? { issues } : {}),
       };
     });
-    for (const s of applied) translatedById.set(s.id, s);
-    finished += 1;
+    for (const [i, s] of applied.entries()) {
+      ready += Number(isReady(s)) - Number(isReady(batch.segments[i]!));
+      translatedById.set(s.id, s);
+    }
     onEvent?.({
       type: 'batch.done',
       jobId,
@@ -190,7 +276,87 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
       segments: applied,
       ...(usage ? { usage } : {}),
     });
-    progress(finished);
+    return undefined;
+  };
+
+  let lastDeferred: BfError | undefined;
+  interface IsolationBudget {
+    attempts: number;
+    timeouts: number;
+    error?: BfError;
   }
-  return outcome('completed');
+  const runAdaptive = async (batch: PlannedBatch, budget: IsolationBudget): Promise<BfError | undefined> => {
+    if (signal?.aborted) return { code: 'CANCELLED', message: 'tradução cancelada' };
+    const error = budget.attempts >= MAX_ISOLATION_REQUESTS || budget.timeouts >= MAX_TIMEOUTS_PER_BATCH ? budget.error : await runBatch(batch);
+    budget.attempts++;
+    if (error?.code === 'PROVIDER_TIMEOUT') budget.timeouts++;
+    if (error) budget.error = error;
+    if (!error || !opts.resilient || (error.code !== 'PROVIDER_TIMEOUT' && error.code !== 'PROVIDER_BAD_RESPONSE')) return error;
+    if (budget.attempts < MAX_ISOLATION_REQUESTS && budget.timeouts < MAX_TIMEOUTS_PER_BATCH && batch.segments.length > 1) {
+      const middle = Math.ceil(batch.segments.length / 2);
+      for (const [i, segments] of [batch.segments.slice(0, middle), batch.segments.slice(middle)].entries()) {
+        const batchId = `${batch.batchId}.${i}`;
+        const fatal = await runAdaptive({ ...batch, batchId, segments, request: buildRequest(batchId, segments, opts) }, budget);
+        if (fatal) return fatal;
+      }
+    } else {
+      stats.deferredSegments += batch.segments.length;
+      lastDeferred = error;
+    }
+    return undefined;
+  };
+
+  let nextBatch = 0;
+  let finished = 0;
+  let saved = 0;
+  let saving = false;
+  let failuresWithoutProgress = 0;
+  let terminalError: BfError | undefined;
+  const stop = (error: BfError): void => {
+    if (!terminalError || terminalError.code === 'CANCELLED') terminalError = error;
+  };
+  const cancelled = { code: 'CANCELLED', message: 'job cancelado' } as const;
+
+  async function work(): Promise<void> {
+    while (nextBatch < batches.length && !terminalError) {
+      if (signal?.aborted) {
+        stop(cancelled);
+        return;
+      }
+      const batch = batches[nextBatch++]!;
+      let error: BfError | undefined;
+      try {
+        error = await runAdaptive(batch, { attempts: 0, timeouts: 0 });
+      } catch {
+        error = { code: 'PROVIDER_UNAVAILABLE', message: 'falha inesperada ao processar lote da tradução' };
+      }
+      if (error) {
+        stop(error);
+        return;
+      }
+      progress(++finished);
+      failuresWithoutProgress = batch.segments.some((segment) => translatedById.has(segment.id)) ? 0 : failuresWithoutProgress + 1;
+      if (lastDeferred && failuresWithoutProgress >= MAX_BATCHES_WITHOUT_PROGRESS) {
+        stop(lastDeferred);
+        return;
+      }
+      if (opts.persistProgress && !saving && finished - saved >= 32) {
+        saving = true;
+        const checkpoint = finished;
+        try {
+          await opts.persistProgress(outcome('completed').segments);
+          saved = checkpoint;
+        } catch {
+          stop({ code: 'WORKSPACE_MISSING', message: 'não foi possível salvar o progresso da tradução' });
+        } finally {
+          saving = false;
+        }
+      }
+    }
+  }
+
+  progress(0);
+  await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, work));
+  if (terminalError) return outcome(terminalError.code === 'CANCELLED' ? 'cancelled' : 'failed', terminalError);
+  return outcome(stats.deferredSegments ? 'partial' : 'completed');
 }

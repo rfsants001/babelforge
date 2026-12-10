@@ -38,6 +38,12 @@ jobs:
         working-directory: sidecars
         run: cargo build --release -p bf-patcher --target x86_64-pc-windows-msvc
 
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: build bf-unity (win-x64)
+        run: dotnet publish sidecars/bf-unity -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o apps/desktop/resources/tools/bf-unity
+
       # O app empacotado gera instaladores de tradução: leva o GenPat e o NSIS (zlib/libpng) em resources/bin.
       - name: copiar GenPat + NSIS para resources/tools
         shell: pwsh
@@ -46,6 +52,7 @@ jobs:
           $tools = 'apps/desktop/resources/tools'
           New-Item -ItemType Directory -Force "$tools/nsis" | Out-Null
           Copy-Item "$nsis\Bin\GenPat.exe" "$tools/GenPat.exe"
+          Copy-Item "$nsis\Bin\zlib1.dll" "$tools/zlib1.dll"
           Copy-Item "$nsis\makensis.exe" "$tools/nsis/"
           foreach ($d in 'Bin', 'Stubs', 'Plugins', 'Include', 'Contrib') {
             if (Test-Path "$nsis\$d") { Copy-Item -Recurse "$nsis\$d" "$tools/nsis/$d" }

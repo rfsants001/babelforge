@@ -2,6 +2,8 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fixtureJsonAdapter from '@babelforge/adapter-fixture-json';
+import skyrimAdapter from '@babelforge/adapter-skyrim';
+import { createUnityAdapter } from '@babelforge/adapter-unity';
 import type { Logger, TranslationProvider } from '@babelforge/contracts';
 import {
   createAdapterRegistry,
@@ -30,7 +32,7 @@ export interface ProviderConfig {
 }
 
 /** Um lote de agente CLI leva bem mais que uma chamada HTTP (o CLI sobe, autentica e raciocina). */
-export const CLI_AGENT_TIMEOUT_MS = 300_000;
+export const CLI_AGENT_TIMEOUT_MS = 150_000;
 
 /** One instance per id for the lifetime of the factory, so stateful providers (mock call counts) behave. */
 export function createProviderFactory(config: ProviderConfig = {}): (id: string) => TranslationProvider | undefined {
@@ -71,10 +73,18 @@ export function resolveTools(overrides: Partial<PipelineTools> = {}, env: NodeJS
     ?? 'bf-patcher.exe';
   const bin = overrides.patcherBin ?? env['BF_PATCHER_BIN']
     ?? firstExisting(sidecars && join(sidecars, 'target/release/bf-patcher'), sidecars && join(sidecars, 'target/debug/bf-patcher'));
+  const unityRid = process.platform === 'win32' ? 'win-x64' : 'linux-x64';
+  const unityExecutable = process.platform === 'win32' ? 'bf-unity.exe' : 'bf-unity';
+  const unityBin = overrides.unityBin ?? env['BF_UNITY_BIN'] ?? firstExisting(
+    sidecars && join(sidecars, 'bf-unity/bin/Release/net8.0', unityRid, 'publish', unityExecutable),
+    sidecars && join(sidecars, 'bf-unity/bin/Release/net8.0', unityExecutable),
+    sidecars && join(sidecars, 'bf-unity/bin/Debug/net8.0', unityExecutable),
+  );
   const genPat = overrides.genPat ?? env['BF_GENPAT'];
   const makensis = overrides.makensis ?? env['BF_MAKENSIS'];
   return {
     patcherExe: exe,
+    ...(unityBin ? { unityBin } : {}),
     ...(bin ? { patcherBin: bin } : {}),
     ...(genPat ? { genPat } : {}),
     ...(makensis ? { makensis } : {}),
@@ -105,13 +115,17 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   const db = openDatabase(memory ? opts.dbPath : resolve(opts.dbPath));
   const logger = opts.logger ?? createLogger({ level: opts.logLevel ?? 'warn' });
   const providers = opts.providerFactory ?? createProviderFactory(opts.providers);
+  const tools = resolveTools(opts.tools);
+  const unity = tools.unityBin;
+  const adapters = [fixtureJsonAdapter, skyrimAdapter];
+  if (unity) adapters.push(createUnityAdapter(unity));
   const pipeline = createPipeline({
-    adapters: createAdapterRegistry([fixtureJsonAdapter]),
+    adapters: createAdapterRegistry(adapters),
     detectors: createDefaultRegistry(),
     providerFactory: providers,
     stores: createSqliteStores(db),
     logger,
-    tools: resolveTools(opts.tools),
+    tools,
   });
   return { pipeline, providers, close: () => db.close() };
 }

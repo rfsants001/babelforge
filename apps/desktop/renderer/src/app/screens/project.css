@@ -23,3 +23,14 @@
 .project-job .heat { margin-block-start:10px; }
 .provider-status { box-shadow:inset 0 0 14px #0004; }
 .project-primary .btn { justify-self:start; }
+
+.job-usage { margin-block: 12px; }
+.job-usage dl { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 0; }
+.job-usage dt { color: var(--bf-text-dim); }
+.job-usage dd { margin: 2px 0 0; font: 600 14px var(--bf-mono); }
+.job-usage p { margin: 0; }
+
+.temp-help { max-inline-size: min(calc(100vw - 32px), 30rem); color: var(--bf-text); background: var(--bf-surface); }
+.temp-help::backdrop { background: rgb(0 0 0 / 70%); }
+.temp-help p { margin-block: 12px 18px; }
+.temp-path { overflow-wrap: anywhere; }

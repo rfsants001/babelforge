@@ -2,6 +2,7 @@ import type {
   AiSettingsView,
   BfError,
   CompatibilityReport,
+  CliModels,
   GameInstall,
   GameRemovalInfo,
   GlossaryEntry,
@@ -70,6 +71,7 @@ export interface AiSettingsUpdate {
   /** `null` esquece o servidor e a key dele. */
   endpoint?: { baseUrl: string; model: string; apiKey?: string; clearApiKey?: boolean } | null;
   defaultProvider?: string | null;
+  cliModels?: CliModels;
 }
 
 export interface ProjectSettings {
@@ -94,6 +96,7 @@ export abstract class CoreService {
   /** Desfaz uma remoção sem `deleteProject` (mesma sessão do app). */
   abstract restoreGame(gameId: string): Promise<GameInstall>;
   abstract inspect(gameId: string): Promise<CompatibilityReport>;
+  abstract openProject(projectId: string): Promise<ProjectManifest>;
   abstract createProject(req: NewProject): Promise<ProjectManifest>;
   abstract startJob(projectId: string, kind: JobKind): Promise<string>;
   abstract cancelJob(jobId: string): Promise<boolean>;

@@ -69,6 +69,14 @@ test.beforeAll(async () => {
   }, [gameDir, outDir]);
 
   page = await app.firstWindow();
+  await expect(page.getByRole('heading', { level: 1, name: /Seu próximo jogo/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+  const comparison = page.getByRole('slider', { name: 'Divisória entre o original e a tradução' });
+  await comparison.press('ArrowRight');
+  await expect(comparison).toHaveAttribute('aria-valuetext', '50% original, 50% traduzido');
+  await expect(page.getByRole('button', { name: 'Pular introdução' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+  await page.getByRole('button', { name: 'Ir para o Início', exact: true }).click();
   page.on('console', (m) => {
     if (m.type() === 'error') consoleErrors.push(`console.error: ${m.text()}`);
   });

@@ -95,7 +95,7 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
       res = await fetch(`${baseUrl}${path}`, { ...init, headers: headers(), signal: combined });
     } catch (e) {
       if (signal?.aborted) return fail('CANCELLED', 'requisição cancelada');
-      if (timeout.aborted) return fail('PROVIDER_UNAVAILABLE', `timeout após ${options.timeoutMs}ms`);
+      if (timeout.aborted) return fail('PROVIDER_TIMEOUT', `timeout após ${options.timeoutMs}ms`);
       return fail('PROVIDER_UNAVAILABLE', `falha de rede: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (res.status === 429) return fail('PROVIDER_RATE_LIMIT', 'limite de requisições do provider (HTTP 429)');
@@ -108,7 +108,7 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
       return { ok: true, value: (await res.json()) as unknown };
     } catch {
       if (signal?.aborted) return fail('CANCELLED', 'requisição cancelada');
-      if (timeout.aborted) return fail('PROVIDER_UNAVAILABLE', `timeout após ${options.timeoutMs}ms`);
+      if (timeout.aborted) return fail('PROVIDER_TIMEOUT', `timeout após ${options.timeoutMs}ms`);
       return fail('PROVIDER_BAD_RESPONSE', 'corpo da resposta HTTP não é JSON');
     }
   }

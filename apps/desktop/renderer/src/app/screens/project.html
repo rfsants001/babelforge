@@ -7,6 +7,16 @@
   </div>
 </header>
 
+<dialog #tempHelp class="panel temp-help" aria-labelledby="temp-help-title">
+  <h2 id="temp-help-title">{{ i18n.t('project.tempHelpTitle') }}</h2>
+  <p>{{ i18n.t('project.tempHelpBody') }}</p>
+  <p class="mono temp-path">%APPDATA%\@babelforge\desktop\agent-temp</p>
+  <div class="actions">
+    <button type="button" class="btn primary" (click)="tempHelp.close(); provider.reload()">{{ i18n.t('provider.recheck') }}</button>
+    <form method="dialog"><button class="btn" autofocus>{{ i18n.t('project.closeHelp') }}</button></form>
+  </div>
+</dialog>
+
 <div class="work-area">
   @if (wb.project().phase === 'loading') {
     <bf-state kind="loading" title="project.creating" />
@@ -24,10 +34,28 @@
           <strong>{{ pct() }}%</strong>
           <span role="status" class="state-pill" [class]="'job-' + j.state">{{ i18n.t('job.' + j.state) }}</span>
           <span class="dim">{{ i18n.t('project.batches') }}: {{ j.batches }}</span>
-          <span class="dim">{{ i18n.t('project.tokens') }}: {{ j.tokensIn }} / {{ j.tokensOut }}</span>
         </p>
-        @if (j.state === 'failed' && j.error) {
-          <p class="reason" role="alert">{{ i18n.t('error.' + j.error) }}</p>
+        @if (j.coverage; as coverage) {
+          <p class="dim">{{ i18n.t('project.translatedTotal', { done: i18n.number(coverage.ready), total: i18n.number(coverage.total) }) }}</p>
+          @if (coverage.deferred > 0 && j.state === 'running') {
+            <p class="dim">{{ i18n.t('project.deferredSegments', { count: i18n.number(coverage.deferred) }) }}</p>
+          }
+        }
+        <div class="job-usage">
+          @if (j.tokensIn !== undefined && j.tokensOut !== undefined) {
+            <dl>
+              <div><dt>{{ i18n.t('project.inputTokens') }}</dt><dd>{{ i18n.number(j.tokensIn) }}</dd></div>
+              <div><dt>{{ i18n.t('project.outputTokens') }}</dt><dd>{{ i18n.number(j.tokensOut) }}</dd></div>
+              @if (j.costUsd !== undefined) {
+                <div><dt>{{ i18n.t('project.reportedCost') }}</dt><dd>{{ reportedUsd(j.costUsd) }}</dd></div>
+              }
+            </dl>
+          } @else {
+            <p class="dim">{{ i18n.t('project.usageUnavailable') }}</p>
+          }
+        </div>
+        @if ((j.state === 'failed' || j.state === 'partial') && j.error) {
+          <p class="reason" role="alert">{{ jobError(j) }}</p>
         }
         @if (wb.jobActionError(); as error) {
           <p class="reason" role="alert">{{ i18n.t('error.' + error) }}</p>
@@ -66,12 +94,12 @@
             <div class="field">
               <label for="project-translator">{{ i18n.t('ai.project.switchLabel') }}</label>
               <div class="actions translator-controls">
-                <select id="project-translator" class="input" [disabled]="active() || switching() || wb.jobAction()" (change)="selectAi($event)">
+                <select id="project-translator" class="input" [disabled]="active() || switching() || quickApplying() || wb.jobAction()" (change)="selectAi($event)">
                   @for (o of switchOptions(); track o) {
                     <option [value]="o" [selected]="o === chosen()">{{ nameOf(o) }}</option>
                   }
                 </select>
-                <button type="button" class="btn" [disabled]="active() || wb.jobAction() || switching() || chosen() === currentId()" (click)="switchAi()">{{ i18n.t('ai.project.switch') }}</button>
+                <button type="button" class="btn" [disabled]="active() || wb.jobAction() || switching() || quickApplying() || chosen() === currentId()" (click)="switchAi()">{{ i18n.t('ai.project.switch') }}</button>
               </div>
             </div>
           }
@@ -85,13 +113,19 @@
             <button type="button" class="btn primary" [attr.aria-describedby]="glossaryBusy() ? 'provider-readiness glossary-busy' : 'provider-readiness'"
                     [attr.aria-disabled]="!canTranslate() || null" (click)="canTranslate() && wb.translate()">{{ i18n.t('project.translate') }}</button>
             <a class="btn" routerLink="/providers">{{ i18n.t('ai.project.configure') }}</a>
+            @if (tempPermission()) {
+              <button type="button" class="btn" (click)="tempHelp.showModal()">{{ i18n.t('project.tempHelp') }}</button>
+            }
             @if (providerId() && readiness() !== 'ready') {
               <button type="button" class="btn" [attr.aria-disabled]="provider.isLoading() || null"
                       (click)="!provider.isLoading() && provider.reload()">{{ i18n.t('provider.recheck') }}</button>
             }
           </div>
+          @if (ai.hasValue() && !active() && (quickApplying() || (readiness() !== 'checking' && (readiness() !== 'ready' || wb.job()?.state === 'failed')))) {
+            <bf-quick-ai-setup [settings]="ai.value()" [projectId]="p.id" [disabled]="switching() || wb.jobAction()"
+                               (applyingChange)="quickApplying.set($event)" (configured)="ai.reload(); provider.reload()" />
+          }
         </section>
-
 
       </div>
       <div class="project-column">

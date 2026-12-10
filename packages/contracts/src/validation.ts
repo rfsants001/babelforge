@@ -2,6 +2,9 @@ import { z } from 'zod';
 import type { Segment } from './segment.js';
 import type { ProjectManifest, GlossaryEntry, Character } from './project.js';
 
+export const TargetEncodingSchema = z.enum(['utf-8', 'utf-16le', 'windows-1252', 'iso-8859-1']);
+export type TargetEncoding = z.infer<typeof TargetEncodingSchema>;
+
 export const ValidationRuleIdSchema = z.enum([
   'protected-tokens', 'empty-target', 'untranslated-copy', 'line-breaks',
   'max-length', 'encoding', 'font-glyphs', 'glossary', 'whitespace', 'ai-review',
@@ -25,6 +28,8 @@ export interface ValidationContext {
   characters: Character[];
   /** Target file encoding when known (e.g. "utf-8", "cp1252"). */
   targetEncoding?: string;
+  /** Produces the exact text written by the adapter without modifying the saved translation. */
+  prepareExportTarget?(segment: Segment): string;
   /** Game font charset when the adapter provides it. */
   fontCharset?: ReadonlySet<string>;
 }

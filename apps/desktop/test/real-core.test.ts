@@ -142,7 +142,7 @@ describe('router + RealCore: fixture -> installer .exe (mock provider)', () => {
       };
 
       const translate = await run('translate');
-      expect(stageNames(h.events, translate)).toEqual(['extract', 'translate', 'review']);
+      expect(stageNames(h.events, translate)).toEqual(['extract', 'translate', 'review', 'validate']);
       const seq = h.events.filter((e) => e.jobId === translate).map((e) => e.type);
       expect(seq[0]).toBe('job.started');
       expect(seq).toContain('stage.start');
@@ -310,7 +310,7 @@ describe('library.remove / removePreview / restore', () => {
       const before = await treeHash(GAME);
       const { game, project } = await openProject(h);
       const preview = await h.value<GameRemovalInfo>('library.removePreview', { gameId: game.id });
-      expect(preview).toEqual({ gameId: game.id, title: game.title, hasProject: true, projectName: 'Fixture PT-BR', patchInstalled: false, jobRunning: false });
+      expect(preview).toEqual({ gameId: game.id, title: game.title, hasProject: true, projectName: 'Fixture PT-BR', projectId: project.id, patchInstalled: false, jobRunning: false });
 
       expect(await h.value('library.remove', { gameId: game.id })).toEqual({ projectDeleted: false, canRestore: true });
       expect((await h.value<{ games: GameInstall[] }>('library.scan')).games).toEqual([]);
@@ -334,6 +334,23 @@ describe('library.remove / removePreview / restore', () => {
       await h.core.dispose();
     }
   }, 60_000);
+
+  it('preserves the saved language and translator when reopening a project', async () => {
+    const h = setup('reopen-settings');
+    try {
+      const { game, project } = await openProject(h);
+      const request = {
+        gameId: game.id, adapterId: project.adapterId, name: 'Replacement',
+        sourceLang: project.languages.source, targetLang: project.languages.target, providerChain: ['codex'],
+      };
+      const reopened = await h.value<ProjectManifest>('project.create', request);
+      expect(reopened).toEqual(project);
+      expect(await h.call('project.create', { ...request, targetLang: 'es' }))
+        .toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+    } finally {
+      await h.core.dispose();
+    }
+  });
 
   it('deleteProject wipes only the app workspace and disables undo', async () => {
     const h = setup('remove-delete');

@@ -20,7 +20,8 @@ const DEFAULT_RULES: readonly TokenRule[] = [
   { name: 'brace', pattern: /\{[^{}\r\n]*\}/g },
   // `%%` é literal (não é token), mas é consumido para `%%s` não virar `%s`.
   { name: 'percent-literal', pattern: /%%/g, emit: false },
-  { name: 'printf', pattern: /%(?:\d+\$)?[-+ 0#]*\d*(?:\.\d+)?[sdif]/g },
+  // The space flag must end at a word boundary so prose like "12% said" is not a placeholder.
+  { name: 'printf', pattern: /%(?:\d+\$)?(?:[-+0#]*\d*(?:\.\d+)?[sdif]|[-+ 0#]*\d*(?:\.\d+)?[sdif](?![\p{L}\p{N}_]))/gu },
   { name: 'html-tag', pattern: /<\/?[a-zA-Z][^<>\r\n]*>/g },
   { name: 'bbcode', pattern: /\[\/?[a-zA-Z][a-zA-Z0-9]*(?:=[^\]\r\n]*)?\]/g },
 ];
@@ -50,7 +51,7 @@ interface Hit {
  * Extrai os tokens protegidos na ordem de ocorrência. Sem sobreposição: em cada
  * posição vence o match mais longo (`{{x}}` não vira também `{x}`).
  */
-export function extractProtectedTokens(text: string, profile: TokenProfile | string = 'default'): string[] {
+export function protectedTokenRanges(text: string, profile: TokenProfile | string = 'default'): Hit[] {
   const hits: Hit[] = [];
   for (const rule of getTokenProfile(profile).rules) {
     const flags = rule.pattern.flags.includes('g') ? rule.pattern.flags : `${rule.pattern.flags}g`;
@@ -60,14 +61,18 @@ export function extractProtectedTokens(text: string, profile: TokenProfile | str
     }
   }
   hits.sort((a, b) => a.start - b.start || b.end - a.end);
-  const out: string[] = [];
+  const out: Hit[] = [];
   let cursor = 0;
   for (const h of hits) {
     if (h.start < cursor) continue;
     cursor = h.end;
-    if (h.emit) out.push(h.text);
+    if (h.emit) out.push(h);
   }
   return out;
+}
+
+export function extractProtectedTokens(text: string, profile: TokenProfile | string = 'default'): string[] {
+  return protectedTokenRanges(text, profile).map((token) => token.text);
 }
 
 export interface TokenComparison {

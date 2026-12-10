@@ -59,6 +59,11 @@ export class BfCoreService extends CoreService {
   inspect(gameId: string) {
     return this.call('project.inspect', { gameId });
   }
+  async openProject(projectId: string) {
+    const manifest = await this.call('project.open', { projectId });
+    this.manifests.set(manifest.id, manifest);
+    return manifest;
+  }
   async createProject(req: NewProject) {
     const manifest = await this.call('project.create', req);
     this.manifests.set(manifest.id, manifest);
