@@ -42,7 +42,9 @@ The project percentage measures detected segments. Check the compatibility repor
 | **Unity Mono and IL2CPP** | English text in supported localization catalogs and CSV TextAssets. Compatibility depends on the assets used by the game. |
 | **Fixture JSON** | The synthetic Fixture Quest game bundled with the source for local testing. |
 
-When updating a Skyrim translation, Babelforge can read the original files from the verified backup of its installed patch. To apply the newly generated translation installer, remove the previous translation through Windows **Installed apps** first.
+Close the game and run a newly generated translation installer to update a translation from the same Babelforge project. Select the same game folder. The installer verifies the original backups and the installed files, then replaces the previous translation automatically. If the update fails, it restores the previous translation. If it is interrupted, run the installer again to recover and retry. Windows **Installed apps** can still remove the translation and restore the original game files.
+
+The update requires the same game build and unmodified files from the previous patch. A translation from another Babelforge project has a separate patch ID.
 
 ## Screenshots
 

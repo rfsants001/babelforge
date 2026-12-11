@@ -141,6 +141,8 @@ describe('buildInstaller', () => {
 describe('template contract', () => {
   it('declares the required wizard behaviour', async () => {
     const t = await readFile(TEMPLATE, 'utf8');
+    expect(t).toMatch(/bf-patcher\.exe" check [^\n]+ --update'/);
+    expect(t).toMatch(/bf-patcher\.exe" apply [^\n]+ --update'/);
     for (const needle of [
       'Unicode true',
       'RequestExecutionLevel user',

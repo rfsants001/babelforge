@@ -246,7 +246,7 @@ const SCENARIOS = [
       check(installerRun(c) === 0, 'primeira instalação falhou', f);
       const after1 = snapshot(c.game);
       const code = installerRun(c);
-      check(code === 10, `segunda: exit ${code} (esperado 10)`, f);
+      check(code === 0, `segunda: exit ${code} (esperado 0)`, f);
       const d = diffSnapshots(after1, snapshot(c.game));
       check(d.length === 0, `segunda execução alterou a árvore: ${d.join('; ')}`, f);
       for (const op of INST.manifest.operations) {
@@ -256,7 +256,33 @@ const SCENARIOS = [
       check(uninstallRegistered(c), 'uninstall após 2x não concluiu', f);
       const d2 = diffSnapshots(base, snapshot(c.game));
       check(d2.length === 0, `uninstall após 2x: árvore difere do baseline: ${d2.join('; ')}`, f);
-      return 'segunda: exit 10, árvore intacta; uninstall depois restaura o baseline';
+      return 'segunda: exit 0, árvore intacta; uninstall depois restaura o baseline';
+    },
+  },
+  {
+    id: 'upgrade',
+    name: 'atualizar um patch existente e restaurar os originais na desinstalação',
+    async run(c, f) {
+      const base = snapshot(c.game);
+      const previous = join(c.dir, 'previous');
+      mkdirSync(previous);
+      cpSync(INST.payload, previous, { recursive: true });
+      const manifest = join(previous, 'manifest.json');
+      const operations = INST.manifest.operations.slice(0, -1);
+      writeFileSync(manifest, JSON.stringify({ ...INST.manifest, version: '0.9.0', operations }));
+      const args = ['--game', c.gameWin];
+      const old = winRun(PATCHER_EXE, ['apply', '--manifest', toWin(manifest), '--payload', toWin(previous), ...args], c.dir);
+      if (old.code !== 0) throw new Error(old.out);
+      const checkUpgrade = winRun(PATCHER_EXE, ['check', '--manifest', toWin(join(INST.payload, 'manifest.json')), '--update', ...args], c.dir);
+      check(checkUpgrade.code === 0, 'a verificação do assistente rejeitou um upgrade válido', f);
+      check(installerRun(c) === 0, 'o upgrade do instalador falhou', f);
+      for (const op of INST.manifest.operations) {
+        check(sha256(join(c.game, ...op.path.split('/'))) === op.targetHash, op.path + ': hash após upgrade divergiu', f);
+      }
+      check(regExists(c), 'o desinstalador do upgrade não foi registrado', f);
+      check(uninstallRegistered(c), 'o desinstalador do upgrade não concluiu', f);
+      check(diffSnapshots(base, snapshot(c.game)).length === 0, 'a desinstalação não restaurou o baseline após upgrade', f);
+      return 'upgrade sem remoção manual, hashes verificados e desinstalação restaurou o baseline';
     },
   },
   {
@@ -289,8 +315,11 @@ async function main() {
   try {
     const built = await buildInstaller(join(base, 'work'));
     INST.exe = built.exe;
-    const { readPatchPackage } = await import(pathToFileURL(join(ROOT, 'packages', 'patch-builder', 'dist', 'index.js')).href);
-    INST.manifest = (await readPatchPackage(built.patch)).manifest;
+    const { extractPatchPackage, readPatchPackage } = await import(pathToFileURL(join(ROOT, 'packages', 'patch-builder', 'dist', 'index.js')).href);
+    const pkg = await readPatchPackage(built.patch);
+    INST.manifest = pkg.manifest;
+    INST.payload = join(base, 'current-package');
+    await extractPatchPackage(pkg, INST.payload);
     INST.patchId = INST.manifest.patchId;
     INST.regKey = `Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Babelforge-${INST.patchId}`;
     log(`instalador: ${sha256(INST.exe)}  ${statSync(INST.exe).size} bytes  patchId ${INST.patchId}`);

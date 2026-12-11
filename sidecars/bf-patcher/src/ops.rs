@@ -17,7 +17,7 @@ use crate::manifest::{is_ulid, Manifest, OpKind, Operation};
 use crate::pathguard::{display, ensure_private_dir, is_private_dir, Root, STATE_DIR, TMP_SUFFIX};
 use crate::vpatch;
 use serde_json::json;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Write};
@@ -44,6 +44,9 @@ macro_rules! fault_point {
         let _ = &$opts;
     };
 }
+
+mod update;
+pub use update::{apply_update, check_update};
 
 struct StatePaths {
     state: PathBuf,
@@ -226,7 +229,7 @@ fn cleanup_state_dirs(sp: &StatePaths) {
 pub struct Planned {
     pub op: Operation,
     pub target: PathBuf,
-    pub exists: bool,
+    pub source: Option<PathBuf>,
 }
 
 fn anchor_mismatches(m: &Manifest, root: &Root) -> Result<Vec<Mismatch>, Error> {
@@ -277,30 +280,42 @@ pub fn check_plan(m: &Manifest, root: &Root) -> Result<(Vec<Mismatch>, Vec<Plann
             actual: Some("run `bf-patcher rollback` first".into()),
         });
     }
-    mism.extend(anchor_mismatches(m, root)?);
+    let (files, plan) = plan_files(m, root, &HashMap::new())?;
+    mism.extend(files);
+    Ok((mism, plan))
+}
+
+fn path_key(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+
+fn plan_files(
+    m: &Manifest,
+    root: &Root,
+    originals: &HashMap<String, Option<PathBuf>>,
+) -> Result<(Vec<Mismatch>, Vec<Planned>), Error> {
+    let mut mism = anchor_mismatches(m, root)?;
     let mut plan = Vec::with_capacity(m.operations.len());
     let mut real = HashSet::new();
     for op in &m.operations {
         let r = root.resolve_target(&op.path)?;
         // Different manifest paths that resolve to the same file (symlinked dirs inside the
         // root, 8.3 short names) would corrupt the backup bookkeeping.
-        if !real.insert(r.path.to_string_lossy().to_lowercase()) {
+        let key = path_key(&r.path);
+        if !real.insert(key.clone()) {
             return Err(Error::invalid(
                 "UNSAFE_PATH",
                 format!("{}: aliases another operation", op.path),
             ));
         }
+        let source = originals
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| r.exists.then(|| r.path.clone()));
         match op.op {
             OpKind::Diff => {
-                if !r.exists {
-                    mism.push(Mismatch {
-                        path: op.path.clone(),
-                        kind: "missing",
-                        expected: op.source_hash.clone(),
-                        actual: None,
-                    });
-                } else {
-                    let len = fs::metadata(&r.path).map_err(|e| ioe(&r.path, e))?.len();
+                if let Some(source) = &source {
+                    let len = fs::metadata(source).map_err(|e| ioe(source, e))?.len();
                     if len > vpatch::MAX_FILE {
                         mism.push(Mismatch {
                             path: op.path.clone(),
@@ -309,7 +324,7 @@ pub fn check_plan(m: &Manifest, root: &Root) -> Result<(Vec<Mismatch>, Vec<Plann
                             actual: Some(len.to_string()),
                         });
                     } else {
-                        let h = sha256_file(&r.path).map_err(|e| ioe(&r.path, e))?;
+                        let h = sha256_file(source).map_err(|e| ioe(source, e))?;
                         if Some(&h) != op.source_hash.as_ref() {
                             mism.push(Mismatch {
                                 path: op.path.clone(),
@@ -319,11 +334,18 @@ pub fn check_plan(m: &Manifest, root: &Root) -> Result<(Vec<Mismatch>, Vec<Plann
                             });
                         }
                     }
+                } else {
+                    mism.push(Mismatch {
+                        path: op.path.clone(),
+                        kind: "missing",
+                        expected: op.source_hash.clone(),
+                        actual: None,
+                    });
                 }
             }
             OpKind::Add => {
-                if r.exists {
-                    let h = sha256_file(&r.path).map_err(|e| ioe(&r.path, e))?;
+                if let Some(source) = &source {
+                    let h = sha256_file(source).map_err(|e| ioe(source, e))?;
                     mism.push(Mismatch {
                         path: op.path.clone(),
                         kind: "exists",
@@ -337,7 +359,7 @@ pub fn check_plan(m: &Manifest, root: &Root) -> Result<(Vec<Mismatch>, Vec<Plann
         plan.push(Planned {
             op: op.clone(),
             target: r.path,
-            exists: r.exists,
+            source,
         });
     }
     Ok((mism, plan))
@@ -362,19 +384,10 @@ pub fn check(manifest: &Path, game: &Path, ev: &mut Events) -> Result<(), Error>
 fn dry_run(plan: &[Planned], payloads: &[PathBuf], ev: &mut Events) -> Result<(), Error> {
     for (i, (p, pay)) in plan.iter().zip(payloads).enumerate() {
         ev.emit(json!({"event":"progress","phase":"verify-payload","current":i+1,"total":plan.len(),"path":p.op.path}));
-        let got = match p.op.op {
-            OpKind::Diff => {
-                let mut src = File::open(&p.target).map_err(|e| ioe(&p.target, e))?;
-                let len = src.metadata().map_err(|e| ioe(&p.target, e))?.len();
-                let mut patch = BufReader::new(File::open(pay).map_err(|e| ioe(pay, e))?);
-                let mut sink = HashWriter::default();
-                vpatch::apply(&mut src, len, &mut patch, &mut sink).map_err(|e| {
-                    Error::invalid("PAYLOAD_INVALID", format!("{}: {e}", p.op.payload))
-                })?;
-                sink.finish()
-            }
-            _ => sha256_file(pay).map_err(|e| ioe(pay, e))?,
-        };
+        let mut sink = HashWriter::default();
+        write_payload(p, p.source.as_deref(), pay, &mut sink)
+            .map_err(|e| Error::invalid("PAYLOAD_INVALID", format!("{}: {e}", p.op.payload)))?;
+        let got = sink.finish();
         if got != p.op.target_hash {
             return Err(Error::invalid(
                 "PAYLOAD_INVALID",
@@ -384,6 +397,23 @@ fn dry_run(plan: &[Planned], payloads: &[PathBuf], ev: &mut Events) -> Result<()
                 ),
             ));
         }
+    }
+    Ok(())
+}
+
+fn write_payload(
+    p: &Planned,
+    source: Option<&Path>,
+    pay: &Path,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    if p.op.op == OpKind::Diff {
+        let mut src = File::open(source.expect("validated diff source"))?;
+        let len = src.metadata()?.len();
+        let mut patch = BufReader::new(File::open(pay)?);
+        vpatch::apply(&mut src, len, &mut patch, out)?;
+    } else {
+        io::copy(&mut File::open(pay)?, out)?;
     }
     Ok(())
 }
@@ -550,25 +580,11 @@ fn run_tx(
             op: p.op.op,
             path: rel.to_string(),
             before: before.clone(),
-            after: p.op.target_hash.clone(),
+            after: Some(p.op.target_hash.clone()),
         })?;
-        let tmp = match p.op.op {
-            OpKind::Diff => {
-                // Source = the verified backup, not the live file: what we patch is exactly
-                // what we hashed, even if the game file changes in between.
-                let bk = sp.backup.join(backups[i].as_deref().unwrap_or_default());
-                write_tmp(&target, |w| {
-                    let mut src = File::open(&bk)?;
-                    let len = src.metadata()?.len();
-                    let mut patch = BufReader::new(File::open(pay)?);
-                    vpatch::apply(&mut src, len, &mut patch, w).map(|_| ())
-                })?
-            }
-            _ => write_tmp(&target, |w| {
-                io::copy(&mut File::open(pay)?, w)?;
-                Ok(())
-            })?,
-        };
+        // Patch the verified backup instead of reading the live file again.
+        let original = backups[i].as_ref().map(|name| sp.backup.join(name));
+        let tmp = write_tmp(&target, |w| write_payload(p, original.as_deref(), pay, w))?;
         verify_tmp(&tmp, &p.op.target_hash, rel)?;
         if before.is_none() && fs::symlink_metadata(&target).is_ok() {
             let _ = remove_tmp(&target);
@@ -673,7 +689,14 @@ fn rollback_inner(
                     ev.emit(json!({"event":"progress","phase":"rollback","path":path}));
                     let res = (|| {
                         fault_point!(opts, Point::RollbackUndo(undo_n));
-                        undo_write(root, &sp, &entries, path, before.as_deref(), after)
+                        undo_write(
+                            root,
+                            &sp.backup,
+                            &entries,
+                            path,
+                            before.as_deref(),
+                            after.as_deref(),
+                        )
                     })();
                     #[cfg(any(test, feature = "fault-injection"))]
                     {
@@ -715,11 +738,11 @@ fn rollback_inner(
 
 fn undo_write(
     root: &Root,
-    sp: &StatePaths,
+    backups: &Path,
     entries: &[Entry],
     rel: &str,
     before: Option<&str>,
-    after: &str,
+    after: Option<&str>,
 ) -> Result<(), Error> {
     let r = root.resolve_target(rel)?;
     remove_tmp(&r.path)?;
@@ -727,13 +750,19 @@ fn undo_write(
     match before {
         None => match cur.as_deref() {
             None => Ok(()),
-            Some(h) if h == after => fs::remove_file(&r.path).map_err(|e| ioe(&r.path, e)),
+            Some(h) if Some(h) == after => fs::remove_file(&r.path).map_err(|e| ioe(&r.path, e)),
             // Not what we wrote: someone else's file. Never delete unknown content.
             Some(_) => Ok(()),
         },
         Some(b) => {
             if cur.as_deref() == Some(b) {
                 return Ok(());
+            }
+            if cur.as_deref() != after {
+                return Err(Error::invalid(
+                    "TARGET_CHANGED",
+                    format!("{rel}: changed during rollback"),
+                ));
             }
             let file = entries
                 .iter()
@@ -744,7 +773,7 @@ fn undo_write(
                 .ok_or_else(|| {
                     Error::invalid("BACKUP_MISSING", format!("{rel}: no backup in journal"))
                 })?;
-            restore_from(&sp.backup.join(file), b, &r.path, rel)
+            restore_from(&backups.join(file), b, &r.path, rel)
         }
     }
 }
@@ -767,6 +796,9 @@ pub fn rollback_with_faults(
 fn rollback_with(game: &Path, id: &str, ev: &mut Events, opts: &ApplyOptions) -> Result<(), Error> {
     check_patch_id(id)?;
     let root = Root::open(game)?;
+    if update::rollback_update(&root, id, ev)? {
+        return Ok(());
+    }
     let out = rollback_inner(&root, id, ev, opts)?;
     ev.emit(json!({"event":"result","command":"rollback","ok":true,"patchId":id,
         "action": if out == RollbackOutcome::NothingToDo { "nothing-to-do" } else { "rolled-back" }}));
@@ -808,6 +840,13 @@ fn uninstall_with(
                  If an install was interrupted, use `bf-patcher rollback`.",
                 display(root.path())
             ),
+        ));
+    }
+    let _lock = update::lock_install(&sp)?;
+    if is_private_dir(&update::update_dir(&sp))? {
+        return Err(Error::invalid(
+            "UPDATE_PENDING",
+            "Finish or roll back the interrupted update first",
         ));
     }
     let receipt = Receipt::load(&sp.receipt)?;
@@ -919,7 +958,7 @@ pub fn status(game: &Path, ev: &mut Events) -> Result<(), Error> {
     for id in list_ulid_dirs(&base.backup_base)? {
         let sp = state_paths(&root, &id);
         let entries = journal::read(&sp.journal).unwrap_or_default();
-        if !entries.contains(&Entry::Committed) {
+        if !entries.contains(&Entry::Committed) || is_private_dir(&update::update_dir(&sp))? {
             pending.push(
                 json!({"patchId":id,"state":"interrupted","hint":"run `bf-patcher rollback`"}),
             );

@@ -115,10 +115,13 @@ Function DirLeave
   ${EndIf}
   Call EnsureWritable
   Call ExtractTools
-  nsExec::ExecToLog '"$PLUGINSDIR\bf-patcher.exe" check --manifest "$PLUGINSDIR\pkg\manifest.json" --game "$INSTDIR"'
+  nsExec::ExecToLog '"$PLUGINSDIR\bf-patcher.exe" check --manifest "$PLUGINSDIR\pkg\manifest.json" --game "$INSTDIR" --update'
   Pop $0
-  ${If} $0 != 0
-    MessageBox MB_OK|MB_ICONSTOP "Esta pasta não tem a versão do jogo compatível com a tradução (código $0). Nada foi alterado."
+  ${If} $0 == 10
+    MessageBox MB_OK|MB_ICONSTOP "Esta pasta não tem a versão do jogo compatível com a tradução (código 10). Nada foi alterado."
+    Abort
+  ${ElseIf} $0 != 0
+    MessageBox MB_OK|MB_ICONSTOP "Não foi possível verificar os arquivos do jogo e o backup da tradução anterior. Feche o jogo e tente novamente (código $0)."
     Abort
   ${EndIf}
 FunctionEnd
@@ -142,8 +145,8 @@ Section "Install"
   Call TrimInstdir
   Call ExtractTools
 {{PAYLOAD_FILES}}
-  DetailPrint "Aplicando a tradução..."
-  nsExec::ExecToLog '"$PLUGINSDIR\bf-patcher.exe" apply --manifest "$PLUGINSDIR\pkg\manifest.json" --game "$INSTDIR" --payload "$PLUGINSDIR\pkg"'
+  DetailPrint "Instalando ou atualizando a tradução..."
+  nsExec::ExecToLog '"$PLUGINSDIR\bf-patcher.exe" apply --manifest "$PLUGINSDIR\pkg\manifest.json" --game "$INSTDIR" --payload "$PLUGINSDIR\pkg" --update'
   Pop $0
   ${Switch} $0
     ${Case} 0
@@ -156,11 +159,11 @@ Section "Install"
       Abort "Versão do jogo incompatível."
     ${Case} 20
       SetErrorLevel 20
-      MessageBox MB_OK|MB_ICONSTOP "A instalação falhou, mas os arquivos originais foram restaurados. Feche o jogo e tente de novo." /SD IDOK
-      Abort "Falha na instalação (originais restaurados)."
+      MessageBox MB_OK|MB_ICONSTOP "Não foi possível instalar ou atualizar a tradução. Os arquivos anteriores foram preservados. Feche o jogo e tente de novo." /SD IDOK
+      Abort "Falha na instalação (arquivos preservados)."
     ${Case} 30
       SetErrorLevel 30
-      MessageBox MB_OK|MB_ICONSTOP "A instalação falhou e a restauração automática também. Restaure manualmente os arquivos da pasta $\"$INSTDIR\.babelforge\backup$\"." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "A instalação falhou e a recuperação não terminou. O backup está na pasta $\"$INSTDIR\.babelforge\backup$\"." /SD IDOK
       Abort "Falha na restauração. Veja o backup em .babelforge\backup."
     ${Default}
       SetErrorLevel 1

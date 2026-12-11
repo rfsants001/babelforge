@@ -34,6 +34,9 @@ enum Command {
         manifest: PathBuf,
         #[arg(long)]
         game: PathBuf,
+        /// Check the verified originals when this project is already installed
+        #[arg(long)]
+        update: bool,
     },
     /// Transactional install (backup + journal + atomic writes + receipt)
     Apply {
@@ -43,6 +46,9 @@ enum Command {
         game: PathBuf,
         #[arg(long)]
         payload: PathBuf,
+        /// Update an installed patch from the same project
+        #[arg(long)]
+        update: bool,
     },
     /// Restore the originals of an installed patch (requires its install receipt)
     Uninstall {
@@ -80,18 +86,37 @@ fn main() -> ExitCode {
             Ok(())
         }
         Command::Locate { manifest, game } => locate::locate(&manifest, game.as_deref(), &mut ev),
-        Command::Check { manifest, game } => ops::check(&manifest, &game, &mut ev),
+        Command::Check {
+            manifest,
+            game,
+            update,
+        } => {
+            let check = if update {
+                ops::check_update
+            } else {
+                ops::check
+            };
+            check(&manifest, &game, &mut ev)
+        }
         Command::Apply {
             manifest,
             game,
             payload,
-        } => ops::apply(
-            &manifest,
-            &game,
-            &payload,
-            &mut ev,
-            ops::ApplyOptions::default(),
-        ),
+            update,
+        } => {
+            let apply = if update {
+                ops::apply_update
+            } else {
+                ops::apply
+            };
+            apply(
+                &manifest,
+                &game,
+                &payload,
+                &mut ev,
+                ops::ApplyOptions::default(),
+            )
+        }
         Command::Uninstall { game, patch_id } => ops::uninstall(&game, &patch_id, &mut ev),
         Command::Rollback { game, patch_id } => ops::rollback(&game, &patch_id, &mut ev),
         Command::Status { game } => ops::status(&game, &mut ev),

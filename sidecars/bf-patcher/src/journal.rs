@@ -35,7 +35,19 @@ pub enum Entry {
         op: OpKind,
         path: String,
         before: Option<String>,
-        after: String,
+        after: Option<String>,
+    },
+    /// An update has a separate journal so the original install stays committed.
+    Update {
+        previous_receipt: String,
+    },
+    /// A new original file reserved in the permanent backup.
+    Original {
+        file: String,
+    },
+    /// The receipt's hash is the atomic commit point of an update.
+    Publish {
+        receipt: String,
     },
     Committed,
     RolledBack,
@@ -75,10 +87,22 @@ impl Entry {
                 ..
             } => {
                 path_ok(path)?;
-                if !is_sha256(after) || before.as_deref().is_some_and(|b| !is_sha256(b)) {
+                if (before.is_none() && after.is_none())
+                    || after.as_deref().is_some_and(|h| !is_sha256(h))
+                    || before.as_deref().is_some_and(|h| !is_sha256(h))
+                {
                     return Err(corrupt("bad write entry"));
                 }
                 Ok(())
+            }
+            Entry::Update { previous_receipt } if !is_sha256(previous_receipt) => {
+                Err(corrupt("bad previous receipt hash"))
+            }
+            Entry::Original { file } if !is_backup_name(file) => {
+                Err(corrupt("bad original backup name"))
+            }
+            Entry::Publish { receipt } if !is_sha256(receipt) => {
+                Err(corrupt("bad next receipt hash"))
             }
             _ => Ok(()),
         }
@@ -120,16 +144,18 @@ impl Journal {
 /// Reads and validates a journal. A torn last line (crash in the middle of an append, no
 /// trailing newline) is ignored; any other malformed line is an error.
 pub fn read(p: &Path) -> Result<Vec<Entry>, Error> {
-    let mut s = String::new();
     match File::open(p) {
-        Ok(f) => {
-            f.take(MAX_STATE_BYTES + 1)
-                .read_to_string(&mut s)
-                .map_err(|e| Error::io("journal", e))?;
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
-        Err(e) => return Err(Error::io("journal", e)),
+        Ok(file) => read_from(file),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(Error::io("journal", e)),
     }
+}
+
+pub(crate) fn read_from(file: impl Read) -> Result<Vec<Entry>, Error> {
+    let mut s = String::new();
+    file.take(MAX_STATE_BYTES + 1)
+        .read_to_string(&mut s)
+        .map_err(|e| Error::io("journal", e))?;
     if s.len() as u64 > MAX_STATE_BYTES {
         return Err(corrupt("journal too large"));
     }
