@@ -10,9 +10,13 @@ export type SegmentStatus = z.infer<typeof SegmentStatusSchema>;
 export const TokenProfileSchema = z.enum(['default', 'rpgmaker', 'renpy', 'unreal', 'unity-rich-text']);
 export type TokenProfile = z.infer<typeof TokenProfileSchema>;
 
+export const SegmentCategorySchema = z.enum(['menu', 'dialogue', 'description', 'other']);
+export type SegmentCategory = z.infer<typeof SegmentCategorySchema>;
+
 export const SegmentContextSchema = z.object({
   file: z.string(), // relative to installDir
   key: z.string().optional(),
+  category: SegmentCategorySchema.optional(),
   /** Overrides the adapter default for this source file. */
   targetEncoding: TargetEncodingSchema.optional(),
   speaker: z.string().optional(),
@@ -56,5 +60,6 @@ export const SegmentSchema = ExtractedSegmentSchema.extend({
   issues: z.array(ValidationIssueSchema).optional(),
   aiReview: AiReviewSchema.optional(),
   note: z.string().optional(),
+  history: z.array(z.object({ target: z.string(), at: z.string() })).max(10).optional(),
 });
 export type Segment = z.infer<typeof SegmentSchema>;

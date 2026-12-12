@@ -11,6 +11,9 @@ import type {
   Result,
   StoreScanner,
   TranslationProvider,
+  TranslationPlan,
+  Segment,
+  TranslationScope,
   ValidationContext,
 } from '@babelforge/contracts';
 import type { EngineDetectorRegistry } from '@babelforge/engine-detector';
@@ -76,6 +79,7 @@ export interface PipelineRequest {
   /** Last stage to run. Default `installer`. */
   to?: StageName;
   batchSize?: number;
+  scope?: TranslationScope;
   /** Correction re-prompts per batch (T-025). */
   maxRetries?: number;
   authors?: string[];
@@ -126,6 +130,8 @@ export interface InspectResult {
 }
 
 export interface Pipeline {
+  previewSegments(projectDir: string): Promise<Result<Segment[]>>;
+  plan(projectDir: string, scope?: TranslationScope, refresh?: boolean): Promise<Result<TranslationPlan>>;
   /** Adds the output constraints of the registered adapter for this project. */
   validationContext(context: ValidationContext): ValidationContext;
   /** Runs `from..to` as one job. Never throws: failures come back as `{ ok:false, error }`. */

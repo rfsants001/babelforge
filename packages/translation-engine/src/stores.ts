@@ -10,6 +10,7 @@ export interface CheckpointRecord {
   state: string;
   attempts: number;
   usage: Usage | null;
+  result?: Segment[];
 }
 
 export interface CheckpointStore {
@@ -34,6 +35,8 @@ export interface UsageStore {
 }
 
 export interface TranslationStores {
+  /** Commits the batch response, usage and checkpoint together when backed by SQLite. */
+  transaction?(work: () => void): void;
   checkpoints: CheckpointStore;
   cache: CacheStore;
   usage: UsageStore;

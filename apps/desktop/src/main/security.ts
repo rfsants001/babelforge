@@ -31,3 +31,8 @@ export function isAppUrl(url: string): boolean {
     return false;
   }
 }
+
+/** Permite escrita sanitizada na área de transferência somente pela página principal do app. */
+export function allowsRendererPermission(permission: string, isMainFrame: boolean, url: string): boolean {
+  return permission === 'clipboard-sanitized-write' && isMainFrame && isAppUrl(url);
+}

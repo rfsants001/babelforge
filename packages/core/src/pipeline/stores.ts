@@ -49,6 +49,7 @@ export function createSqliteStores(db: Db): PipelineStores {
           .filter((r): r is JobRow => r !== undefined),
     },
     translation: {
+      transaction: (work) => db.transaction(work)(),
       checkpoints: createCheckpointsRepo(db),
       cache: { get: (k) => cache.get(k), set: (k, v) => cache.set(k, v) },
       usage: createUsageRepo(db),

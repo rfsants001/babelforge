@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProviderConfig } from '@babelforge/runtime';
@@ -74,7 +74,8 @@ describe('AiSettings', () => {
     expect(JSON.stringify(view)).not.toContain('sk-secret');
     const file = await readFile(join(dataDir, 'ai-settings.json'), 'utf8');
     expect(file).not.toContain('sk-secret');
-    expect(secrets.data.get('openai-compatible')).toBe('sk-secret');
+    expect([...secrets.data.values()]).toEqual(['sk-secret']);
+    expect(JSON.stringify(view)).not.toContain('keyRef');
     expect(changes.at(-1)).toMatchObject({ openaiCompatible: { baseUrl: 'https://api.example.com/v1', model: 'gpt-x', timeoutMs: 120_000, apiKey: 'sk-secret' } });
 
     // persistiu: uma instância nova lê o mesmo arquivo
@@ -86,12 +87,45 @@ describe('AiSettings', () => {
     const { ai, secrets } = setup();
     await ai.save({ endpoint: { baseUrl: 'https://a.example/v1', model: 'm', apiKey: 'k1' } });
     await ai.save({ endpoint: { baseUrl: 'https://a.example/v1', model: 'm2' } });
-    expect(secrets.data.has('openai-compatible')).toBe(true);
+    expect((await ai.providerConfig()).openaiCompatible?.apiKey).toBe('k1');
     await ai.save({ endpoint: { baseUrl: 'https://b.example/v1', model: 'm2' } });
-    expect(secrets.data.has('openai-compatible')).toBe(false);
+    expect(secrets.data.size).toBe(0);
     await ai.save({ endpoint: { baseUrl: 'https://b.example/v1', model: 'm2', apiKey: 'k2' } });
     await ai.save({ endpoint: { baseUrl: 'https://b.example/v1', model: 'm2', clearApiKey: true } });
-    expect(secrets.data.has('openai-compatible')).toBe(false);
+    expect(secrets.data.size).toBe(0);
+  });
+
+  it('retains the original server and key if saving a replacement fails', async () => {
+    const { ai, secrets, dataDir } = setup();
+    await ai.save({ endpoint: { baseUrl: 'https://old.example/v1', model: 'm', apiKey: 'old-key' } });
+    const temporaryFile = ['ai-settings.json', process.pid, 'tmp'].join('.');
+    await mkdir(join(dataDir, temporaryFile));
+    await expect(ai.save({ endpoint: { baseUrl: 'https://new.example/v1', model: 'm', apiKey: 'new-key' } })).rejects.toThrow();
+    const reopened = new AiSettings({ dataDir, secrets });
+    expect((await reopened.providerConfig()).openaiCompatible).toMatchObject({ baseUrl: 'https://old.example/v1', apiKey: 'old-key' });
+    expect([...secrets.data.values()]).toEqual(['old-key']);
+  });
+
+  it('preserves a legacy key when editing its model and removes it when switching endpoints', async () => {
+    const { ai, secrets, dataDir } = setup();
+    await mkdir(dataDir);
+    await writeFile(join(dataDir, 'ai-settings.json'), JSON.stringify({
+      version: 1, defaultProvider: 'openai-compatible', endpoint: { baseUrl: 'https://old.example/v1', model: 'm' },
+    }));
+    await secrets.set('openai-compatible', 'legacy');
+    await ai.save({ endpoint: { baseUrl: 'https://old.example/v1', model: 'm2' } });
+    expect((await ai.providerConfig()).openaiCompatible?.apiKey).toBe('legacy');
+    await ai.save({ endpoint: { baseUrl: 'https://new.example/v1', model: 'm2' } });
+    expect((await ai.providerConfig()).openaiCompatible?.apiKey).toBeUndefined();
+    expect(secrets.data.size).toBe(0);
+  });
+
+  it('does not clear the key when the combined settings request is invalid', async () => {
+    const { ai, secrets } = setup();
+    await ai.save({ endpoint: { baseUrl: 'https://old.example/v1', model: 'm', apiKey: 'old-key' } });
+    await expect(ai.save({ endpoint: null, defaultProvider: 'openai-compatible' })).rejects.toBeInstanceOf(SettingsError);
+    expect((await ai.providerConfig()).openaiCompatible?.apiKey).toBe('old-key');
+    expect(secrets.data.size).toBe(1);
   });
 
   it('endpoint null forgets the server, its key and the default that pointed to it', async () => {

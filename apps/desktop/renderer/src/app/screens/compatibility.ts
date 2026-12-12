@@ -19,6 +19,37 @@ export class Compatibility {
 
   protected readonly targetLanguages = TRANSLATION_TARGETS;
   protected readonly copied = signal(false);
+  protected readonly diagnostic = computed(() => {
+    const { phase, data, error } = this.wb.report();
+    if (phase === 'error' && error) return JSON.stringify({ error }, null, 2);
+    if (phase !== 'ready' || !data) return null;
+
+    // Shared reports are an explicit allowlist. Evidence, titles and messages can contain local paths.
+    return JSON.stringify({
+      engine: data.engine.engine,
+      confidence: Math.round(data.engine.confidence * 100) / 100,
+      protection: data.protection.verdict,
+      supportLevel: data.level,
+      estimatedSegments: data.estimatedSegments,
+      blockers: [...new Set(data.blockers.map(({ code }) => code))],
+      coverage: data.textCoverage?.map(({ kind, status, segments }) => ({ kind, status, segments })),
+    }, null, 2);
+  });
+  private readonly copyResult = signal<{ text: string; status: 'copied' | 'failed' } | null>(null);
+  protected readonly diagnosticStatus = computed(() => {
+    const result = this.copyResult();
+    return result && result.text === this.diagnostic() ? result.status : null;
+  });
+
+  protected async copyDiagnostic(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      this.copyResult.set({ text, status: 'copied' });
+    } catch {
+      this.copyResult.set({ text, status: 'failed' });
+    }
+  }
+
   protected readonly unsupported = computed(() => {
     const code = this.wb.report().error ?? this.wb.report().data?.blockers[0]?.code;
     return code && (code === 'ENGINE_UNKNOWN' || code === 'ADAPTER_UNAVAILABLE' || code.startsWith('PROTECTED_')) ? code : null;

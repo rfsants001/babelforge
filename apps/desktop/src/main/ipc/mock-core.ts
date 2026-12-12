@@ -167,6 +167,11 @@ export class MockCoreService {
       },
     }),
     'project.open': () => ({ ok: true, value: MOCK_PROJECT }),
+    'project.export': () => ({ ok: true, value: { path: '/demo/export' } }),
+    'project.import': () => ({ ok: true, value: { applicable: 0, conflicts: 0, skipped: 0, glossaryAdded: 0 } }),
+    'project.plan': () => ({ ok: true, value: { detected: 0, reused: 0, new: 0, changed: 0, removed: 0, pending: 0, selected: 0, estimatedInput: 0, estimatedOutput: 0, categories: [] } }),
+    'project.refresh': () => ({ ok: true, value: { detected: 0, reused: 0, new: 0, changed: 0, removed: 0, pending: 0, selected: 0, estimatedInput: 0, estimatedOutput: 0, categories: [] } }),
+    'job.recoverable': () => ({ ok: true, value: { jobId: null } }),
     'job.start': (req) => {
       const jobId = `job-${++this.jobSeq}`;
       this.simulate(jobId, req.kind);
@@ -209,6 +214,7 @@ export class MockCoreService {
         },
       };
     },
+    'segments.suggest': () => ({ ok: true, value: {} }),
     'segments.update': (req) => {
       const base = MOCK_SEGMENTS.find((s) => s.id === req.segmentId);
       if (!base) return { ok: false, error: { code: 'WORKSPACE_MISSING', message: 'segment not found' } };

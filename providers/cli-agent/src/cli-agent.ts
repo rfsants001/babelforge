@@ -118,7 +118,7 @@ function run(
       done(interruption ??
         fail(
           'PROVIDER_UNAVAILABLE',
-          missing ? `${bin} não encontrado no PATH` : `falha ao iniciar ${bin}: ${e.message}`,
+          missing ? 'cliente da IA não encontrado no PATH' : 'falha ao iniciar o cliente da IA',
           missing ? 'instale o CLI e faça login nele uma vez' : undefined,
         ),
       );
@@ -130,10 +130,14 @@ function run(
   });
 }
 
-/** Última linha útil do stderr, sem ecoar o prompt (que contém o texto do jogo). */
-function errorTail(stderr: string): string {
-  const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
-  return (lines.at(-1) ?? '').slice(0, 200);
+/** A última linha só serve para classificar a falha. A saída pode conter dados do jogo. */
+function cliFailure(name: string, output: string, exitCode?: number | null): Result<never> {
+  const last = output.trimEnd().split('\n').at(-1) ?? '';
+  if (/\b(?:rate[ _-]+limit|usage[ _-]+limit|limit[ _-]+reached|quota|too many requests)\b/i.test(last)) {
+    return fail('PROVIDER_RATE_LIMIT', 'Limite de uso atingido no ' + name + '.');
+  }
+  const code = typeof exitCode === 'number' ? ' (código ' + exitCode + ')' : '';
+  return fail('PROVIDER_UNAVAILABLE', name + ' não concluiu a chamada' + code + '.');
 }
 
 interface AgentReply {
@@ -156,11 +160,8 @@ function readClaude(stdout: string, fallbackModel: string): Result<AgentReply> {
   } catch {
     return fail('PROVIDER_BAD_RESPONSE', 'saída do claude não é JSON');
   }
-  if (body.is_error === true || typeof body.result !== 'string') {
-    const msg = typeof body.result === 'string' ? body.result.slice(0, 200) : 'sem result';
-    const limited = /limit|quota|rate/i.test(msg);
-    return fail(limited ? 'PROVIDER_RATE_LIMIT' : 'PROVIDER_UNAVAILABLE', `claude: ${msg}`);
-  }
+  if (body?.is_error === true) return cliFailure('Claude Code', typeof body.result === 'string' ? body.result : '');
+  if (typeof body?.result !== 'string') return fail('PROVIDER_BAD_RESPONSE', 'saída do Claude Code sem resultado');
   const u = body.usage;
   const measured = UsageSchema.safeParse({
     inputTokens: (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0),
@@ -258,7 +259,7 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
         const res = await run(bin, args, { cwd, stdin: data, timeoutMs: options.timeoutMs, signal });
         if (!res.ok) return res;
         if (res.value.code !== 0 && !res.value.stdout.trim()) {
-          return fail('PROVIDER_UNAVAILABLE', `claude saiu com código ${res.value.code}: ${errorTail(res.value.stderr)}`);
+          return cliFailure('Claude Code', res.value.stderr, res.value.code);
         }
         return readClaude(res.value.stdout, modelLabel);
       }
@@ -285,11 +286,7 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
       const res = await run(bin, args, { cwd, stdin, timeoutMs: options.timeoutMs, signal });
       if (!res.ok) return res;
       const text = await readFile(out, 'utf8').catch(() => '');
-      if (!text.trim()) {
-        const tail = errorTail(res.value.stderr);
-        const limited = /limit|quota|rate/i.test(tail);
-        return fail(limited ? 'PROVIDER_RATE_LIMIT' : 'PROVIDER_UNAVAILABLE', `codex saiu com código ${res.value.code}: ${tail}`);
-      }
+      if (!text.trim()) return cliFailure('Codex', res.value.stderr, res.value.code);
       return { ok: true, value: { text, ...readCodexTelemetry(res.value.stdout, modelLabel) } };
     });
   }
@@ -302,7 +299,7 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
       const started = performance.now();
       const res = await withSandbox((cwd) => run(bin, ['--version'], { cwd, stdin: '', timeoutMs: 15_000, signal }));
       if (!res.ok) return res;
-      if (res.value.code !== 0) return fail('PROVIDER_UNAVAILABLE', `${bin} --version saiu com código ${res.value.code}`);
+      if (res.value.code !== 0) return cliFailure(profile.displayName, '', res.value.code);
       return { ok: true, value: { latencyMs: Math.round(performance.now() - started), model: modelLabel } };
     },
 

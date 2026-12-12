@@ -5,6 +5,11 @@ packages:
   - "adapters/*"
   - "providers/*"
 
+# electron-builder 26 still resolves tar 7 through both of these build tools.
+overrides:
+  "app-builder-lib>tar": "8.1.7"
+  "node-gyp>tar": "8.1.7"
+
 # pnpm 12 lê a allowlist de scripts de build daqui (SECURITY.md §5: só electron e esbuild).
 # Os demais são otimizações opcionais de dependências do Angular/electron-builder.
 allowBuilds:

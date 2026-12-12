@@ -45,6 +45,13 @@ function call(bin: string, req: Request, signal: AbortSignal): Promise<z.infer<t
 const toId = (entry: Entry) => 'unity:' + entry.file + '#' + entry.asset + '/' + encodeURIComponent(entry.key);
 const applicable = (s: Segment) => s.status === 'translated' || s.status === 'reviewed';
 
+function entryCategory(key: string): 'menu' | 'dialogue' | 'description' | undefined {
+  if (/(?:^|[./_])(?:menu|interface|ui)(?:[./_]|$)/i.test(key)) return 'menu';
+  if (/(?:^|[./_])(?:dialogue|dialog)(?:[./_]|$)/i.test(key)) return 'dialogue';
+  if (/(?:^|[./_])(?:description|desc)(?:[./_]|$)/i.test(key)) return 'description';
+  return undefined;
+}
+
 export function createUnityAdapter(bin: string): Adapter {
   const extract = (root: string, ctx: AdapterContext) => call(bin, { method: 'extract', root }, ctx.signal);
   return {
@@ -61,6 +68,10 @@ export function createUnityAdapter(bin: string): Adapter {
         level: manifest.level, strategy: 'binary-diff',
         protection: { verdict: 'warn', encrypted: [], anticheat: [], signed: [] },
         estimatedSegments: entries.length, estimatedChars: entries.reduce((sum, entry) => sum + entry.source.length, 0),
+        formatCoverage: [
+          { format: 'unity-catalog', segments: entries.filter((entry) => entry.file.toLowerCase().endsWith('.dll')).length },
+          { format: 'unity-textasset', segments: entries.filter((entry) => !entry.file.toLowerCase().endsWith('.dll')).length },
+        ],
         textCoverage: [
           { kind: 'game-text', status: entries.length ? 'included' : 'missing', segments: entries.length },
           { kind: 'scripts', status: 'unsupported' },
@@ -74,7 +85,7 @@ export function createUnityAdapter(bin: string): Adapter {
     async extract(ctx): Promise<ExtractedSegment[]> {
       const { entries } = await extract(ctx.game.installDir, ctx);
       return entries.map((entry) => ({
-        id: toId(entry), source: entry.source, context: { file: entry.file, key: entry.key }, tokenProfile: 'unity-rich-text',
+        id: toId(entry), source: entry.source, context: { file: entry.file, key: entry.key, ...(entryCategory(entry.key) ? { category: entryCategory(entry.key)! } : {}) }, tokenProfile: 'unity-rich-text',
       }));
     },
     async apply(ctx, segments) {

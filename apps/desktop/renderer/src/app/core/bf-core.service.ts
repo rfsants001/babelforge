@@ -69,8 +69,26 @@ export class BfCoreService extends CoreService {
     this.manifests.set(manifest.id, manifest);
     return manifest;
   }
-  async startJob(projectId: string, kind: Parameters<CoreService['startJob']>[1]) {
-    return (await this.call('job.start', { projectId, kind })).jobId;
+  async exportProject(projectId: string, outputDir: string, format: Parameters<CoreService['exportProject']>[2]) {
+    return this.call('project.export', { projectId, outputDir, format });
+  }
+  async importProject(projectId: string, document: Parameters<CoreService['importProject']>[1], apply: boolean) {
+    return this.call('project.import', { projectId, document, apply });
+  }
+  async suggestSegment(projectId: string, segmentId: string) {
+    return this.call('segments.suggest', { projectId, segmentId });
+  }
+  async planProject(projectId: string, scope?: Parameters<CoreService['planProject']>[1]) {
+    return this.call('project.plan', { projectId, ...(scope ? { scope } : {}) });
+  }
+  async refreshProject(projectId: string) {
+    return this.call('project.refresh', { projectId });
+  }
+  async recoverableJob(projectId: string) {
+    return (await this.call('job.recoverable', { projectId })).jobId;
+  }
+  async startJob(projectId: string, kind: Parameters<CoreService['startJob']>[1], scope?: Parameters<CoreService['startJob']>[2]) {
+    return (await this.call('job.start', { projectId, kind, ...(scope ? { scope } : {}) })).jobId;
   }
   async cancelJob(jobId: string) {
     return (await this.call('job.cancel', { jobId })).cancelled;

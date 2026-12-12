@@ -5,12 +5,14 @@ import { GlossaryStore } from '../core/glossary.service';
 import { STATUSES, Workbench, type ErrorKey, type JobView } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { QuickAiSetup } from '../ui/quick-ai-setup';
+import { ProjectExchange } from './project-exchange';
+import { TranslationPlanning } from './translation-planning';
 import { ReviewSettings } from './review-settings';
 import { StateView } from '../ui/state-view';
 
 @Component({
   selector: 'bf-project',
-  imports: [StateView, RouterLink, ReviewSettings, QuickAiSetup],
+  imports: [StateView, RouterLink, ReviewSettings, QuickAiSetup, TranslationPlanning, ProjectExchange],
   templateUrl: './project.html',
   styleUrl: './project.css',
 })

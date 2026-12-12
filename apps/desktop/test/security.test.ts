@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildCsp, isAppUrl } from '../src/main/security.js';
+import { allowsRendererPermission, buildCsp, isAppUrl } from '../src/main/security.js';
 import { resolveAppFile } from '../src/main/static-server.js';
 
 describe('CSP', () => {
@@ -11,6 +11,16 @@ describe('CSP', () => {
     expect(csp).not.toContain('unsafe-eval');
     expect(csp).not.toMatch(/script-src[^;]*unsafe-inline/);
     expect(csp).not.toMatch(/https?:|\*/);
+  });
+});
+
+describe('renderer permissions', () => {
+  it('allows clipboard writes only from the main app frame', () => {
+    const url = 'bf-app://app/index.html';
+    expect(allowsRendererPermission('clipboard-sanitized-write', true, url)).toBe(true);
+    expect(allowsRendererPermission('clipboard-sanitized-write', false, url)).toBe(false);
+    expect(allowsRendererPermission('clipboard-sanitized-write', true, 'https://other.example/')).toBe(false);
+    expect(allowsRendererPermission('clipboard-read', true, url)).toBe(false);
   });
 });
 

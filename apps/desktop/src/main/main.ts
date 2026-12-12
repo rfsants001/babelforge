@@ -8,7 +8,7 @@ import { createRouter, type HandlerMap } from './ipc/router.js';
 import { createProviderFactory, type ProviderConfig } from '@babelforge/runtime';
 import { AiSettings } from './ai-settings.js';
 import { openAppRuntime } from './real-runtime.js';
-import { APP_ORIGIN, APP_SCHEME, buildCsp, isAppUrl } from './security.js';
+import { APP_ORIGIN, APP_SCHEME, allowsRendererPermission, buildCsp, isAppUrl } from './security.js';
 import { SecretStore } from './secrets.js';
 import { serveAppFile } from './static-server.js';
 import { mockReviewFixIds, packagedTools, shouldMockProvider, shouldUseMockCore } from './tools.js';
@@ -35,8 +35,11 @@ function hardenSession(): void {
   ses.webRequest.onHeadersReceived((details, callback) => {
     callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [buildCsp()] } });
   });
-  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  ses.setPermissionCheckHandler(() => false);
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    callback(wc === mainWindow?.webContents && allowsRendererPermission(permission, details.isMainFrame, details.requestingUrl));
+  });
+  ses.setPermissionCheckHandler((wc, permission, origin, details) =>
+    wc === mainWindow?.webContents && allowsRendererPermission(permission, details.isMainFrame, details.requestingUrl ?? origin));
   ses.protocol.handle(APP_SCHEME, (req) => serveAppFile(rendererRoot, req.url));
 }
 

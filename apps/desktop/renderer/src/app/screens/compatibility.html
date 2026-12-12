@@ -160,6 +160,13 @@
                   }
                 </dd>
               </dl>
+              @if (report.formatCoverage; as formats) {
+                <dl class="facts wide">
+                  @for (item of formats; track item.format) {
+                    <dt>{{ i18n.t('format.' + item.format) }}</dt><dd>{{ number(item.segments) }}</dd>
+                  }
+                </dl>
+              }
               @if (report.textCoverage; as coverage) {
                 <section class="panel panel-copy" aria-labelledby="text-coverage">
                   <h3 id="text-coverage">{{ i18n.t('coverage.title') }}</h3>
@@ -206,6 +213,22 @@
           </details>
         }
       }
+    }
+
+    @if (diagnostic(); as summary) {
+      <details class="panel report-diagnostic">
+        <summary>{{ i18n.t('compat.diagnostic') }}</summary>
+        <div class="report-technical-content">
+          <p class="dim">{{ i18n.t('compat.diagnosticHint') }}</p>
+          <textarea class="input mono" rows="8" readonly [attr.aria-label]="i18n.t('compat.diagnostic')" [value]="summary"></textarea>
+          <div class="actions">
+            <button type="button" class="btn" (click)="copyDiagnostic(summary)">{{ i18n.t('compat.copyDiagnostic') }}</button>
+            @if (diagnosticStatus(); as status) {
+              <span role="status">{{ i18n.t('compat.diagnostic.' + status) }}</span>
+            }
+          </div>
+        </div>
+      </details>
     }
   } @else {
     <bf-state kind="empty" title="compat.none" hint="compat.noneHint">

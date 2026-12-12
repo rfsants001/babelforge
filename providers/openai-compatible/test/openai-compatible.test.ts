@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { TranslationRequest } from '@babelforge/contracts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOpenAICompatibleProvider, isLocalBaseUrl, parseModelJson } from '../src/index.js';
 
 const req: TranslationRequest = {
@@ -122,16 +122,41 @@ describe('openai-compatible: translate', () => {
     expect(res).toMatchObject({ ok: false, error: { code: 'PROVIDER_BAD_RESPONSE' } });
   });
 
+  it('does not include segment identifiers from malformed model replies in errors', async () => {
+    const baseUrl = await serve(chat('{"items":[{"id":"private output","target":"x"}]}'));
+    const provider = createOpenAICompatibleProvider({ baseUrl, model: 'm', timeoutMs: 2000 });
+    const request = { ...req, segments: [{ ...req.segments[0]!, id: 'private source' }] };
+    const result = await provider.translate(request);
+    expect(result).toMatchObject({ ok: false, error: { code: 'PROVIDER_BAD_RESPONSE', message: 'id extra, id faltando' } });
+  });
+
   it('maps 429 to PROVIDER_RATE_LIMIT', async () => {
     const baseUrl = await serve((_r, s) => { s.statusCode = 429; s.end('slow down'); });
     const p = createOpenAICompatibleProvider({ baseUrl, model: 'm', timeoutMs: 2000 });
     expect(await p.translate(req)).toMatchObject({ ok: false, error: { code: 'PROVIDER_RATE_LIMIT' } });
   });
 
-  it('maps HTTP 500 to PROVIDER_UNAVAILABLE', async () => {
-    const baseUrl = await serve((_r, s) => { s.statusCode = 500; s.end('boom'); });
+  it('reports a failed HTTP status without including provider error text', async () => {
+    const baseUrl = await serve((_r, s) => { s.statusCode = 500; s.end('private provider detail'); });
     const p = createOpenAICompatibleProvider({ baseUrl, model: 'm', timeoutMs: 2000 });
-    expect(await p.translate(req)).toMatchObject({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE' } });
+    expect(await p.translate(req)).toEqual({
+      ok: false, error: { code: 'PROVIDER_UNAVAILABLE', message: 'HTTP 500' },
+    });
+  });
+
+  it('configures both discovery and translation requests to avoid following redirects', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 307 }));
+    try {
+      const p = createOpenAICompatibleProvider({ baseUrl: 'https://configured.example/v1', model: 'm', timeoutMs: 2000 });
+      expect(await p.healthCheck()).toMatchObject({ ok: false, error: { message: 'HTTP 307' } });
+      expect(await p.translate(req)).toMatchObject({ ok: false, error: { message: 'HTTP 307' } });
+      expect(fetch.mock.calls.map(([url, init]) => [url, init?.redirect])).toEqual([
+        ['https://configured.example/v1/models', 'manual'],
+        ['https://configured.example/v1/chat/completions', 'manual'],
+      ]);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it('distinguishes a timeout from a refused connection', async () => {

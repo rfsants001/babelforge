@@ -1,3 +1,4 @@
+import { renpyDetector } from './renpy.js';
 import { EngineDetectorRegistry } from './registry.js';
 import { fixtureJsonDetector } from './fixture-json.js';
 import { unityIl2cppDetector } from './unity-il2cpp.js';
@@ -12,5 +13,5 @@ export type { ProtectionDetector } from './protection.js';
 
 /** Registry preloaded with the builtin detectors. */
 export function createDefaultRegistry(): EngineDetectorRegistry {
-  return new EngineDetectorRegistry().register(fixtureJsonDetector).register(unityIl2cppDetector).register(unityMonoDetector).register(skyrimDetector);
+  return new EngineDetectorRegistry().register(fixtureJsonDetector).register(unityIl2cppDetector).register(unityMonoDetector).register(skyrimDetector).register(renpyDetector);
 }

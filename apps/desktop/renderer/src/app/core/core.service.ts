@@ -12,6 +12,12 @@ import type {
   ProjectManifest,
   ProviderStatus,
   SegmentStatus,
+  SegmentCategory,
+  TranslationPlan,
+  ExchangeDocument,
+  ExchangeFormat,
+  ExchangeSummary,
+  TranslationScope,
   ValidationIssue,
 } from '@babelforge/contracts';
 
@@ -40,6 +46,11 @@ export interface EditorSegment {
   status: SegmentStatus;
   speaker?: string;
   file: string;
+  category?: SegmentCategory;
+  scene?: string;
+  previousSource?: string;
+  suggestion?: string;
+  history?: { target: string; at: string }[];
   issues?: ValidationIssue[];
 }
 
@@ -48,6 +59,8 @@ export interface SegmentQuery {
   limit?: number;
   status?: SegmentStatus;
   search?: string;
+  category?: SegmentCategory;
+  blockingOnly?: boolean;
 }
 
 export interface SegmentsPage {
@@ -98,7 +111,13 @@ export abstract class CoreService {
   abstract inspect(gameId: string): Promise<CompatibilityReport>;
   abstract openProject(projectId: string): Promise<ProjectManifest>;
   abstract createProject(req: NewProject): Promise<ProjectManifest>;
-  abstract startJob(projectId: string, kind: JobKind): Promise<string>;
+  abstract exportProject(projectId: string, outputDir: string, format: ExchangeFormat): Promise<{ path: string }>;
+  abstract importProject(projectId: string, document: ExchangeDocument, apply: boolean): Promise<ExchangeSummary>;
+  abstract suggestSegment(projectId: string, segmentId: string): Promise<{ target?: string | undefined }>;
+  abstract planProject(projectId: string, scope?: TranslationScope): Promise<TranslationPlan>;
+  abstract refreshProject(projectId: string): Promise<TranslationPlan>;
+  abstract recoverableJob(projectId: string): Promise<string | null>;
+  abstract startJob(projectId: string, kind: JobKind, scope?: TranslationScope): Promise<string>;
   abstract cancelJob(jobId: string): Promise<boolean>;
   abstract validate(projectId: string): Promise<ValidationIssue[]>;
   /** Sem `meta`, usa título, autores e licença do projeto. */

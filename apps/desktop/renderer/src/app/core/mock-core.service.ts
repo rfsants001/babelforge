@@ -1,3 +1,4 @@
+import type { TranslationPlan } from '@babelforge/contracts';
 import { Injectable } from '@angular/core';
 import type { AiSettingsView, BfError, CompatibilityReport, GameInstall, GameRemovalInfo, PipelineEvent, ProjectManifest, ProviderStatus, ValidationIssue } from '@babelforge/contracts';
 import { BfFailure, CoreService, type AiSettingsUpdate, type EditorSegment, type GlossaryEntry, type GlossaryState, type ProjectSettings, type NewProject, type SegmentQuery, type SegmentsPage } from './core.service';
@@ -115,6 +116,13 @@ export class MockCoreService extends CoreService {
       updatedAt: NOW,
     } as ProjectManifest;
   }
+  async exportProject() { return { path: '/demo/export' }; }
+  async importProject() { return { applicable: 0, conflicts: 0, skipped: 0, glossaryAdded: 0 }; }
+  async suggestSegment() { return {}; }
+  async planProject(): Promise<TranslationPlan> { return { detected: 0, reused: 0, new: 0, changed: 0, removed: 0, pending: 0, selected: 0, estimatedInput: 0, estimatedOutput: 0, categories: [] }; }
+  async refreshProject(): Promise<TranslationPlan> { return this.planProject(); }
+
+  async recoverableJob(): Promise<string | null> { return null; }
   async startJob(): Promise<string> {
     await this.enter('startJob');
     return 'job-1';

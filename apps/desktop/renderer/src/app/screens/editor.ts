@@ -1,17 +1,18 @@
 import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import type { SegmentStatus } from '@babelforge/contracts';
-import type { EditorSegment } from '../core/core.service';
+import type { SegmentCategory, SegmentStatus } from '@babelforge/contracts';
+import { CoreService, type EditorSegment } from '../core/core.service';
 import { checkTarget, splitTokens } from '../core/segments';
 import { STATUSES, Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
+import { SegmentContextImage } from './segment-context-image';
 import { StateView } from '../ui/state-view';
 
 const PAGE_SIZE = 20;
 
 @Component({
   selector: 'bf-editor',
-  imports: [StateView, RouterLink],
+  imports: [StateView, RouterLink, SegmentContextImage],
   template: `
     <header class="page-head">
       <div>
@@ -29,6 +30,12 @@ const PAGE_SIZE = 20;
             }
           </select>
         </label>
+        <select class="input" [value]="category()" (change)="filterCategory($any($event.target).value)" [attr.aria-label]="i18n.t('planning.category')">
+          <option value="">{{ i18n.t('planning.all') }}</option>
+          @for (kind of categories; track kind) { <option [value]="kind">{{ i18n.t('category.' + kind) }}</option> }
+        </select>
+        <label><input type="checkbox" [checked]="blocking()" (change)="filterBlocking($any($event.target).checked)" /> {{ i18n.t('editor.blockingOnly') }}</label>
+        <button type="button" class="btn" (click)="nextBlocker()" [disabled]="!blockers().length">{{ i18n.t('editor.nextBlocker') }}</button>
         <label>
           <span class="sr-only">{{ i18n.t('editor.search') }}</span>
           <input #searchInput type="search" class="input" [value]="query()" (input)="filterQuery($any($event.target).value)" [placeholder]="i18n.t('editor.search')" [attr.aria-label]="i18n.t('editor.search')" />
@@ -79,7 +86,7 @@ const PAGE_SIZE = 20;
             <span role="columnheader">{{ i18n.t('editor.speaker') }}</span>
           </div>
           @for (s of visibleRows(); track s.id; let index = $index) {
-            <div class="seg-row" role="row" [attr.aria-rowindex]="page() * pageSize + index + 2">
+            <div class="seg-row" role="row" [attr.data-segment]="s.id" [attr.aria-rowindex]="page() * pageSize + index + 2">
               <div class="cell-src" role="cell">
                 <span class="cell-label" aria-hidden="true">{{ i18n.t('editor.source') }}</span>
                 <span class="segment-text">@for (p of tokens(s.source); track $index) {<span [class.tok]="p.token">{{ p.text }}</span>}</span>
@@ -99,6 +106,23 @@ const PAGE_SIZE = 20;
                       @for (p of tokens(s.target); track $index) {<span [class.tok]="p.token">{{ p.text }}</span>}
                     }
                   </button>
+                }
+                @if (s.previousSource; as previous) {
+                  <details><summary>{{ i18n.t('editor.previousSource') }}</summary><p class="segment-text">{{ previous }}</p></details>
+                }
+                @if (s.history?.length) {
+                  <details><summary>{{ i18n.t('editor.history') }}</summary>
+                    @for (item of s.history; track $index) { <p class="segment-text">{{ item.target }}</p> }
+                  </details>
+                }
+                @if (s.status !== 'reviewed') {
+                  <button type="button" class="btn" (click)="findSuggestion(s.id)" [disabled]="wb.savingSegment()">{{ i18n.t('editor.memory') }}</button>
+                  @if (memory()?.id === s.id) {
+                    @if (memory()?.target; as suggestion) {
+                      <p class="segment-text">{{ suggestion }}</p>
+                      <button #applyMemory type="button" class="btn" (click)="applyReview(s.id, suggestion, applyMemory)">{{ i18n.t('review.apply') }}</button>
+                    } @else { <p role="status">{{ i18n.t('editor.memoryEmpty') }}</p> }
+                  }
                 }
                 @for (i of issues(s); track $index) {
                   <span class="issue" [class]="'sev-' + i.severity">{{ i18n.t('issue.' + i.rule) }}</span>
@@ -128,6 +152,10 @@ const PAGE_SIZE = 20;
                 <span class="dot" [class]="'st-' + s.status" aria-hidden="true"></span>{{ i18n.t('status.' + s.status) }}
               </div>
               <div class="cell-sp dim" role="cell">
+                @if (wb.project().data; as project) {
+                  <bf-segment-context-image [segmentKey]="project.id + ':' + s.id" />
+                }
+                @if (s.scene; as scene) { <p>{{ scene }}</p> }
                 @if (s.speaker) {
                   <span class="cell-label" aria-hidden="true">{{ i18n.t('editor.speaker') }}</span>{{ s.speaker }}
                 }
@@ -140,6 +168,14 @@ const PAGE_SIZE = 20;
   `,
 })
 export class Editor {
+  private readonly core = inject(CoreService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  protected readonly categories = ['menu', 'dialogue', 'description', 'other'] as const;
+  protected readonly category = signal<SegmentCategory | ''>('');
+  protected readonly blocking = signal(false);
+  protected readonly memory = signal<{ id: string; target?: string | undefined } | null>(null);
+  private activeBlocker = '';
+  protected readonly blockers = computed(() => this.wb.segments().filter((segment) => this.isBlocking(segment)));
   protected readonly wb = inject(Workbench);
   protected readonly i18n = inject(I18nService);
   protected readonly statuses = STATUSES;
@@ -154,13 +190,53 @@ export class Editor {
     const st = this.status();
     const q = this.query().trim().toLowerCase();
     return this.wb.segments().filter(
-      (s) => (st === 'all' || (st === 'ai-review' ? Boolean(this.visibleReview(s)) : s.status === st)) && (q === '' || s.id.toLowerCase().includes(q) || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
+      (s) => (!this.category() || (s.category ?? 'other') === this.category())
+        && (!this.blocking() || this.isBlocking(s)) && (st === 'all' || (st === 'ai-review' ? Boolean(this.visibleReview(s)) : s.status === st)) && (q === '' || s.id.toLowerCase().includes(q) || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
     );
   });
 
   protected readonly pageCount = computed(() => Math.ceil(this.rows().length / PAGE_SIZE));
   protected readonly page = computed(() => Math.min(this.pageIndex(), Math.max(0, this.pageCount() - 1)));
   protected readonly visibleRows = computed(() => this.rows().slice(this.page() * PAGE_SIZE, (this.page() + 1) * PAGE_SIZE));
+
+  private isBlocking(s: EditorSegment): boolean {
+    return s.status === 'blocked' || s.issues?.some((issue) => issue.severity === 'error') === true;
+  }
+
+  protected filterCategory(category: SegmentCategory | ''): void {
+    this.category.set(category);
+    this.pageIndex.set(0);
+  }
+
+  protected filterBlocking(value: boolean): void {
+    this.blocking.set(value);
+    this.pageIndex.set(0);
+  }
+
+  protected nextBlocker(): void {
+    const blockers = this.blockers();
+    if (!blockers.length) return;
+    this.status.set('all');
+    this.query.set('');
+    this.category.set('');
+    this.blocking.set(true);
+    const index = (blockers.findIndex((segment) => segment.id === this.activeBlocker) + 1) % blockers.length;
+    this.activeBlocker = blockers[index]!.id;
+    this.pageIndex.set(Math.floor(index / PAGE_SIZE));
+    requestAnimationFrame(() => {
+      const row = [...this.host.nativeElement.querySelectorAll<HTMLElement>('[data-segment]')]
+        .find((el) => el.dataset['segment'] === this.activeBlocker);
+      row?.querySelector<HTMLElement>('.cell-btn')?.focus();
+    });
+  }
+
+  protected async findSuggestion(id: string): Promise<void> {
+    const projectId = this.wb.project().data?.id;
+    if (!projectId) return;
+    this.memory.set(null);
+    const result = await this.core.suggestSegment(projectId, id).catch(() => ({}));
+    if (this.wb.project().data?.id === projectId) this.memory.set({ id, ...result });
+  }
 
   protected filterStatus(status: SegmentStatus | 'all' | 'ai-review'): void {
     this.status.set(status);

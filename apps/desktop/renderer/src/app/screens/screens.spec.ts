@@ -7,6 +7,19 @@ import { MockCoreService } from '../core/mock-core.service';
 import { Workbench } from '../core/workbench.service';
 import { DICTIONARY, I18nService } from '../i18n.service';
 
+import { parseExchange } from './project-exchange';
+
+it('preserves XLIFF inline placeholders when loading an external review', async () => {
+  const hash = 'a'.repeat(64);
+  const xml = [
+    '<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" xmlns:bf="urn:babelforge:exchange:1" version="2.1" srcLang="en" trgLang="pt-BR">',
+    '<file id="review" bf:build="' + hash + '" bf:adapter="fixture-json">',
+    '<unit id="u1" name="ui:welcome" bf:hash="' + hash + '"><segment><source>Hello</source>',
+    '<target>Olá, <ph id="1" equiv="{player}"/></target></segment></unit></file></xliff>',
+  ].join('');
+  expect((await parseExchange(xml)).entries).toEqual([{ id: 'ui:welcome', sourceHash: hash, reviewed: false, target: 'Olá, {player}' }]);
+});
+
 async function setup(url: string) {
   TestBed.configureTestingModule({
     providers: [provideRouter(routes), { provide: CoreService, useClass: MockCoreService }],
@@ -98,6 +111,46 @@ describe('Relatório de compatibilidade', () => {
     const coverage = el().querySelector('[aria-labelledby="text-coverage"]');
     expect(coverage?.textContent).toContain('382 trechos');
     expect(coverage?.textContent).toContain('Fora da cobertura');
+  });
+
+  it('copies only compatibility data to the shareable diagnostic', async () => {
+    const { el, harness, wb } = await setup('/library');
+    button(el(), 'Ver relatório').click();
+    await settle(harness);
+    const report = wb.report().data!;
+    wb.report.set({ phase: 'ready', data: {
+      ...report,
+      blockers: [{ code: 'ADAPTER_UNAVAILABLE', message: 'Private blocker details' }],
+      warnings: ['Private warning details'],
+      textCoverage: [{ kind: 'menu', status: 'included', segments: 382 }],
+    } });
+    await settle(harness);
+
+    const panel = el().querySelector<HTMLDetailsElement>('.report-diagnostic')!;
+    panel.open = true;
+    const summary = panel.querySelector('textarea')!.value;
+    expect(JSON.parse(summary)).toMatchObject({
+      engine: report.engine.engine,
+      blockers: ['ADAPTER_UNAVAILABLE'],
+      coverage: [{ kind: 'menu', status: 'included', segments: 382 }],
+    });
+    expect(summary).not.toMatch(/Private|Fixture Quest|data\/strings\.json|gameId/);
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      button(panel, 'Copiar diagnóstico').click();
+      await settle(harness);
+      expect(writeText).toHaveBeenCalledWith(summary);
+      expect(panel.querySelector('[role=status]')?.textContent).toContain('copiado');
+      writeText.mockRejectedValueOnce(new Error('Clipboard unavailable'));
+      button(panel, 'Copiar diagnóstico').click();
+      await settle(harness);
+      expect(panel.querySelector('[role=status]')?.textContent).toContain('copie manualmente');
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
   });
 
   it('shows evidence, adapter and strategy, and enables project creation', async () => {

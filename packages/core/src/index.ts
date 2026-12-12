@@ -21,3 +21,6 @@ export type { JobRow, JobStore, PipelineStores } from './pipeline/stores.js';
 export { formatJobState, toJobView } from './pipeline/job-state.js';
 export type { JobStatus, JobView } from './pipeline/job-state.js';
 export { toBfError } from './pipeline/errors.js';
+
+export { segmentCategory, similarApproved } from './pipeline/translation-plan.js';
+export { saveSegments as saveWorkspaceSegments } from './pipeline/project-files.js';

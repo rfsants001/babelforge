@@ -18,7 +18,7 @@ import {
   type SegmentView,
   type ValidationContext,
 } from '@babelforge/contracts';
-import { toBfError, type PipelineTools, type StageName } from '@babelforge/core';
+import { saveWorkspaceSegments, segmentCategory, similarApproved, toBfError, type PipelineTools, type StageName } from '@babelforge/core';
 import { PathGuard } from '@babelforge/game-library';
 import { buildInstaller } from '@babelforge/installer-builder';
 import { verifyPatchOnCopy } from '@babelforge/patch-builder';
@@ -28,6 +28,7 @@ import { installedPatchBaseline, readAllSegments, writeSegments } from '@babelfo
 import { z } from 'zod';
 import { SettingsError, type AiSettings } from '../ai-settings.js';
 import type { EmitEvent } from './mock-core.js';
+import { exportProject, mergeExchange } from './project-exchange.js';
 import type { HandlerMap } from './router.js';
 
 /** Erro com código do contrato: o router mantém o código; a UI mostra a mensagem i18n dele. */
@@ -268,13 +269,91 @@ export class RealCore {
     'project.open': (req) =>
       this.guard('WORKSPACE_MISSING', async () => this.readManifest(await this.projectDirOf(req.projectId))),
 
+    'project.export': (req) =>
+      this.guard('VALIDATION_FAILED', async () => {
+        const projectDir = await this.projectDirOf(req.projectId);
+        this.assertIdle(projectDir);
+        const output = resolve(req.outputDir);
+        if (!isAbsolute(req.outputDir) || !this.approved.includes(output) || !(await PathGuard.isInside(output, output))) {
+          throw new CoreError('PATH_NOT_APPROVED', 'choose an export folder');
+        }
+        const ctx = await this.validationContext(projectDir);
+        const { segments } = await this.segmentIndex(projectDir);
+        return { path: await exportProject(projectDir, output, req.format, ctx.project, segments, ctx.glossary) };
+      }),
+
+    'project.import': (req) =>
+      this.guard('VALIDATION_FAILED', async () => {
+        const dir = await this.projectDirOf(req.projectId);
+        this.assertIdle(dir);
+        this.creatingProjects.add(dir);
+        try {
+          const { segments, fileOf } = await this.segmentIndex(dir);
+          let baseline = segments;
+          if (!baseline.length) {
+            const fresh = await this.pipeline.previewSegments(dir);
+            if (!fresh.ok) throw new CoreError(fresh.error.code, fresh.error.message);
+            baseline = fresh.value;
+          }
+          const merged = await mergeExchange(dir, req.document, await this.validationContext(dir), baseline);
+          if (!req.apply) return merged.summary;
+          if (!segments.length && merged.summary.applicable) {
+            await saveWorkspaceSegments(dir, merged.segments);
+          } else if (segments.length) {
+            const changed = new Set(merged.segments.filter((segment, i) => segment !== baseline[i]).map((segment) => fileOf.get(segment.id)));
+            for (const file of changed) {
+              if (!file) throw new CoreError('WORKSPACE_MISSING', 'missing segment file');
+              await writeSegments(file, merged.segments.filter((segment) => fileOf.get(segment.id) === file));
+            }
+          }
+          if (merged.summary.glossaryAdded) await writeJson(join(dir, 'glossary.json'), merged.glossary);
+          return merged.summary;
+        } finally {
+          this.segCache.delete(dir);
+          this.creatingProjects.delete(dir);
+        }
+      }),
+
+    'project.plan': (req) =>
+      this.guard('WORKSPACE_MISSING', async () => {
+        const projectDir = await this.projectDirOf(req.projectId);
+        this.assertIdle(projectDir);
+        const result = await this.pipeline.plan(projectDir, req.scope);
+        if (!result.ok) throw new CoreError(result.error.code, result.error.message);
+        return result.value;
+      }),
+
+    'project.refresh': (req) =>
+      this.guard('WORKSPACE_MISSING', async () => {
+        const projectDir = await this.projectDirOf(req.projectId);
+        this.assertIdle(projectDir);
+        this.creatingProjects.add(projectDir);
+        try {
+          const result = await this.pipeline.plan(projectDir, undefined, true);
+          if (!result.ok) throw new CoreError(result.error.code, result.error.message);
+          this.segCache.delete(projectDir);
+          return result.value;
+        } finally {
+          this.creatingProjects.delete(projectDir);
+        }
+      }),
+
+    'job.recoverable': (req) =>
+      this.guard('WORKSPACE_MISSING', async () => {
+        const projectDir = await this.projectDirOf(req.projectId);
+        const latest = this.pipeline.jobs.list(projectDir).find((job) =>
+          job.stage === 'extract' || job.stage === 'translate' || job.stage === 'review' || job.stage === 'validate');
+        return { jobId: latest && latest.status !== 'completed' && !this.running.has(latest.id)
+          && (latest.stage === 'extract' || latest.stage === 'translate') ? latest.id : null };
+      }),
+
     'job.start': (req) =>
       this.guard('WORKSPACE_MISSING', async () => {
         const projectDir = await this.projectDirOf(req.projectId);
         this.assertIdle(projectDir);
         const [from, to] = JOB_STAGES[req.kind];
         const jobId = randomUUID();
-        this.launch(jobId, projectDir, (opts) => this.pipeline.run({ projectDir, from, to, jobId }, opts));
+        this.launch(jobId, projectDir, (opts) => this.pipeline.run({ projectDir, from, to, jobId, ...(req.scope && req.kind === 'translate' ? { scope: req.scope } : {}) }, opts));
         return { jobId };
       }),
 
@@ -312,15 +391,26 @@ export class RealCore {
         const counts: Partial<Record<SegmentStatus, number>> = {};
         for (const s of index.segments) counts[s.status] = (counts[s.status] ?? 0) + 1;
         const q = req.search?.trim().toLowerCase();
+        const ctx = await this.validationContext(await this.projectDirOf(req.projectId));
         const hits = index.segments.filter(
           (s) =>
             (req.status === undefined || s.status === req.status) &&
+            (req.category === undefined || segmentCategory(s) === req.category) &&
+            (!req.blockingOnly || validateSegments([s], ctx).some((issue) => issue.severity === 'error')) &&
             (!q || s.id.toLowerCase().includes(q) || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
         );
         // Avisos atuais da página (glossário, revisão por IA com sugestão...), como no segments.update.
-        const ctx = await this.validationContext(await this.projectDirOf(req.projectId));
         const page = hits.slice(req.offset, req.offset + req.limit).map((s) => toView({ ...s, issues: validateSegments([s], ctx) }));
         return { total: hits.length, offset: req.offset, segments: page, counts };
+      }),
+
+    'segments.suggest': (req) =>
+      this.guard('WORKSPACE_MISSING', async () => {
+        const { segments } = await this.segmentIndex(await this.projectDirOf(req.projectId));
+        const wanted = segments.find((segment) => segment.id === req.segmentId);
+        if (!wanted) throw new CoreError('WORKSPACE_MISSING', 'segment not found');
+        const target = similarApproved(segments, wanted);
+        return target === undefined ? {} : { target };
       }),
 
     'segments.update': (req) =>
@@ -339,6 +429,9 @@ export class RealCore {
           target: req.target,
           status: 'reviewed',
           reviewedBy: 'user',
+          ...(seg.target && seg.target !== req.target
+            ? { history: [{ target: seg.target, at: new Date().toISOString() }, ...(seg.history ?? [])].slice(0, 10) }
+            : {}),
           ...(issues.length > 0 ? { issues } : {}),
         };
         await writeSegments(file, index.segments.filter((s) => index.fileOf.get(s.id) === file).map((s) => (s.id === seg.id ? next : s)));
@@ -672,6 +765,10 @@ function toView(s: Segment): SegmentView {
     target: s.target,
     status: s.status,
     file: s.context.file,
+    category: segmentCategory(s),
+    ...(s.context.scene ? { scene: s.context.scene } : {}),
+    ...(s.previousSource ? { previousSource: s.previousSource } : {}),
+    ...(s.history?.length ? { history: s.history } : {}),
     ...(s.context.speaker !== undefined ? { speaker: s.context.speaker } : {}),
     ...(s.issues !== undefined && s.issues.length > 0 ? { issues: s.issues } : {}),
   };

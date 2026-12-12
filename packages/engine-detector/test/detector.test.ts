@@ -123,3 +123,15 @@ describe('Skyrim detector', () => {
     expect(await createDefaultRegistry().detectAll(game())).toMatchObject([{ engine: 'creation', confidence: 1 }]);
   });
 });
+
+describe('Ren’Py detector', () => {
+  it('requires the runtime signature and game directory', async () => {
+    await mkdir(join(dir, 'renpy'));
+    await mkdir(join(dir, 'game'));
+    expect(await createDefaultRegistry().detectAll(game())).toEqual([]);
+    await writeFile(join(dir, 'renpy', 'bootstrap.py'), '# synthetic runtime signature');
+    const [detection] = await createDefaultRegistry().detectAll(game());
+    expect(detection).toMatchObject({ engine: 'renpy', confidence: 0.95 });
+    expect(detection!.evidences.map((e) => e.path)).toEqual(['game', 'renpy/bootstrap.py']);
+  });
+});

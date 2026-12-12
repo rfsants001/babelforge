@@ -48,6 +48,17 @@ describe('SecretStore', () => {
     await expect(readFile(join(dir, 'secrets.json'), 'utf8')).rejects.toThrow();
   });
 
+  it('keeps simultaneous changes and treats names as data', async () => {
+    const store = SecretStore.inDir(dir, fakeStorage());
+    expect(await store.get('constructor')).toBeUndefined();
+    expect(await store.has('constructor')).toBe(false);
+    await Promise.all([store.set('constructor', 'first'), store.set('second', 'second')]);
+    await Promise.all([store.delete('constructor'), store.set('third', 'third')]);
+    expect(await store.has('constructor')).toBe(false);
+    expect(await store.get('second')).toBe('second');
+    expect(await store.get('third')).toBe('third');
+  });
+
   it('handles missing, has and delete; rejects odd names', async () => {
     const store = SecretStore.inDir(dir, fakeStorage());
     expect(await store.get('nope')).toBeUndefined();

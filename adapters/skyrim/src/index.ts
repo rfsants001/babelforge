@@ -113,7 +113,7 @@ function menuSegments(menu?: Menu): ExtractedSegment[] {
   if (!menu) return [];
   return menu.data.entries.filter((entry) => /\p{L}/u.test(entry.target) && !entry.target.includes('\t')).map((entry) => ({
     id: menuSegmentId(menu, entry.id), source: entry.target,
-    context: { file: menu.file, key: entry.key, targetEncoding: 'utf-16le' }, tokenProfile: 'default',
+    context: { file: menu.file, key: entry.key, category: 'menu', targetEncoding: 'utf-16le' }, tokenProfile: 'default',
   }));
 }
 

@@ -104,19 +104,19 @@ export function readTranslation(req: TranslationRequest, text: string, model: st
     ...(usage ? { usage } : {}),
   });
   if (!candidate.success) {
-    return fail('PROVIDER_BAD_RESPONSE', `JSON fora do schema: ${candidate.error.issues[0]?.message ?? 'inválido'}`);
+    return fail('PROVIDER_BAD_RESPONSE', `JSON fora do schema: ${candidate.error.issues[0]?.code ?? 'inválido'}`);
   }
   const expected = new Set(req.segments.map((s) => s.id));
   const seen = new Set<string>();
-  const problems: string[] = [];
+  const problems = new Set<string>();
   for (const item of candidate.data.items) {
-    if (!expected.has(item.id)) problems.push(`id extra: ${item.id}`);
-    else if (seen.has(item.id)) problems.push(`id duplicado: ${item.id}`);
+    if (!expected.has(item.id)) problems.add('id extra');
+    else if (seen.has(item.id)) problems.add('id duplicado');
     seen.add(item.id);
   }
-  for (const id of expected) if (!seen.has(id)) problems.push(`id faltando: ${id}`);
-  if (problems.length > 0) {
-    return fail('PROVIDER_BAD_RESPONSE', problems.slice(0, 5).join('; '), 'o engine tenta de novo com lote menor');
+  if (req.segments.some(({ id }) => !seen.has(id))) problems.add('id faltando');
+  if (problems.size > 0) {
+    return fail('PROVIDER_BAD_RESPONSE', [...problems].join(', '), 'o engine tenta de novo com lote menor');
   }
   return { ok: true, value: candidate.data };
 }
@@ -171,15 +171,15 @@ export function readReview(req: ReviewRequest, text: string, model: string, usag
     : raw;
   const candidate = ReviewResponseSchema.safeParse({ batchId: req.batchId, items, model, ...(usage ? { usage } : {}) });
   if (!candidate.success) {
-    return fail('PROVIDER_BAD_RESPONSE', `JSON fora do schema: ${candidate.error.issues[0]?.message ?? 'inválido'}`);
+    return fail('PROVIDER_BAD_RESPONSE', `JSON fora do schema: ${candidate.error.issues[0]?.code ?? 'inválido'}`);
   }
   const expected = new Set(req.items.map((s) => s.id));
   const seen = new Set(candidate.data.items.map((i) => i.id));
-  const extra = candidate.data.items.filter((i) => !expected.has(i.id)).map((i) => `id extra: ${i.id}`);
-  const missing = [...expected].filter((id) => !seen.has(id)).map((id) => `id faltando: ${id}`);
-  const dup = candidate.data.items.length !== seen.size ? ['id duplicado'] : [];
-  const problems = [...extra, ...missing, ...dup];
-  if (problems.length > 0) return fail('PROVIDER_BAD_RESPONSE', problems.slice(0, 5).join('; '));
+  const problems = [];
+  if (candidate.data.items.some(({ id }) => !expected.has(id))) problems.push('id extra');
+  if (req.items.some(({ id }) => !seen.has(id))) problems.push('id faltando');
+  if (candidate.data.items.length !== seen.size) problems.push('id duplicado');
+  if (problems.length > 0) return fail('PROVIDER_BAD_RESPONSE', problems.join(', '));
   return { ok: true, value: candidate.data };
 }
 

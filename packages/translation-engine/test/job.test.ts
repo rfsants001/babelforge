@@ -87,6 +87,22 @@ describe('runTranslationJob', () => {
     expect(stores.checkpoints.listByJob('j').find((c) => c.state === 'done' && c.attempts === 2)).toBeTruthy();
   });
 
+  it('checks the budget before contacting the provider and preserves confirmed results on resume', async () => {
+    const rows = segs(4);
+    const base = counted(createMockProvider());
+    const provider = { ...base.provider, estimateTokens: () => 100 };
+    const stores = memoryStores();
+    const small = await runTranslationJob({ ...opts, jobId: 'budget', segments: rows, provider, stores, tokenBudget: 1 });
+    expect(small.error?.code).toBe('BUDGET_EXCEEDED');
+    expect(base.calls()).toBe(0);
+    const completed = await runTranslationJob({ ...opts, jobId: 'budget', segments: rows, provider, stores });
+    expect(completed.status).toBe('completed');
+    const count = base.calls();
+    const afterInterruption = await runTranslationJob({ ...opts, jobId: 'budget', segments: rows, provider, stores, tokenBudget: 1 });
+    expect(afterInterruption.segments).toEqual(completed.segments);
+    expect(base.calls()).toBe(count);
+  });
+
   it('runs two batches at a time and keeps the successful batch when the other throws', async () => {
     const base = createMockProvider({ latencyMs: 20 });
     let active = 0;

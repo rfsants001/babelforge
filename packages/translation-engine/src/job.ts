@@ -34,6 +34,7 @@ export interface RunTranslationJobOptions extends PlanOptions {
   now?: () => string;
   /** Maximum number of requests in flight. Callers opt in for providers that can run in parallel. */
   concurrency?: number;
+  tokenBudget?: number;
   /** Defer a batch-local failure and keep working through the rest of the queue. */
   resilient?: boolean;
   /** Persist a translation snapshot periodically, without blocking an individual provider call. */
@@ -102,18 +103,48 @@ function readCache(raw: string | undefined, batch: PlannedBatch): CachedBatch | 
  * AbortSignal is honoured between batches (and forwarded to the provider).
  */
 export async function runTranslationJob(opts: RunTranslationJobOptions): Promise<JobOutcome> {
-  const { jobId, provider, stores, signal, onEvent } = opts;
+  const { jobId, stores, signal, onEvent } = opts;
+  const original = opts.provider;
+  let remaining = opts.tokenBudget;
+  const provider: TranslationProvider = remaining === undefined ? original : {
+    ...original,
+    async translate(request, abort) {
+      const estimate = Math.max(1, Math.ceil(original.estimateTokens?.(request) ?? JSON.stringify(request).length / 4))
+        + request.segments.reduce((n, segment) => n + Math.ceil(segment.source.length / 3) + 16, 0);
+      if (remaining === undefined || estimate > remaining) {
+        return { ok: false, error: { code: 'BUDGET_EXCEEDED', message: 'orçamento insuficiente para o próximo lote' } };
+      }
+      remaining -= estimate;
+      const result = await original.translate(request, abort);
+      if (result.ok && result.value.usage) {
+        remaining += estimate - result.value.usage.inputTokens - result.value.usage.outputTokens;
+      }
+      return result;
+    },
+  };
   const promptVersion = opts.promptVersion ?? DEFAULT_PROMPT_VERSION;
   const now = opts.now ?? (() => new Date().toISOString());
+  const records = stores.checkpoints.listByJob(jobId);
+  const done = new Map(records.filter((c) => c.state === 'done').map((c) => [c.batchId, c]));
+  const attempts = new Map(records.map((c) => [c.batchId, c.attempts]));
+  const restored = new Map(records.flatMap((record) => (record.result ?? []).map((segment) => [segment.id, segment] as const)));
+  const translatedById = new Map<string, Segment>();
+  const originalSegments = opts.segments.map((segment) => {
+    const saved = restored.get(segment.id);
+    if (saved?.sourceHash === segment.sourceHash
+      && (segment.status === 'untranslated' || segment.status === 'stale' || segment.status === 'blocked')) {
+      const recovered = { ...saved, context: segment.context };
+      translatedById.set(segment.id, recovered);
+      return recovered;
+    }
+    return segment;
+  });
   const batches = planBatches(opts.segments, opts);
   const concurrency = opts.concurrency ?? 1;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 4) {
     throw new RangeError('concurrency must be an integer between 1 and 4');
   }
-  const done = new Map(stores.checkpoints.listByJob(jobId).filter((c) => c.state === 'done').map((c) => [c.batchId, c]));
-  const attempts = new Map(stores.checkpoints.listByJob(jobId).map((c) => [c.batchId, c.attempts]));
 
-  const translatedById = new Map<string, Segment>();
   const stats: JobStats = { total: batches.length, translated: 0, resumed: 0, cacheHits: 0, blocked: 0, corrections: 0, deferredSegments: 0 };
   const outcome = (status: JobOutcome['status'], error?: BfError): JobOutcome => ({
     status,
@@ -122,7 +153,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
     stats,
   });
   const isReady = (s: Segment): boolean => s.status === 'translated' || s.status === 'reviewed';
-  let ready = opts.segments.filter(isReady).length;
+  let ready = originalSegments.filter(isReady).length;
   const total = opts.segments.filter((segment) => segment.status !== 'orphaned').length;
   const progress = (finished: number): void => {
     onEvent?.({ type: 'job.progress', jobId, done: finished, total: batches.length, fraction: batches.length ? finished / batches.length : 1 });
@@ -190,6 +221,18 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
   }
 
   const runBatch = async (batch: PlannedBatch): Promise<BfError | undefined> => {
+    const recovered = batch.segments.filter((segment) => translatedById.has(segment.id));
+    if (recovered.length === batch.segments.length) {
+      stats.resumed += 1;
+      onEvent?.({ type: 'batch.done', jobId, batchId: batch.batchId, index: batch.index, total: batches.length,
+        source: 'checkpoint', segments: recovered.map((segment) => translatedById.get(segment.id)!) });
+      return undefined;
+    }
+    if (recovered.length) {
+      const segments = batch.segments.filter((segment) => !translatedById.has(segment.id));
+      const batchId = batch.batchId + '.remaining';
+      batch = { ...batch, batchId, segments, request: buildRequest(batchId, segments, opts) };
+    }
     const key = cacheKey(provider, promptVersion, batch.request);
     const cached = readCache(stores.cache.get(key), batch);
     const checkpoint = done.get(batch.batchId);
@@ -198,6 +241,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
     let model: string;
     let source: 'provider' | 'cache' | 'checkpoint';
     let usage: Usage | undefined;
+    let tries = attempts.get(batch.batchId) ?? 0;
     let issuesById: Map<string, ValidationIssue[]> | undefined;
     let blockedIds: ReadonlySet<string> = new Set();
 
@@ -217,7 +261,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
       const res: Result<CachedBatch & { usage?: Usage }> = fragmented
         ? await translateFragments(batch, segment, fragmentLimit)
         : await translateBatch(provider, batch, opts, signal, opts.resilient ? { splitBadResponse: false, timeoutSplits: 0 } : {});
-      const tries = (attempts.get(batch.batchId) ?? 0) + 1;
+      tries += 1;
       if (!res.ok) {
         stores.checkpoints.upsert({ jobId, batchId: batch.batchId, state: 'failed', attempts: tries, usage: null });
         return res.error;
@@ -246,10 +290,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
       }
       source = 'provider';
       stats.translated += 1;
-      // Batches with blocked segments are not cached, so a re-run tries to correct them again.
-      if (blockedIds.size === 0) stores.cache.set(key, JSON.stringify({ items, model, ...(usage ? { usage } : {}) }));
-      if (usage) recordUsage(model, usage);
-      stores.checkpoints.upsert({ jobId, batchId: batch.batchId, state: 'done', attempts: tries, usage: usage ?? null });
+
     }
 
     const applied = applyTargets(batch.segments, items, `${provider.info.id}/${model}`).map((s) => {
@@ -262,6 +303,15 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
         ...(issues?.length ? { issues } : {}),
       };
     });
+    const commit = (): void => {
+      if (source === 'provider') {
+        if (blockedIds.size === 0) stores.cache.set(key, JSON.stringify({ items, model }));
+        if (usage) recordUsage(model, usage);
+      }
+      stores.checkpoints.upsert({ jobId, batchId: batch.batchId, state: 'done', attempts: tries, usage: usage ?? checkpoint?.usage ?? null, result: applied });
+    };
+    if (stores.transaction) stores.transaction(commit);
+    else commit();
     for (const [i, s] of applied.entries()) {
       ready += Number(isReady(s)) - Number(isReady(batch.segments[i]!));
       translatedById.set(s.id, s);

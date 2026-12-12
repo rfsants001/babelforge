@@ -122,6 +122,37 @@ async function openProject(h: Harness): Promise<{ game: GameInstall; project: Pr
   return { game, project };
 }
 
+describe('translation planning and portable backup', () => {
+  it('plans a menu sample, saves a project backup and previews import without replacing reviewed text', async () => {
+    const h = setup('planning-and-backup');
+    try {
+      const { project } = await openProject(h);
+      const projectId = project.id;
+      const scope = { category: 'menu', sampleSize: 1, tokenBudget: 20_000 };
+      expect(await h.value('project.plan', { projectId, scope })).toMatchObject({ selected: 1, categories: expect.arrayContaining(['menu']) });
+      const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId, kind: 'translate', scope });
+      expect((await h.finished(jobId)).ok).toBe(true);
+      const { segments } = await h.value<{ segments: SegmentView[] }>('segments.list', { projectId, status: 'translated' });
+      expect(segments).toHaveLength(1);
+      expect(segments[0]?.category).toBe('menu');
+
+      await mkdir(h.dir, { recursive: true });
+      h.folders.push(h.dir);
+      await h.value('dialog.pickFolder');
+      const { path } = await h.value<{ path: string }>('project.export', { projectId, outputDir: h.dir, format: 'backup' });
+      const backup = JSON.parse(await readFile(path, 'utf8'));
+      expect(backup.entries[0]).toMatchObject({ id: segments[0]?.id });
+      expect(Object.keys(backup.entries[0])).not.toContain('source');
+      const { path: xml } = await h.value<{ path: string }>('project.export', { projectId, outputDir: h.dir, format: 'review' });
+      expect(await readFile(xml, 'utf8')).toContain('version="2.1"');
+
+      await h.value('segments.update', { projectId, segmentId: segments[0]?.id, target: 'Revisado manualmente' });
+      expect(await h.value('project.import', { projectId, document: backup })).toMatchObject({ conflicts: 1, applicable: 0 });
+      expect(await h.value('project.import', { projectId, document: backup, apply: true })).toMatchObject({ conflicts: 1, applicable: 0 });
+    } finally { await h.core.dispose(); }
+  });
+});
+
 const stageNames = (events: PipelineEvent[], jobId: string): string[] =>
   events.filter((e) => e.type === 'stage.done' && e.jobId === jobId).map((e) => (e as { stage: string }).stage);
 

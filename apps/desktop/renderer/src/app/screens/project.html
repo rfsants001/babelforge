@@ -171,6 +171,10 @@
             <a class="btn" routerLink="/glossary">{{ i18n.t('glossary.title') }}</a>
           </div>
           <p class="dim">{{ i18n.t('glossary.before') }}</p>
+          <bf-translation-planning [project]="p" [busy]="active() || wb.jobAction()" [canTranslate]="canTranslate()" />
+
+          <bf-project-exchange [projectId]="p.id" [busy]="active() || wb.jobAction()" />
+
           <bf-review-settings [project]="p" [busy]="active() || wb.jobAction()" />
         </section>
       </div>

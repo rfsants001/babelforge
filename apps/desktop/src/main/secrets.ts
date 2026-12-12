@@ -18,6 +18,7 @@ const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
  * real, recusa gravar em vez de cair em texto puro.
  */
 export class SecretStore {
+  private writing = Promise.resolve();
   constructor(
     private readonly file: string,
     private readonly storage: SafeStorageLike,
@@ -41,14 +42,14 @@ export class SecretStore {
   }
 
   private async load(): Promise<Record<string, string>> {
+    const out: Record<string, string> = Object.create(null) as Record<string, string>;
     try {
       const raw = JSON.parse(await readFile(this.file, 'utf8')) as unknown;
-      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
-      const out: Record<string, string> = {};
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;
       for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') out[k] = v;
       return out;
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return out;
       throw e;
     }
   }
@@ -68,12 +69,23 @@ export class SecretStore {
     );
   }
 
+  private mutate(update: (data: Record<string, string>) => boolean): Promise<void> {
+    const result = this.writing.then(async () => {
+      const data = await this.load();
+      if (update(data)) await this.save(data);
+    });
+    this.writing = result.catch(() => undefined);
+    return result;
+  }
+
   async set(name: string, value: string): Promise<void> {
     SecretStore.assertName(name);
     await this.assertAvailable();
-    const data = await this.load();
-    data[name] = (await this.storage.encryptStringAsync(value)).toString('base64');
-    await this.save(data);
+    const ciphertext = (await this.storage.encryptStringAsync(value)).toString('base64');
+    return this.mutate((data) => {
+      data[name] = ciphertext;
+      return true;
+    });
   }
 
   /** Devolve o segredo decifrado ou `undefined`; nunca devolve o conteúdo bruto do arquivo. */
@@ -93,10 +105,6 @@ export class SecretStore {
 
   async delete(name: string): Promise<void> {
     SecretStore.assertName(name);
-    const data = await this.load();
-    if (name in data) {
-      delete data[name];
-      await this.save(data);
-    }
+    return this.mutate((data) => Object.hasOwn(data, name) && delete data[name]);
   }
 }

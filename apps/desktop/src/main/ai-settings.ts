@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CliModelsSchema, ProviderIdSchema, type AiSettingsView, type IpcRequest } from '@babelforge/contracts';
@@ -17,11 +18,17 @@ const ENDPOINT_TIMEOUT_MS = 120_000;
 
 const FileSchema = z.object({
   version: z.literal(1),
-  endpoint: z.object({ baseUrl: z.string().min(1), model: z.string().min(1) }).nullable(),
+  endpoint: z.object({ baseUrl: z.string().min(1), model: z.string().min(1), keyRef: z.uuid().nullable().optional() }).nullable(),
   defaultProvider: ProviderIdSchema.nullable(),
   cliModels: CliModelsSchema.optional(),
 });
 type SettingsFile = z.infer<typeof FileSchema>;
+
+function endpointSecret(endpoint: SettingsFile['endpoint']): string | null {
+  if (!endpoint || endpoint.keyRef === null) return null;
+  // O arquivo antigo apontava implicitamente para a única chave do provider.
+  return endpoint.keyRef === undefined ? ENDPOINT_SECRET : ENDPOINT_SECRET + ':' + endpoint.keyRef;
+}
 
 /** Subconjunto do `SecretStore` (injetável nos testes). */
 export interface SecretsLike {
@@ -81,7 +88,7 @@ export class AiSettings {
     else {
       const model = this.o.env?.['BF_OPENAI_MODEL'];
       const baseUrl = this.o.env?.['BF_OPENAI_BASE_URL'];
-      this.cached = { version: 1, endpoint: model ? { baseUrl: baseUrl ?? DEFAULT_BASE_URL, model } : null, defaultProvider: null };
+      this.cached = { version: 1, endpoint: model ? { baseUrl: baseUrl ?? DEFAULT_BASE_URL, model, keyRef: null } : null, defaultProvider: null };
     }
     return this.cached;
   }
@@ -96,9 +103,10 @@ export class AiSettings {
 
   async view(): Promise<AiSettingsView> {
     const s = await this.load();
-    const hasApiKey = s.endpoint ? await this.o.secrets.has(ENDPOINT_SECRET).catch(() => false) : false;
+    const secret = endpointSecret(s.endpoint);
+    const hasApiKey = secret !== null && await this.o.secrets.has(secret).catch(() => false);
     return {
-      endpoint: s.endpoint ? { ...s.endpoint, hasApiKey, local: isLocalBaseUrl(s.endpoint.baseUrl) } : null,
+      endpoint: s.endpoint ? { baseUrl: s.endpoint.baseUrl, model: s.endpoint.model, hasApiKey, local: isLocalBaseUrl(s.endpoint.baseUrl) } : null,
       defaultProvider: s.defaultProvider,
       ...(s.cliModels ? { cliModels: s.cliModels } : {}),
       providers: [
@@ -124,23 +132,20 @@ export class AiSettings {
   private async persist(req: IpcRequest<'settings.ai.save'>): Promise<AiSettingsView> {
     const cur = await this.load();
     const next: SettingsFile = { ...cur };
+    const previousSecret = endpointSecret(cur.endpoint);
+    let newCredential: { name: string; value: string } | undefined;
     if (req.endpoint === null) {
       next.endpoint = null;
-      await this.o.secrets.delete(ENDPOINT_SECRET);
       if (next.defaultProvider === ENDPOINT_PROVIDER_ID) next.defaultProvider = null;
     } else if (req.endpoint) {
       const baseUrl = trimSlash(req.endpoint.baseUrl);
-      // Key de outro servidor não pode vazar para o novo: trocar a URL sem mandar key nova apaga a antiga.
-      const serverChanged = cur.endpoint !== null && trimSlash(cur.endpoint.baseUrl) !== baseUrl;
-      if (req.endpoint.apiKey !== undefined) {
-        if (!(await this.o.secrets.isAvailable())) {
-          throw new SettingsError('VALIDATION_FAILED', 'secure storage unavailable: cannot save an API key');
-        }
-        await this.o.secrets.set(ENDPOINT_SECRET, req.endpoint.apiKey);
-      } else if (req.endpoint.clearApiKey || serverChanged) {
-        await this.o.secrets.delete(ENDPOINT_SECRET);
+      const sameEndpoint = cur.endpoint !== null && trimSlash(cur.endpoint.baseUrl) === baseUrl;
+      const keyRef = req.endpoint.apiKey !== undefined ? randomUUID()
+        : sameEndpoint && !req.endpoint.clearApiKey ? cur.endpoint?.keyRef : null;
+      next.endpoint = { baseUrl, model: req.endpoint.model, ...(keyRef !== undefined ? { keyRef } : {}) };
+      if (keyRef && req.endpoint.apiKey !== undefined) {
+        newCredential = { name: ENDPOINT_SECRET + ':' + keyRef, value: req.endpoint.apiKey };
       }
-      next.endpoint = { baseUrl, model: req.endpoint.model };
     }
     if (req.defaultProvider !== undefined) {
       if (req.defaultProvider === ENDPOINT_PROVIDER_ID && next.endpoint === null) {
@@ -149,7 +154,23 @@ export class AiSettings {
       next.defaultProvider = req.defaultProvider;
     }
     if (req.cliModels) next.cliModels = { ...cur.cliModels, ...req.cliModels };
-    await this.write(next);
+    // Só publica o novo slot depois de gravar o ciphertext. Uma falha antes do
+    // rename mantém a URL anterior e a referência para a chave anterior juntas.
+    if (newCredential) {
+      if (!(await this.o.secrets.isAvailable())) {
+        throw new SettingsError('VALIDATION_FAILED', 'secure storage unavailable: cannot save an API key');
+      }
+      await this.o.secrets.set(newCredential.name, newCredential.value);
+    }
+    try {
+      await this.write(next);
+    } catch (error) {
+      if (newCredential) await this.o.secrets.delete(newCredential.name).catch(() => undefined);
+      throw error;
+    }
+    if (previousSecret && previousSecret !== endpointSecret(next.endpoint)) {
+      await this.o.secrets.delete(previousSecret).catch(() => undefined);
+    }
     this.o.onChange?.(await this.providerConfig());
     return this.view();
   }
@@ -170,7 +191,8 @@ export class AiSettings {
       },
     };
     if (!s.endpoint) return cli;
-    const apiKey = await this.o.secrets.get(ENDPOINT_SECRET).catch(() => undefined);
+    const secret = endpointSecret(s.endpoint);
+    const apiKey = secret ? await this.o.secrets.get(secret).catch(() => undefined) : undefined;
     return {
       ...cli,
       openaiCompatible: { baseUrl: s.endpoint.baseUrl, model: s.endpoint.model, timeoutMs: ENDPOINT_TIMEOUT_MS, ...(apiKey ? { apiKey } : {}) },
@@ -182,7 +204,8 @@ export class AiSettings {
     const s = await this.load();
     const target = trimSlash(baseUrl ?? s.endpoint?.baseUrl ?? DEFAULT_BASE_URL);
     const sameServer = s.endpoint !== null && trimSlash(s.endpoint.baseUrl) === target;
-    const apiKey = sameServer ? await this.o.secrets.get(ENDPOINT_SECRET).catch(() => undefined) : undefined;
+    const secret = sameServer ? endpointSecret(s.endpoint) : null;
+    const apiKey = secret ? await this.o.secrets.get(secret).catch(() => undefined) : undefined;
     let res: Response;
     try {
       res = await (this.o.fetch ?? fetch)(`${target}/models`, {

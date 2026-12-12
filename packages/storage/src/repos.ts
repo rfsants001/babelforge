@@ -1,4 +1,4 @@
-import type { Usage } from '@babelforge/contracts';
+import { SegmentSchema, type Segment, type Usage } from '@babelforge/contracts';
 import type { Db } from './database.js';
 
 export interface JobRecord {
@@ -63,6 +63,7 @@ export interface CheckpointRecord {
   state: string;
   attempts: number;
   usage: Usage | null;
+  result?: Segment[];
 }
 
 export interface CheckpointsRepo {
@@ -72,10 +73,10 @@ export interface CheckpointsRepo {
 
 export function createCheckpointsRepo(db: Db): CheckpointsRepo {
   const upsert = db.prepare(
-    `INSERT INTO checkpoints (job_id, batch_id, state, attempts, usage_json)
-     VALUES (@jobId, @batchId, @state, @attempts, @usageJson)
+    `INSERT INTO checkpoints (job_id, batch_id, state, attempts, usage_json, result_json)
+     VALUES (@jobId, @batchId, @state, @attempts, @usageJson, @resultJson)
      ON CONFLICT (job_id, batch_id) DO UPDATE SET
-       state = excluded.state, attempts = excluded.attempts, usage_json = excluded.usage_json`,
+       state = excluded.state, attempts = excluded.attempts, usage_json = excluded.usage_json, result_json = excluded.result_json`,
   );
   const list = db.prepare('SELECT * FROM checkpoints WHERE job_id = ? ORDER BY batch_id');
   return {
@@ -86,6 +87,7 @@ export function createCheckpointsRepo(db: Db): CheckpointsRepo {
         state: cp.state,
         attempts: cp.attempts,
         usageJson: cp.usage ? JSON.stringify(cp.usage) : null,
+        resultJson: cp.result ? JSON.stringify(cp.result) : null,
       });
     },
     listByJob: (jobId) =>
@@ -95,6 +97,7 @@ export function createCheckpointsRepo(db: Db): CheckpointsRepo {
         state: row['state'] as string,
         attempts: row['attempts'] as number,
         usage: row['usage_json'] ? (JSON.parse(row['usage_json'] as string) as Usage) : null,
+        ...(row['result_json'] ? { result: SegmentSchema.array().parse(JSON.parse(row['result_json'] as string)) } : {}),
       })),
   };
 }

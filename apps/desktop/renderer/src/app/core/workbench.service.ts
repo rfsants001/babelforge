@@ -1,3 +1,4 @@
+import type { TranslationScope } from '@babelforge/contracts';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import type { BfErrorCode, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentStatus, ValidationIssue } from '@babelforge/contracts';
 import { BfFailure, CoreService, type EditorSegment, type GameRemovalInfo, type InstallerMeta, type ProjectSettings } from './core.service';
@@ -313,7 +314,20 @@ export class Workbench {
   }
 
   // --- Job ---
-  async translate(): Promise<void> {
+  async recoverJob(id: string): Promise<void> {
+    if (this.jobAction() || this.job()?.state === 'running' || this.job()?.state === 'paused') return;
+    this.jobAction.set(true);
+    this.job.set(this.newJob(id, 'translate'));
+    try {
+      if (!(await this.core.resumeJob(id))) this.job.set(null);
+    } catch (e) {
+      this.job.set({ ...this.newJob(id, 'translate'), state: 'failed', error: this.fail(e) });
+    } finally {
+      this.jobAction.set(false);
+    }
+  }
+
+  async translate(scope?: TranslationScope): Promise<void> {
     const project = this.project().data;
     if (!project || this.starting || this.job()?.state === 'running' || this.job()?.state === 'paused') return;
     this.starting = true;
@@ -322,7 +336,7 @@ export class Workbench {
     this.jobAction.set(true);
     this.jobActionError.set(null);
     try {
-      const id = await this.core.startJob(project.id, 'translate');
+      const id = scope ? await this.core.startJob(project.id, 'translate', scope) : await this.core.startJob(project.id, 'translate');
       if (this.job()?.id !== id) this.job.set(this.newJob(id, 'translate'));
     } catch (e) {
       this.job.set({ ...this.newJob('-', 'translate'), state: 'failed', error: this.fail(e) });

@@ -46,17 +46,17 @@ describe('openDatabase and migrations', () => {
     expect(tableNames(db)).toEqual(
       expect.arrayContaining(['games', 'projects', 'jobs', 'checkpoints', 'tm_entries', 'cache', 'usage', 'tm_fts']),
     );
-    expect(db.pragma('user_version', { simple: true })).toBe(1);
+    expect(db.pragma('user_version', { simple: true })).toBe(2);
   });
 
   it('is idempotent: running migrations twice and reopening does not fail or reapply', () => {
     const first = track(openDatabase(dbPath));
     first.prepare("INSERT INTO cache (key, value, created_at) VALUES ('k', 'v', 'now')").run();
-    expect(migrate(first)).toBe(1);
+    expect(migrate(first)).toBe(2);
     first.close();
 
     const second = track(openDatabase(dbPath));
-    expect(migrate(second)).toBe(1);
+    expect(migrate(second)).toBe(2);
     const row = second.prepare("SELECT value FROM cache WHERE key = 'k'").get() as { value: string };
     expect(row.value).toBe('v');
   });
@@ -83,7 +83,7 @@ describe('openDatabase and migrations', () => {
 
   it('loads migrations from the package folder', () => {
     const migs = loadMigrations();
-    expect(migs.map((m) => m.name)).toEqual(['001_init.sql']);
+    expect(migs.map((m) => m.name)).toEqual(['001_init.sql', '002_checkpoint_results.sql']);
     expect(migs[0]?.sql).toContain('CREATE VIRTUAL TABLE tm_fts');
   });
 

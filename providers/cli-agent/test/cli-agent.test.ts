@@ -57,7 +57,7 @@ beforeAll(async () => {
       console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 1200, cached_input_tokens: 900, output_tokens: 75 } }));
       console.log('diagnostics');
     }`,
-    'codex-fail': `function main() { process.stderr.write('PROMPT ECHO with game text\\nERROR: usage limit reached\\n'); process.exit(1); }`,
+    'codex-fail': `function main() { process.stderr.write('PROMPT ECHO with game text\\nERROR: usage limit reached (private provider detail)\\n'); process.exit(1); }`,
     slow: `function main() { setTimeout(() => {}, 60000); }`,
     'codex-review': `function main() {
       const out = argv[argv.indexOf('-o') + 1];
@@ -109,7 +109,7 @@ describe.skipIf(posixOnly)('cli-agent: claude-code', () => {
 
   it('rejects a reply with missing ids (engine bisects)', async () => {
     const res = await createCliAgentProvider({ profile: 'claude-code', bin: fake('claude-missing-id'), timeoutMs: 10_000 }).translate(req);
-    expect(res).toMatchObject({ ok: false, error: { code: 'PROVIDER_BAD_RESPONSE', message: 'id faltando: s1' } });
+    expect(res).toMatchObject({ ok: false, error: { code: 'PROVIDER_BAD_RESPONSE', message: 'id faltando' } });
   });
 
   it('health check runs --version only', async () => {
@@ -144,7 +144,7 @@ describe.skipIf(posixOnly)('cli-agent: codex', () => {
 
   it('reports a failure without echoing the prompt', async () => {
     const res = await createCliAgentProvider({ profile: 'codex', bin: fake('codex-fail'), timeoutMs: 10_000 }).translate(req);
-    expect(res).toMatchObject({ ok: false, error: { code: 'PROVIDER_RATE_LIMIT', message: 'codex saiu com código 1: ERROR: usage limit reached' } });
+    expect(res).toMatchObject({ ok: false, error: { code: 'PROVIDER_RATE_LIMIT', message: 'Limite de uso atingido no Codex.' } });
   });
 });
 

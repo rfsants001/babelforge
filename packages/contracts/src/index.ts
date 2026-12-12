@@ -11,3 +11,4 @@ export * from './validation.js';
 export * from './patch.js';
 export * from './ipc.js';
 export * from './events.js';
+export * from './exchange.js';

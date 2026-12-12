@@ -4,7 +4,8 @@ import { CompatibilityReportSchema } from './adapter.js';
 import { GameInstallSchema } from './game.js';
 import { GlossaryEntrySchema, ProjectManifestSchema } from './project.js';
 import { PipelineEventSchema } from './events.js';
-import { SegmentStatusSchema } from './segment.js';
+import { SegmentCategorySchema, SegmentStatusSchema } from './segment.js';
+import { ExchangeDocumentSchema, ExchangeFormatSchema, ExchangeSummarySchema } from './exchange.js';
 import { ValidationIssueSchema } from './validation.js';
 
 export const JobKindSchema = z.enum(['translate', 'validate', 'apply', 'build', 'verify', 'patch-test', 'installer']);
@@ -17,10 +18,36 @@ export const SegmentViewSchema = z.object({
   target: z.string(),
   status: SegmentStatusSchema,
   file: z.string(),
+  category: SegmentCategorySchema.optional(),
+  scene: z.string().optional(),
+  previousSource: z.string().optional(),
+  suggestion: z.string().optional(),
+  history: z.array(z.object({ target: z.string(), at: z.string() })).max(10).optional(),
   speaker: z.string().optional(),
   issues: z.array(ValidationIssueSchema).optional(),
 });
 export type SegmentView = z.infer<typeof SegmentViewSchema>;
+
+export const TranslationScopeSchema = z.object({
+  category: SegmentCategorySchema.optional(),
+  sampleSize: z.number().int().positive().max(200).optional(),
+  tokenBudget: z.number().int().positive().max(100_000_000).optional(),
+});
+export type TranslationScope = z.infer<typeof TranslationScopeSchema>;
+
+export const TranslationPlanSchema = z.object({
+  detected: z.number().int().nonnegative(),
+  reused: z.number().int().nonnegative(),
+  new: z.number().int().nonnegative(),
+  changed: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative(),
+  pending: z.number().int().nonnegative(),
+  selected: z.number().int().nonnegative(),
+  estimatedInput: z.number().int().nonnegative(),
+  estimatedOutput: z.number().int().nonnegative(),
+  categories: z.array(SegmentCategorySchema),
+});
+export type TranslationPlan = z.infer<typeof TranslationPlanSchema>;
 
 export const SEGMENTS_MAX_PAGE = 500;
 export const SEGMENT_TARGET_MAX = 20_000;
@@ -143,8 +170,28 @@ export const IpcChannels = {
     request: z.object({ projectId: z.string().min(1) }),
     response: resultSchema(ProjectManifestSchema),
   },
+  'project.export': {
+    request: z.object({ projectId: z.string().min(1), outputDir: z.string().min(1), format: ExchangeFormatSchema }),
+    response: resultSchema(z.object({ path: z.string() })),
+  },
+  'project.import': {
+    request: z.object({ projectId: z.string().min(1), document: ExchangeDocumentSchema, apply: z.boolean().default(false) }),
+    response: resultSchema(ExchangeSummarySchema),
+  },
+  'project.plan': {
+    request: z.object({ projectId: z.string().min(1), scope: TranslationScopeSchema.optional() }),
+    response: resultSchema(TranslationPlanSchema),
+  },
+  'project.refresh': {
+    request: z.object({ projectId: z.string().min(1) }),
+    response: resultSchema(TranslationPlanSchema),
+  },
+  'job.recoverable': {
+    request: z.object({ projectId: z.string().min(1) }),
+    response: resultSchema(z.object({ jobId: z.string().nullable() })),
+  },
   'job.start': {
-    request: z.object({ projectId: z.string().min(1), kind: JobKindSchema }),
+    request: z.object({ projectId: z.string().min(1), kind: JobKindSchema, scope: TranslationScopeSchema.optional() }),
     response: resultSchema(z.object({ jobId: z.string().min(1) })),
   },
   'job.cancel': {
@@ -165,6 +212,8 @@ export const IpcChannels = {
       offset: z.number().int().min(0).default(0),
       limit: z.number().int().min(1).max(SEGMENTS_MAX_PAGE).default(100),
       status: SegmentStatusSchema.optional(),
+      category: SegmentCategorySchema.optional(),
+      blockingOnly: z.boolean().optional(),
       search: z.string().max(200).optional(),
     }),
     response: resultSchema(
@@ -177,6 +226,10 @@ export const IpcChannels = {
         counts: z.partialRecord(SegmentStatusSchema, z.number().int().nonnegative()),
       }),
     ),
+  },
+  'segments.suggest': {
+    request: z.object({ projectId: z.string().min(1), segmentId: z.string().min(1) }),
+    response: resultSchema(z.object({ target: z.string().optional() })),
   },
   'segments.update': {
     request: z.object({

@@ -10,6 +10,7 @@ import type { TranslationStores } from './stores.js';
 export function createStorageStores(db: Db): TranslationStores {
   const cache = createCacheRepo(db);
   return {
+    transaction: (work) => db.transaction(work)(),
     checkpoints: createCheckpointsRepo(db),
     cache: { get: (key) => cache.get(key), set: (key, value) => cache.set(key, value) },
     usage: createUsageRepo(db),

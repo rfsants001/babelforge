@@ -60,10 +60,42 @@ jobs:
           Copy-Item "$nsis\COPYING" "$tools/nsis/COPYING" -ErrorAction SilentlyContinue
 
       - run: pnpm install --frozen-lockfile
-      - name: empacotar (electron-builder nsis)
-        run: pnpm --filter @babelforge/desktop pack:win
+      - name: validar a versão do release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') { throw "Tag de versão inválida." }
+          $env:BF_RELEASE_VERSION = $version
+          node -e "const fs = require('node:fs'), p = 'apps/desktop/package.json', m = JSON.parse(fs.readFileSync(p)); m.version = process.env.BF_RELEASE_VERSION; fs.writeFileSync(p, JSON.stringify(m));"
+
+      - name: validar atualização e desinstalação no Windows
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          pnpm --filter @babelforge/cli... build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm e2e:windows
+
+      - name: empacotar build de teste
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: pnpm --filter @babelforge/desktop pack:win --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: empacotar release assinado
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        env:
+          WIN_CSC_LINK: ${{ secrets.BABELFORGE_WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.BABELFORGE_WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if (-not $env:WIN_CSC_LINK) { throw "Configure BABELFORGE_WIN_CSC_LINK para assinar o release." }
+          pnpm --filter @babelforge/desktop pack:win --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installers = @(Get-ChildItem apps/desktop/release/*.exe)
+          if ($installers.Count -ne 1 -or (Get-AuthenticodeSignature $installers[0].FullName).Status -ne 'Valid') {
+            throw "O instalador precisa ter uma assinatura Authenticode válida."
+          }
 
       - name: sha256
         shell: pwsh
@@ -81,3 +113,24 @@ jobs:
             apps/desktop/release/*.exe
             apps/desktop/release/SHA256SUMS.txt
           retention-days: 30
+
+  release:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: babelforge-windows-setup
+          path: release
+      - uses: actions/attest@v4
+        with:
+          subject-path: 'release/*.exe'
+      - name: publicar versão Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes release/*.exe release/SHA256SUMS.txt

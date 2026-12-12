@@ -23,6 +23,7 @@ import {
   saveSegments,
   writeJson,
 } from './project-files.js';
+import { pendingSelection, reuseApproved } from './translation-plan.js';
 import { newUlid } from './ulid.js';
 import type { PipelineDeps, PipelineRequest, PipelineResult, StageName } from './types.js';
 
@@ -161,10 +162,26 @@ const translate: Stage = async (env) => {
   const characters = await readCharacters(env.projectDir);
 
   const large = segments.filter((segment) => segment.status !== 'orphaned').length >= 1_000;
+  let selectedIds = env.req.scope && pendingSelection(segments, env.req.scope).map((segment) => segment.id);
+  if (env.req.scope?.sampleSize) {
+    const file = join(layout(env.projectDir).requests, env.jobId + '.selection.json');
+    const saved = await readJson(file);
+    if (saved !== undefined) {
+      const allowed = new Set(z.array(z.string()).parse(saved));
+      selectedIds = pendingSelection(segments, { ...env.req.scope, sampleSize: undefined }).filter((segment) => allowed.has(segment.id)).map((segment) => segment.id);
+    }
+    else await writeJson(file, selectedIds);
+  }
+  const context = withAdapterValidation({ project: manifest, glossary, characters }, adapter);
+  const requested = new Set(selectedIds ?? pendingSelection(segments).map((segment) => segment.id));
+  const prepared = reuseApproved(segments, requested, context);
+  if (selectedIds) selectedIds = pendingSelection(prepared).filter((segment) => requested.has(segment.id)).map((segment) => segment.id);
   const outcome = await runTranslationJob({
     jobId: env.jobId,
-    segments,
+    segments: prepared,
     provider,
+    ...(env.req.scope?.tokenBudget ? { tokenBudget: env.req.scope.tokenBudget } : {}),
+    ...(selectedIds ? { ids: selectedIds } : {}),
     stores: env.deps.stores.translation,
     sourceLang: manifest.languages.source,
     targetLang: manifest.languages.target,
@@ -177,7 +194,7 @@ const translate: Stage = async (env) => {
     concurrency: large && provider.info.kind === 'cli-agent' ? 2 : 1,
     persistProgress: async (partial) => { await saveSegments(env.projectDir, partial); },
     validation: {
-      context: withAdapterValidation({ project: manifest, glossary, characters }, adapter),
+      context,
       maxRetries: env.req.maxRetries ?? manifest.translation.maxRetries,
     },
     signal: env.signal,
@@ -209,6 +226,7 @@ const REVIEW_BATCH = 25;
  */
 const review: Stage = async (env) => {
   const manifest = await persistSettings(env);
+  if (env.req.scope?.sampleSize || env.req.scope?.category || env.req.scope?.tokenBudget) return;
   const reviewerId = env.req.reviewer ?? manifest.translation.reviewer;
   if (!reviewerId) return;
   const reviewer = env.deps.providerFactory(reviewerId);

@@ -92,17 +92,20 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let res: Response;
     try {
-      res = await fetch(`${baseUrl}${path}`, { ...init, headers: headers(), signal: combined });
-    } catch (e) {
+      res = await fetch(`${baseUrl}${path}`, { ...init, headers: headers(), signal: combined, redirect: 'manual' });
+    } catch {
       if (signal?.aborted) return fail('CANCELLED', 'requisição cancelada');
       if (timeout.aborted) return fail('PROVIDER_TIMEOUT', `timeout após ${options.timeoutMs}ms`);
-      return fail('PROVIDER_UNAVAILABLE', `falha de rede: ${e instanceof Error ? e.message : String(e)}`);
+      return fail('PROVIDER_UNAVAILABLE', 'falha de rede ao acessar o servidor configurado');
     }
-    if (res.status === 429) return fail('PROVIDER_RATE_LIMIT', 'limite de requisições do provider (HTTP 429)');
     if (!res.ok) {
-      const detail = (await res.text().catch(() => '')).slice(0, 300);
-      const hint = res.status === 401 || res.status === 403 ? 'verifique a API key' : undefined;
-      return fail('PROVIDER_UNAVAILABLE', `HTTP ${res.status}${detail ? `: ${detail}` : ''}`, hint);
+      // Error bodies can echo credentials, prompts or game text. Never add them to errors or logs.
+      void res.body?.cancel().catch(() => undefined);
+      if (res.status === 429) return fail('PROVIDER_RATE_LIMIT', 'limite de requisições do provider (HTTP 429)');
+      const hint = res.status === 401 || res.status === 403
+        ? 'verifique a API key'
+        : res.status >= 300 && res.status < 400 ? 'configure a URL final do servidor, sem redirecionamentos' : undefined;
+      return fail('PROVIDER_UNAVAILABLE', 'HTTP ' + res.status, hint);
     }
     try {
       return { ok: true, value: (await res.json()) as unknown };

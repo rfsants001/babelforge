@@ -1,14 +1,15 @@
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { BfError, GameInstall, PipelineEvent, Result } from '@babelforge/contracts';
 import { PipelineFailure, toBfError } from './errors.js';
 import { inspectGame, registerGame } from './inspect.js';
 import { formatJobState, toJobView, type JobStatus } from './job-state.js';
-import { loadRequest, saveRequest } from './project-files.js';
+import { layout, loadRequest, saveRequest, writeJson } from './project-files.js';
 import { collectArtifacts, STAGE_FALLBACK, STAGE_IMPL, type RunState } from './stages.js';
 import { acceptSuggestions, readSuggestions, saveGlossary, suggestGlossary } from './glossary.js';
 import { readGlossary } from './project-files.js';
+import { planTranslation, readTranslationSource } from './translation-plan.js';
 import { withAdapterValidation } from './adapter-validation.js';
 import { newUlid } from './ulid.js';
 import {
@@ -44,6 +45,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const range = STAGES.slice(fromIdx, toIdx + 1);
 
     const emit = (e: PipelineEvent): void => {
+      if (e.type === 'batch.done' && firstBatchMs === undefined) firstBatchMs = Date.now() - startedAt;
       try {
         opts.onEvent?.(e);
       } catch (err) {
@@ -60,9 +62,16 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
 
     const state: RunState = { result: {} };
     const done: StageName[] = [];
+    const startedAt = Date.now();
+    const timings: { stage: StageName; durationMs: number; status: 'completed' | 'failed' }[] = [];
+    let firstBatchMs: number | undefined;
     let current: StageName = from;
     let latestProgress = 0;
     const finish = async (error?: BfError): Promise<Result<PipelineResult>> => {
+      await writeJson(join(layout(projectDir).requests, jobId + '.metrics.json'), {
+        version: 1, durationMs: Date.now() - startedAt, firstBatchMs, timings,
+        translation: state.result.translation, ...(error ? { errorCode: error.code } : {}),
+      }).catch(() => undefined);
       if (error) {
         const status: JobStatus = error.code === 'CANCELLED' ? 'cancelled' : 'failed';
         setState(status, current, latestProgress, error);
@@ -112,18 +121,36 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
         });
       } catch (e) {
         const error = signal.aborted && !(e instanceof PipelineFailure) ? { code: 'CANCELLED' as const, message: 'cancelado' } : toBfError(e, STAGE_FALLBACK[stage]);
+        timings.push({ stage, durationMs: Date.now() - started, status: 'failed' });
         deps.logger.error('estágio falhou', { stage, code: error.code, message: error.message });
         emit({ type: 'stage.error', jobId, stage, error });
         return finish(error);
       }
       done.push(stage);
-      emit({ type: 'stage.done', jobId, stage, durationMs: Date.now() - started });
+      const durationMs = Date.now() - started;
+      timings.push({ stage, durationMs, status: 'completed' });
+      emit({ type: 'stage.done', jobId, stage, durationMs });
       emit({ type: 'job.progress', jobId, progress: (idx + 1) / range.length });
     }
     return finish();
   }
 
   return {
+    async previewSegments(projectDir) {
+      try {
+        const { merged } = await readTranslationSource(deps, projectDir);
+        return { ok: true, value: merged };
+      } catch (error) {
+        return fail(toBfError(error, 'WORKSPACE_MISSING'));
+      }
+    },
+    async plan(projectDir, scope, refresh) {
+      try {
+        return { ok: true, value: await planTranslation(deps, projectDir, scope, refresh) };
+      } catch (e) {
+        return fail(toBfError(e, 'WORKSPACE_MISSING'));
+      }
+    },
     validationContext: (context) => withAdapterValidation(context, deps.adapters.get(context.project.adapterId)),
 
     run: (req, opts = {}) => execute(req, req.jobId ?? (deps.newId ?? newUlid)(), opts, req.jobId !== undefined && jobs.get(req.jobId) !== undefined),
