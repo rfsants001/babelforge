@@ -1,10 +1,11 @@
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { SegmentCategory, SegmentStatus } from '@babelforge/contracts';
 import { CoreService, type EditorSegment } from '../core/core.service';
 import { checkTarget, splitTokens } from '../core/segments';
 import { STATUSES, Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
+import { TranslationReportForm } from './translation-report-form';
 import { SegmentContextImage } from './segment-context-image';
 import { StateView } from '../ui/state-view';
 
@@ -12,7 +13,15 @@ const PAGE_SIZE = 20;
 
 @Component({
   selector: 'bf-editor',
-  imports: [StateView, RouterLink, SegmentContextImage],
+  imports: [StateView, RouterLink, SegmentContextImage, TranslationReportForm],
+  styles: [`
+    .editor-review-tools { align-items: end; flex-wrap: wrap; margin-block-end: 1rem; }
+    .editor-review-tools select { max-inline-size: min(36rem, 70vw); }
+    .editor-review-tools p { margin-block: .6rem .25rem; }
+    .segment-file { overflow-wrap: anywhere; font-size: .85em; }
+    .review-target { margin-block: .5rem; }
+    .reported-image { display: block; max-inline-size: min(100%, 48rem); block-size: auto; }
+  `],
   template: `
     <header class="page-head">
       <div>
@@ -24,6 +33,7 @@ const PAGE_SIZE = 20;
           <span class="sr-only">{{ i18n.t('editor.filterStatus') }}</span>
           <select class="input" [value]="status()" (change)="filterStatus($any($event.target).value)" [attr.aria-label]="i18n.t('editor.filterStatus')">
             <option value="all">{{ i18n.t('editor.allStatuses') }}</option>
+            <option value="needs-review">{{ i18n.t('editor.needsReview') }}</option>
             <option value="ai-review">{{ i18n.t('review.flagged') }}</option>
             @for (s of statuses; track s) {
               <option [value]="s">{{ i18n.t('status.' + s) }}</option>
@@ -43,6 +53,28 @@ const PAGE_SIZE = 20;
       </div>
     </header>
 
+    @if (issue(); as current) {
+      <section class="panel panel-copy" aria-labelledby="editor-issue-heading">
+        <h2 id="editor-issue-heading">{{ i18n.t('report.inEditor') }} · {{ i18n.t('report.kind.' + current.report.kind) }}</h2>
+        <p class="segment-text">{{ current.report.description }}</p>
+        @if (current.report.patchVersion) {
+          <p class="dim">{{ i18n.t('report.version', { version: current.report.patchVersion }) }}</p>
+        }
+        @if (current.report.patchRevision) {
+          <p class="dim mono" [title]="current.report.patchRevision">{{ i18n.t('report.revision', { revision: current.report.patchRevision.slice(0, 8) }) }}</p>
+        }
+        @if (current.location.match !== 'exact') {
+          <p role="status">{{ i18n.t('report.match.' + current.location.match) }}</p>
+        }
+        @if (current.report.image; as shot) {
+          <details>
+            <summary>{{ i18n.t('report.showImage') }}</summary>
+            <img class="reported-image" [src]="'data:' + shot.mime + ';base64,' + shot.base64" [alt]="i18n.t('report.showImage')" />
+          </details>
+        }
+        <button type="button" class="btn" (click)="closeReport()">{{ i18n.t('report.close') }}</button>
+      </section>
+    }
     @if (wb.projectIgnoredReviews().size) {
       <div class="cta-row">
         <button type="button" class="btn" (click)="restoreReviews()">{{ i18n.t('review.restore') }}</button>
@@ -62,6 +94,19 @@ const PAGE_SIZE = 20;
     } @else if (wb.segments().length === 0) {
       <bf-state kind="empty" title="editor.noSegments" />
     } @else {
+      <div class="cta-row editor-review-tools">
+        <label class="field">
+          {{ i18n.t('editor.file') }}
+          <select class="input" [value]="file()" (change)="filterFile($any($event.target).value)">
+            <option value="">{{ i18n.t('editor.allFiles') }}</option>
+            @for (path of files(); track path) { <option [value]="path">{{ path }}</option> }
+          </select>
+        </label>
+        <button type="button" class="btn" [disabled]="reviewIsBusy() || !reviewable().length" (click)="nextReview()">
+          {{ i18n.t('editor.nextReview') }}
+        </button>
+        <p class="dim" role="status">{{ i18n.t('editor.reviewCount', { count: i18n.number(reviewable().length) }) }}</p>
+      </div>
       @if (rows().length === 0) {
         <bf-state kind="empty" title="editor.noMatch" hint="editor.noMatchHint" />
       } @else {
@@ -106,6 +151,10 @@ const PAGE_SIZE = 20;
                       @for (p of tokens(s.target); track $index) {<span [class.tok]="p.token">{{ p.text }}</span>}
                     }
                   </button>
+                }
+                @if (canReview(s)) {
+                  <button type="button" class="btn review-target" [disabled]="reviewIsBusy()"
+                          (click)="approve(s, $any($event.currentTarget))">{{ i18n.t('editor.approve') }}</button>
                 }
                 @if (s.previousSource; as previous) {
                   <details><summary>{{ i18n.t('editor.previousSource') }}</summary><p class="segment-text">{{ previous }}</p></details>
@@ -156,6 +205,14 @@ const PAGE_SIZE = 20;
                   <bf-segment-context-image [segmentKey]="project.id + ':' + s.id" />
                 }
                 @if (s.scene; as scene) { <p>{{ scene }}</p> }
+                <p class="segment-file" [title]="s.file">{{ s.file }}</p>
+                @if (wb.project().data; as project) {
+                  <button type="button" class="btn" [attr.aria-expanded]="reporting() === s.id"
+                          (click)="reporting.set(reporting() === s.id ? null : s.id)">{{ i18n.t('report.create') }}</button>
+                  @if (reporting() === s.id) {
+                    <bf-translation-report-form [patchId]="project.id" [segmentId]="s.id" [sourceHash]="s.sourceHash" />
+                  }
+                }
                 @if (s.speaker) {
                   <span class="cell-label" aria-hidden="true">{{ i18n.t('editor.speaker') }}</span>{{ s.speaker }}
                 }
@@ -175,32 +232,118 @@ export class Editor {
   protected readonly blocking = signal(false);
   protected readonly memory = signal<{ id: string; target?: string | undefined } | null>(null);
   private activeBlocker = '';
+  private activeReview = '';
+  protected readonly file = signal('');
+  protected readonly files = computed(() => [...new Set(this.wb.segments().map((segment) => segment.file))].sort());
   protected readonly blockers = computed(() => this.wb.segments().filter((segment) => this.isBlocking(segment)));
   protected readonly wb = inject(Workbench);
   protected readonly i18n = inject(I18nService);
   protected readonly statuses = STATUSES;
   protected readonly pageSize = PAGE_SIZE;
   private readonly pageIndex = signal(0);
-  protected readonly status = signal<SegmentStatus | 'all' | 'ai-review'>('all');
-  protected readonly query = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('segment') ?? '');
+  protected readonly status = signal<SegmentStatus | 'all' | 'ai-review' | 'needs-review'>('all');
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  protected readonly exact = signal(this.route.snapshot.queryParamMap.get('focus') ?? '');
+  protected readonly query = signal(this.route.snapshot.queryParamMap.get('search') ?? this.route.snapshot.queryParamMap.get('segment') ?? '');
+  protected readonly reporting = signal<string | null>(null);
+  protected readonly issue = computed(() => {
+    const item = this.wb.reportedIssue();
+    return item?.location.project.id === this.wb.project().data?.id ? item : null;
+  });
+  private focusedReport = '';
   protected readonly editing = signal<string | null>(null);
   private readonly input = viewChild<ElementRef<HTMLTextAreaElement>>('editInput');
 
   protected readonly rows = computed(() => {
     const st = this.status();
     const q = this.query().trim().toLowerCase();
-    return this.wb.segments().filter(
-      (s) => (!this.category() || (s.category ?? 'other') === this.category())
-        && (!this.blocking() || this.isBlocking(s)) && (st === 'all' || (st === 'ai-review' ? Boolean(this.visibleReview(s)) : s.status === st)) && (q === '' || s.id.toLowerCase().includes(q) || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
-    );
+    const file = this.file();
+    const exact = this.exact();
+    const category = this.category();
+    const blocking = this.blocking();
+    return this.wb.segments().filter((segment) => {
+      if (exact && segment.id !== exact) return false;
+      if (file && segment.file !== file) return false;
+      if (category && (segment.category ?? 'other') !== category) return false;
+      if (blocking && !this.isBlocking(segment)) return false;
+      if (st === 'needs-review' && !this.canReview(segment)) return false;
+      if (st === 'ai-review' && !this.visibleReview(segment)) return false;
+      if (st !== 'all' && st !== 'needs-review' && st !== 'ai-review' && segment.status !== st) return false;
+      return !q || [segment.id, segment.source, segment.target, segment.file, segment.scene, segment.speaker]
+        .some((value) => value?.toLowerCase().includes(q));
+    });
   });
+  protected readonly reviewable = computed(() => this.rows().filter((segment) => this.canReview(segment)));
+  protected readonly reviewIsBusy = computed(() => this.wb.savingSegment() || this.wb.job()?.state === 'running'
+    || this.wb.jobAction() || this.editing() !== null);
 
   protected readonly pageCount = computed(() => Math.ceil(this.rows().length / PAGE_SIZE));
   protected readonly page = computed(() => Math.min(this.pageIndex(), Math.max(0, this.pageCount() - 1)));
   protected readonly visibleRows = computed(() => this.rows().slice(this.page() * PAGE_SIZE, (this.page() + 1) * PAGE_SIZE));
 
+  constructor() {
+    effect(() => {
+      const id = this.exact();
+      if (id && id !== this.focusedReport && this.visibleRows().some((segment) => segment.id === id)) {
+        this.focusedReport = id;
+        this.focusSegment(id, '.cell-btn');
+      }
+    });
+  }
+
+  protected closeReport(): void {
+    this.wb.reportedIssue.set(null);
+    this.exact.set('');
+    this.filterQuery('');
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { focus: null, search: null }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
   private isBlocking(s: EditorSegment): boolean {
     return s.status === 'blocked' || s.issues?.some((issue) => issue.severity === 'error') === true;
+  }
+
+  protected canReview(segment: EditorSegment): boolean {
+    return (segment.status === 'translated' || segment.status === 'draft') && Boolean(segment.target.trim())
+      && !(segment.issues ?? checkTarget(segment.source, segment.target)).some((issue) => issue.severity === 'error');
+  }
+
+  protected filterFile(file: string): void {
+    this.file.set(file);
+    this.activeReview = '';
+    this.pageIndex.set(0);
+  }
+
+  protected nextReview(): void {
+    const candidates = this.reviewable();
+    if (this.reviewIsBusy() || !candidates.length) return;
+    const index = (candidates.findIndex((segment) => segment.id === this.activeReview) + 1) % candidates.length;
+    this.activeReview = candidates[index]!.id;
+    this.focusSegment(this.activeReview, '.review-target');
+  }
+
+  protected async approve(segment: EditorSegment, trigger: HTMLButtonElement): Promise<void> {
+    if (this.reviewIsBusy() || !this.canReview(segment)) return;
+    const projectId = this.wb.project().data?.id;
+    const candidates = this.reviewable();
+    const index = candidates.findIndex((candidate) => candidate.id === segment.id);
+    const next = candidates[index + 1] ?? (index > 0 ? candidates[0] : undefined);
+    if (await this.wb.editTarget(segment.id, segment.target) && this.wb.project().data?.id === projectId) {
+      this.activeReview = next?.id ?? '';
+      if (next) this.focusSegment(next.id, '.review-target');
+      else this.focusRow(trigger.closest('.seg-row'));
+    }
+  }
+
+  private focusSegment(id: string, selector: string): void {
+    const index = this.rows().findIndex((segment) => segment.id === id);
+    if (index < 0) return;
+    this.pageIndex.set(Math.floor(index / PAGE_SIZE));
+    requestAnimationFrame(() => {
+      const row = [...this.host.nativeElement.querySelectorAll<HTMLElement>('[data-segment]')]
+        .find((element) => element.dataset['segment'] === id);
+      row?.querySelector<HTMLElement>(selector)?.focus();
+    });
   }
 
   protected filterCategory(category: SegmentCategory | ''): void {
@@ -217,17 +360,14 @@ export class Editor {
     const blockers = this.blockers();
     if (!blockers.length) return;
     this.status.set('all');
+    this.exact.set('');
     this.query.set('');
     this.category.set('');
+    this.file.set('');
     this.blocking.set(true);
     const index = (blockers.findIndex((segment) => segment.id === this.activeBlocker) + 1) % blockers.length;
     this.activeBlocker = blockers[index]!.id;
-    this.pageIndex.set(Math.floor(index / PAGE_SIZE));
-    requestAnimationFrame(() => {
-      const row = [...this.host.nativeElement.querySelectorAll<HTMLElement>('[data-segment]')]
-        .find((el) => el.dataset['segment'] === this.activeBlocker);
-      row?.querySelector<HTMLElement>('.cell-btn')?.focus();
-    });
+    this.focusSegment(this.activeBlocker, '.cell-btn');
   }
 
   protected async findSuggestion(id: string): Promise<void> {
@@ -238,12 +378,13 @@ export class Editor {
     if (this.wb.project().data?.id === projectId) this.memory.set({ id, ...result });
   }
 
-  protected filterStatus(status: SegmentStatus | 'all' | 'ai-review'): void {
+  protected filterStatus(status: SegmentStatus | 'all' | 'ai-review' | 'needs-review'): void {
     this.status.set(status);
     this.pageIndex.set(0);
   }
 
   protected filterQuery(query: string): void {
+    this.exact.set('');
     this.query.set(query);
     this.pageIndex.set(0);
   }

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { BfError, GameInstall, PipelineEvent, Result } from '@babelforge/contracts';
 import { PipelineFailure, toBfError } from './errors.js';
-import { inspectGame, registerGame } from './inspect.js';
+import { DEFAULT_LANGUAGES, inspectGame, registerGame } from './inspect.js';
 import { formatJobState, toJobView, type JobStatus } from './job-state.js';
 import { layout, loadRequest, saveRequest, writeJson } from './project-files.js';
 import { collectArtifacts, STAGE_FALLBACK, STAGE_IMPL, type RunState } from './stages.js';
@@ -181,12 +181,13 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       }
     },
 
-    async inspect(gamePath, signal): Promise<Result<InspectResult>> {
+    async inspect(gamePath, signal, targetLang): Promise<Result<InspectResult>> {
       try {
         const { adapter: _adapter, ...r } = await inspectGame(deps, resolve(gamePath), signal ?? NEVER, {
           projectId: newUlid(),
           workDir: tmpdir(),
           reportUnsupported: true,
+          ...(targetLang ? { languages: { ...DEFAULT_LANGUAGES, target: targetLang } } : {}),
         });
         void _adapter;
         return { ok: true, value: r };

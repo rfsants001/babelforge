@@ -286,6 +286,33 @@ const SCENARIOS = [
     },
   },
   {
+    id: 'library-restore',
+    name: 'restaurar pela biblioteca com verificação de arquivos e backup',
+    async run(c, f) {
+      const base = snapshot(c.game);
+      const args = ['--game', c.gameWin];
+      const first = winRun(PATCHER_EXE, ['apply', '--manifest', toWin(join(INST.payload, 'manifest.json')),
+        '--payload', toWin(INST.payload), ...args], c.dir);
+      if (first.code !== 0) throw new Error(first.out);
+      const status = () => winRun(PATCHER_EXE, ['status', '--verify', ...args], c.dir);
+      const restore = () => winRun(PATCHER_EXE, ['uninstall', '--strict', '--patch-id', INST.patchId, ...args], c.dir);
+      check(status().out.includes('"integrity":"verified"'), 'o estado deveria estar verificado', f);
+      const file = join(c.game, ...INST.manifest.operations[0].path.split('/'));
+      const translation = readFileSync(file);
+      writeFileSync(file, 'externally changed test file');
+      const affected = snapshot(c.game);
+      const refused = restore();
+      check(refused.code === 20 && refused.out.includes('"code":"UPDATE_CONFLICT"'), 'a restauração deveria recusar a mudança', f);
+      check(status().out.includes('"integrity":"changed"'), 'o estado deveria indicar a mudança', f);
+      check(diffSnapshots(affected, snapshot(c.game)).length === 0, 'a recusa alterou arquivos ou backups', f);
+      writeFileSync(file, translation);
+      const restored = restore();
+      check(restored.code === 0, restored.out, f);
+      check(diffSnapshots(base, snapshot(c.game)).length === 0, 'a restauração pela biblioteca divergiu do original', f);
+      return 'verificação detectou alteração externa, preservou os backups e restaurou byte a byte';
+    },
+  },
+  {
     id: 'f',
     name: 'pasta não gravável (sem elevação) -> exit 40',
     async run(c, f) {

@@ -14,6 +14,9 @@ import type {
   SegmentStatus,
   SegmentCategory,
   TranslationPlan,
+  TranslationInstallState,
+  TranslationReport,
+  TranslationReportMatch,
   ExchangeDocument,
   ExchangeFormat,
   ExchangeSummary,
@@ -49,6 +52,7 @@ export interface EditorSegment {
   category?: SegmentCategory;
   scene?: string;
   previousSource?: string;
+  sourceHash?: string;
   suggestion?: string;
   history?: { target: string; at: string }[];
   issues?: ValidationIssue[];
@@ -103,12 +107,16 @@ export abstract class CoreService {
   abstract scan(): Promise<GameInstall[]>;
   abstract addFolder(path: string): Promise<GameInstall>;
   /** O que remover o jogo afetaria (projeto, patch instalado, job rodando). Não muda nada. */
+  abstract translationStatus(gameId: string, verify?: boolean): Promise<TranslationInstallState>;
+  abstract updateInstalledTranslation(gameId: string, patchId: string): Promise<TranslationInstallState>;
+  abstract restoreInstalledTranslation(gameId: string, patchId: string): Promise<TranslationInstallState>;
+  abstract locateReport(report: TranslationReport): Promise<TranslationReportMatch>;
   abstract removeGamePreview(gameId: string): Promise<GameRemovalInfo>;
   /** Tira o jogo da biblioteca; a pasta do jogo nunca é tocada. `deleteProject` apaga as traduções do app. */
   abstract removeGame(gameId: string, deleteProject?: boolean): Promise<{ projectDeleted: boolean; canRestore: boolean }>;
   /** Desfaz uma remoção sem `deleteProject` (mesma sessão do app). */
   abstract restoreGame(gameId: string): Promise<GameInstall>;
-  abstract inspect(gameId: string): Promise<CompatibilityReport>;
+  abstract inspect(gameId: string, targetLang?: string): Promise<CompatibilityReport>;
   abstract openProject(projectId: string): Promise<ProjectManifest>;
   abstract createProject(req: NewProject): Promise<ProjectManifest>;
   abstract exportProject(projectId: string, outputDir: string, format: ExchangeFormat): Promise<{ path: string }>;

@@ -5,11 +5,13 @@ import { Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { GameRemoval } from '../ui/game-removal';
 import { HomeIntro } from '../ui/home-intro';
+import { InstalledTranslation } from './installed-translation';
+import { TranslationReportImport } from './translation-report-import';
 import { StateView } from '../ui/state-view';
 
 @Component({
   selector: 'bf-library',
-  imports: [HomeIntro, StateView, GameRemoval],
+  imports: [HomeIntro, StateView, GameRemoval, InstalledTranslation, TranslationReportImport],
   styleUrl: './library.css',
   template: `
     @if (home()) {
@@ -30,6 +32,7 @@ import { StateView } from '../ui/state-view';
     }
 
     <div class="work-area library-body">
+      @if (!home()) { <bf-translation-report-import /> }
       @if (adding()) {
         <form id="folder-form" class="panel library-folder" (submit)="$event.preventDefault(); add()">
           <label for="folder-path">{{ i18n.t('library.pathLabel') }}</label>
@@ -108,6 +111,7 @@ import { StateView } from '../ui/state-view';
             <div class="game-actions">
               <button type="button" class="btn" (click)="open(g)">{{ i18n.t('library.openReport') }}</button>
             </div>
+            @if (!home()) { <bf-installed-translation [game]="g" /> }
           </li>
         }
       </ul>

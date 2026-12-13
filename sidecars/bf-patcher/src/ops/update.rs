@@ -8,7 +8,7 @@ pub(super) fn update_dir(sp: &StatePaths) -> PathBuf {
     sp.backup.join("update")
 }
 
-fn plain_file(path: &Path) -> Result<(), Error> {
+pub(super) fn plain_file(path: &Path) -> Result<(), Error> {
     let md = fs::symlink_metadata(path).map_err(|e| ioe(path, e))?;
     if !md.is_file() || md.file_type().is_symlink() {
         return Err(Error::invalid(
@@ -48,7 +48,7 @@ pub(super) fn lock_install(sp: &StatePaths) -> Result<File, Error> {
     Ok(file)
 }
 
-struct PriorFile {
+pub(super) struct PriorFile {
     file: ReceiptFile,
     original: Option<PathBuf>,
 }
@@ -66,15 +66,25 @@ fn load_installed(
             "The installed receipt does not match this project",
         ));
     }
+    let prior = verify_receipt_files(root, sp, &receipt, false)?;
+    Ok((receipt, prior))
+}
+
+/// Hash both sides before changing an installed translation. Strict uninstall also permits
+/// already-restored files so the operation can be retried after an interruption.
+pub(super) fn verify_receipt_files(
+    root: &Root,
+    sp: &StatePaths,
+    receipt: &Receipt,
+    allow_restored: bool,
+) -> Result<HashMap<String, PriorFile>, Error> {
     let mut prior = HashMap::new();
     let mut backup_names = HashSet::new();
     for file in &receipt.files {
         let target = root.resolve_target(&file.path)?.path;
-        if sha256_if_exists(&target)
-            .map_err(|e| ioe(&target, e))?
-            .as_deref()
-            != Some(&file.after)
-        {
+        let current = sha256_if_exists(&target).map_err(|e| ioe(&target, e))?;
+        let already_restored = allow_restored && (current.is_none() || current == file.before);
+        if current.as_deref() != Some(&file.after) && !already_restored {
             return Err(Error::invalid(
                 "UPDATE_CONFLICT",
                 format!("{} changed since installation", file.path),
@@ -115,7 +125,7 @@ fn load_installed(
             ));
         }
     }
-    Ok((receipt, prior))
+    Ok(prior)
 }
 
 fn update_plan(

@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { InstalledPatchFilesSchema, SafeRelativePathSchema } from '@babelforge/contracts';
 
 export type OriginalFile = (path: string) => Promise<string | null>;
+type InstalledBaseline = OriginalFile & { readonly paths: readonly string[] };
 
 const sha = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -26,7 +27,7 @@ async function fileInside(root: string, path: string): Promise<string | null> {
 }
 
 /** Uses verified originals when this project's previous patch is still installed. */
-export async function installedPatchBaseline(installDir: string, patchId: string): Promise<OriginalFile | undefined> {
+export async function installedPatchBaseline(installDir: string, patchId: string): Promise<InstalledBaseline | undefined> {
   if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(patchId)) throw new Error('Invalid installed patch id');
   const root = await realpath(installDir);
   const receipt = await fileInside(root, '.babelforge/receipts/' + patchId + '/install-receipt.json');
@@ -36,7 +37,7 @@ export async function installedPatchBaseline(installDir: string, patchId: string
   const files = new Map(parsed.files.map(file => [file.path.toLowerCase(), file]));
   if (files.size !== parsed.files.length) throw new Error('Duplicate paths in installed patch receipt');
 
-  return async (path) => {
+  const originalFile: OriginalFile = async (path) => {
     const current = await fileInside(root, path);
     const record = files.get(path.toLowerCase());
     if (!record) return current;
@@ -50,6 +51,7 @@ export async function installedPatchBaseline(installDir: string, patchId: string
     }
     return backup;
   };
+  return Object.assign(originalFile, { paths: parsed.files.map((file) => file.path) });
 }
 
 async function readHash(path: string | null): Promise<string | undefined> {

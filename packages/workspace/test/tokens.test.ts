@@ -55,7 +55,12 @@ describe('extractProtectedTokens (default)', () => {
 
   it('unknown/unregistered profiles fall back to default', () => {
     expect(extractProtectedTokens('{x}', 'rpgmaker')).toEqual(['{x}']);
-    expect(getTokenProfile('renpy').name).toBe('default');
+    expect(getTokenProfile('unknown').name).toBe('default');
+  });
+
+  it('protects Ren’Py field access, formatting and escaped delimiters', () => {
+    expect(extractProtectedTokens('Hello [player.name!q], [score:.2f] [[ {b}text{/b}', 'renpy'))
+      .toEqual(['[player.name!q]', '[score:.2f]', '[[', '{b}', '{/b}']);
   });
 
   it('registry is extensible', () => {

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,6 +107,23 @@ test('glossário com aprovação humana, revisão por IA e sugestão aplicada no
   await expect(page.getByRole('button', { name: 'Aceitar todas' })).toHaveCount(0);
   await expect(saved).toContainText('writ');
 
+  // Termos de outro projeto entram só após a prévia. A exportação usa o download nativo.
+  await page.getByText('Importar glossário CSV', { exact: true }).click();
+  await page.getByLabel('Arquivo com colunas termo e tradução').setInputFiles({
+    name: 'glossario.csv', mimeType: 'text/csv', buffer: Buffer.from('termo;tradução\nVelmora;Velmória\nWaystone;Marco de viagem'),
+  });
+  await expect(page.getByText('Novos termos (1) · Já existentes ou repetidos (1)')).toBeVisible();
+  await expect(saved.locator('ul.entries').last()).not.toContainText('Marco de viagem');
+  await page.getByRole('button', { name: 'Importar novos termos' }).click();
+  await expect(saved).toContainText('Marco de viagem');
+
+  const csvPath = join(scratch, 'exported-glossary.csv');
+  await app.evaluate(({ BrowserWindow }, output) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.session.once('will-download', (_event, item) => item.setSavePath(output));
+  }, csvPath);
+  await page.getByRole('button', { name: 'Exportar CSV' }).click();
+  await expect.poll(() => readFile(csvPath, 'utf8').catch(() => '')).toContain('"Waystone","Marco de viagem"');
+
   // Revisão: liga o revisor e o guia de estilo no projeto e traduz.
   await page.getByRole('link', { name: /Projeto/ }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Projeto e progresso' })).toBeVisible();
@@ -129,6 +146,26 @@ test('glossário com aprovação humana, revisão por IA e sugestão aplicada no
   await expect(note).toHaveCount(0);
   await page.getByLabel('Filtrar por status').selectOption('all');
   await expect(page.getByRole('table', { name: 'Editor' })).toContainText('(revisado)');
+
+  // Export an editor report with an exact segment ID, then open it from the Library.
+  const row = page.locator('[data-segment="' + FLAGGED + '"]');
+  await row.getByRole('button', { name: 'Relatar problema' }).click();
+  await row.getByLabel('O que aconteceu e em qual tela?').fill('O texto ficou cortado na primeira fala.');
+  const reportPath = join(scratch, 'translation.bfreport');
+  await app.evaluate(({ BrowserWindow }, output) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.session.once('will-download', (_event, item) => item.setSavePath(output));
+  }, reportPath);
+  await row.getByRole('button', { name: 'Salvar relato' }).click();
+  await expect.poll(() => readFile(reportPath, 'utf8').catch(() => '')).toContain(FLAGGED);
+  const report = JSON.parse(await readFile(reportPath, 'utf8')) as { sourceHash?: string };
+  expect(report.sourceHash).toMatch(/^[a-f0-9]{64}$/u);
+
+  await page.getByRole('link', { name: 'Biblioteca', exact: true }).first().click();
+  await page.getByText('Abrir relato de tradução', { exact: true }).click();
+  await page.getByLabel('Arquivo de relato (.bfreport)').setInputFiles(reportPath);
+  await expect(page.getByRole('region', { name: /Relato de tradução/ })).toContainText('O texto ficou cortado na primeira fala.');
+  await expect(page.locator('[data-segment]')).toHaveCount(1);
+  await expect(page.locator('[data-segment]')).toHaveAttribute('data-segment', FLAGGED);
 
   expect(consoleErrors).toEqual([]);
 });

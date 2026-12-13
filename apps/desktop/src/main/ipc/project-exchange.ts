@@ -37,12 +37,14 @@ const xml = (value: string): string => {
     ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;', '\r': '&#13;' })[char]!);
 };
 
-function inline(value: string, profile: Segment['tokenProfile']): string {
-  let cursor = 0, id = 0;
+function inline(value: string, profile: Segment['tokenProfile'], identify: (literal: string) => number | undefined): string {
+  let cursor = 0;
   let result = '';
   for (const token of protectedTokenRanges(value, profile)) {
+    const literal = value.slice(token.start, token.end);
+    const id = identify(literal);
     result += xml(value.slice(cursor, token.start));
-    result += '<ph id="' + (++id) + '" equiv="' + xml(value.slice(token.start, token.end)) + '"/>';
+    result += id === undefined ? xml(literal) : '<ph id="' + id + '" equiv="' + xml(literal) + '"/>';
     cursor = token.end;
   }
   return result + xml(value.slice(cursor));
@@ -55,8 +57,19 @@ function xliff(document: ExchangeDocument, segments: ReadonlyMap<string, Segment
     '<file id="translations" bf:build="' + document.build + '" bf:adapter="' + xml(document.adapterId) + '">'];
   for (const [i, item] of document.entries.entries()) {
     const source = segments.get(item.id)!;
-    lines.push('<unit id="u' + i + '" name="' + xml(item.id) + '" bf:hash="' + item.sourceHash + '"><segment><source>'
-      + inline(source.source, source.tokenProfile) + '</source><target>' + inline(item.target, source.tokenProfile) + '</target></segment></unit>');
+    const ids = new Map<string, number[]>();
+    let id = 0;
+    const original = inline(source.source, source.tokenProfile, (literal) => {
+      const next = ++id;
+      const occurrences = ids.get(literal) ?? [];
+      occurrences.push(next);
+      ids.set(literal, occurrences);
+      return next;
+    });
+    const translated = inline(item.target, source.tokenProfile, (literal) => ids.get(literal)?.shift());
+    lines.push('<unit id="u' + i + '" name="' + xml(item.id) + '" bf:hash="' + item.sourceHash
+      + '" canResegment="no" xml:space="preserve"><segment><source>' + original
+      + '</source><target>' + translated + '</target></segment></unit>');
   }
   lines.push('</file>', '</xliff>');
   return lines.join('\n');

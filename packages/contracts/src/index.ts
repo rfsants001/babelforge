@@ -12,3 +12,4 @@ export * from './patch.js';
 export * from './ipc.js';
 export * from './events.js';
 export * from './exchange.js';
+export * from './library-translation.js';

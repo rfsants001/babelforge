@@ -11,7 +11,7 @@ use crate::error::{Error, Mismatch};
 use crate::events::Events;
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::fault::Point;
-use crate::hash::{sha256_file, sha256_if_exists};
+use crate::hash::{sha256_bytes, sha256_file, sha256_if_exists};
 use crate::journal::{self, now_rfc3339, Entry, Journal, Receipt, ReceiptFile};
 use crate::manifest::{is_ulid, Manifest, OpKind, Operation};
 use crate::pathguard::{display, ensure_private_dir, is_private_dir, Root, STATE_DIR, TMP_SUFFIX};
@@ -808,7 +808,12 @@ fn rollback_with(game: &Path, id: &str, ev: &mut Events, opts: &ApplyOptions) ->
 // ---------------------------------------------------------------- uninstall
 
 pub fn uninstall(game: &Path, id: &str, ev: &mut Events) -> Result<(), Error> {
-    uninstall_with(game, id, ev, &ApplyOptions::default())
+    uninstall_with(game, id, ev, &ApplyOptions::default(), false)
+}
+
+/// Restore only after checking every recorded game file and backup.
+pub fn uninstall_strict(game: &Path, id: &str, ev: &mut Events) -> Result<(), Error> {
+    uninstall_with(game, id, ev, &ApplyOptions::default(), true)
 }
 
 /// `uninstall` with a fault plan (tests only; the public entry point never injects).
@@ -819,7 +824,7 @@ pub fn uninstall_with_faults(
     ev: &mut Events,
     opts: &ApplyOptions,
 ) -> Result<(), Error> {
-    uninstall_with(game, id, ev, opts)
+    uninstall_with(game, id, ev, opts, false)
 }
 
 fn uninstall_with(
@@ -827,6 +832,7 @@ fn uninstall_with(
     id: &str,
     ev: &mut Events,
     opts: &ApplyOptions,
+    strict: bool,
 ) -> Result<(), Error> {
     check_patch_id(id)?;
     let root = Root::open(game)?;
@@ -849,6 +855,7 @@ fn uninstall_with(
             "Finish or roll back the interrupted update first",
         ));
     }
+    if strict { update::plain_file(&sp.receipt)?; }
     let receipt = Receipt::load(&sp.receipt)?;
     if receipt.patch_id != id {
         return Err(Error::invalid(
@@ -856,6 +863,7 @@ fn uninstall_with(
             "receipt patchId does not match",
         ));
     }
+    if strict { update::verify_receipt_files(&root, &sp, &receipt, true)?; }
     let mut errors = Vec::new();
     let mut skipped = Vec::new();
     let (mut restored, mut removed) = (0usize, 0usize);
@@ -902,6 +910,9 @@ fn uninstall_with(
     for s in &skipped {
         ev.emit(json!({"event":"warning","code":"SKIPPED_MODIFIED","detail":s}));
     }
+    if strict && !skipped.is_empty() {
+        errors.push("Files changed during restoration; originals remain backed up".into());
+    }
     if !errors.is_empty() {
         // Receipt and backup are kept: rerunning uninstall is safe (already restored files
         // are recognised by hash and skipped).
@@ -940,25 +951,59 @@ fn list_ulid_dirs(p: &Path) -> Result<Vec<String>, Error> {
 }
 
 pub fn status(game: &Path, ev: &mut Events) -> Result<(), Error> {
+    status_with_integrity(game, ev, false)
+}
+
+pub fn status_with_integrity(game: &Path, ev: &mut Events, verify: bool) -> Result<(), Error> {
     let root = Root::open(game)?;
     guard_state(&root)?;
     let base = state_paths(&root, "x");
     let mut installed = Vec::new();
     for id in list_ulid_dirs(&base.receipts_base)? {
         let sp = state_paths(&root, &id);
-        installed.push(match Receipt::load(&sp.receipt) {
-            Ok(r) => {
-                json!({"patchId":id,"name":r.name,"version":r.version,"gameTitle":r.game_title,
-                "installedAt":r.installed_at,"files":r.files.len()})
+        let receipt = (|| {
+            if !is_private_dir(&sp.receipt_dir)? {
+                return Err(Error::invalid("NO_RECEIPT", "Missing receipt directory"));
             }
+            update::plain_file(&sp.receipt)?;
+            Receipt::load(&sp.receipt)
+        })();
+        installed.push(match receipt {
+            Ok(r) if r.patch_id == id => {
+                let mut files: Vec<_> = r.files.iter().map(|file| (&file.path, &file.after)).collect();
+                files.sort_unstable();
+                let fingerprint = sha256_bytes(json!(files).to_string().as_bytes());
+                let mut item = json!({"patchId":id,"name":r.name,"version":r.version,"gameTitle":r.game_title,
+                    "installedAt":r.installed_at,"files":r.files.len(),"revision":fingerprint});
+                if verify {
+                    let checked = (|| {
+                        update::plain_file(&sp.journal)?;
+                        if !journal::read(&sp.journal)?.contains(&Entry::Committed)
+                            || is_private_dir(&update::update_dir(&sp))?
+                        {
+                            return Err(Error::invalid("UPDATE_PENDING", "Recovery is required"));
+                        }
+                        update::verify_receipt_files(&root, &sp, &r, false)
+                    })();
+                    item["integrity"] = json!(match checked {
+                        Ok(_) => "verified",
+                        Err(e) if e.code() == "UPDATE_CONFLICT" => "changed",
+                        Err(_) => "unavailable",
+                    });
+                }
+                item
+            }
+            Ok(_) => json!({"patchId":id,"error":"Receipt patchId does not match"}),
             Err(e) => json!({"patchId":id,"error":e.message()}),
         });
     }
     let mut pending = Vec::new();
     for id in list_ulid_dirs(&base.backup_base)? {
         let sp = state_paths(&root, &id);
-        let entries = journal::read(&sp.journal).unwrap_or_default();
-        if !entries.contains(&Entry::Committed) || is_private_dir(&update::update_dir(&sp))? {
+        let committed = is_private_dir(&sp.backup)?
+            && update::plain_file(&sp.journal).is_ok()
+            && journal::read(&sp.journal).is_ok_and(|entries| entries.contains(&Entry::Committed));
+        if !committed || is_private_dir(&update::update_dir(&sp))? {
             pending.push(
                 json!({"patchId":id,"state":"interrupted","hint":"run `bf-patcher rollback`"}),
             );

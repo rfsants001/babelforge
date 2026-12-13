@@ -1,4 +1,4 @@
-import type { TranslationPlan } from '@babelforge/contracts';
+import type { TranslationInstallState, TranslationPlan, TranslationReport, TranslationReportMatch } from '@babelforge/contracts';
 import { Injectable } from '@angular/core';
 import type { AiSettingsView, BfError, CompatibilityReport, GameInstall, GameRemovalInfo, PipelineEvent, ProjectManifest, ProviderStatus, ValidationIssue } from '@babelforge/contracts';
 import { BfFailure, CoreService, type AiSettingsUpdate, type EditorSegment, type GlossaryEntry, type GlossaryState, type ProjectSettings, type NewProject, type SegmentQuery, type SegmentsPage } from './core.service';
@@ -73,6 +73,32 @@ export class MockCoreService extends CoreService {
     await this.enter('addFolder');
     return { id: 'manual:abc', store: 'manual', title: 'Manual game', installDir: path, executables: [], detectedAt: NOW };
   }
+  installedTranslations: TranslationInstallState = { installed: [], recoveryRequired: false, busy: false };
+  async translationStatus(): Promise<TranslationInstallState> {
+    await this.enter('translationStatus');
+    return this.installedTranslations;
+  }
+  async updateInstalledTranslation(): Promise<TranslationInstallState> {
+    await this.enter('updateInstalledTranslation');
+    return this.installedTranslations;
+  }
+  async restoreInstalledTranslation(_gameId: string, patchId: string): Promise<TranslationInstallState> {
+    await this.enter('restoreInstalledTranslation');
+    this.installedTranslations = { ...this.installedTranslations,
+      installed: this.installedTranslations.installed.filter((item) => item.patchId !== patchId) };
+    return this.installedTranslations;
+  }
+  async locateReport(report: TranslationReport): Promise<TranslationReportMatch> {
+    await this.enter('locateReport');
+    return {
+      project: await this.openProject(report.patchId),
+      game: MOCK_GAMES[0]!,
+      match: report.segmentId ? 'exact' : 'not-found',
+      ...(report.segmentId ? { segmentId: report.segmentId } : {}),
+      ...(report.query ? { query: report.query } : {}),
+    };
+  }
+
   async removeGamePreview(gameId: string): Promise<GameRemovalInfo> {
     await this.enter('removeGamePreview');
     const game = MOCK_GAMES.find((g) => g.id === gameId);

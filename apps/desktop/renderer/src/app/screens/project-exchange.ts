@@ -7,12 +7,20 @@ import { I18nService } from '../i18n.service';
 const XLIFF = 'urn:oasis:names:tc:xliff:document:2.0';
 const BABELFORGE = 'urn:babelforge:exchange:1';
 
-function unitText(target: Element): string {
+function unitText(target: Element, original: Element | undefined): string {
+  const equivalents = new Map(original
+    ? [...original.getElementsByTagNameNS(XLIFF, 'ph')].map((item) => [item.getAttribute('id'), item.getAttribute('equiv')])
+    : []);
   let result = '';
   for (const child of target.childNodes) {
     if (child.nodeType === Node.TEXT_NODE || child.nodeType === Node.CDATA_SECTION_NODE) result += child.textContent ?? '';
-    else if (child instanceof Element && child.namespaceURI === XLIFF && child.localName === 'ph' && child.hasAttribute('equiv')) {
-      result += child.getAttribute('equiv');
+    else if (child instanceof Element && child.namespaceURI === XLIFF && child.localName === 'ph') {
+      const fromSource = equivalents.get(child.getAttribute('id'));
+      const fromTarget = child.getAttribute('equiv');
+      if (fromSource && fromTarget && fromSource !== fromTarget) throw new Error('XLIFF placeholder changed');
+      const literal = fromSource ?? fromTarget;
+      if (!literal) throw new Error('missing XLIFF placeholder equivalent');
+      result += literal;
     } else throw new Error('unsupported XLIFF content');
   }
   return result;
@@ -31,7 +39,8 @@ export async function parseExchange(content: string): Promise<ExchangeDocument> 
   const entries = [...file.getElementsByTagNameNS(XLIFF, 'unit')].flatMap((unit) => {
     const target = unit.getElementsByTagNameNS(XLIFF, 'target')[0];
     if (!target) return [];
-    const text = unitText(target);
+    const original = unit.getElementsByTagNameNS(XLIFF, 'source')[0];
+    const text = unitText(target, original);
     return text ? [{ id: unit.getAttribute('name'), sourceHash: unit.getAttributeNS(BABELFORGE, 'hash'), reviewed: false, target: text }] : [];
   });
   return ExchangeDocumentSchema.parse({

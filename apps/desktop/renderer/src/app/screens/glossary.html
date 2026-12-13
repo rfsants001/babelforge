@@ -71,7 +71,38 @@
       </section>
       <section class="panel" aria-labelledby="glossary-saved">
         <h2 id="glossary-saved">{{ i18n.t('glossary.saved') }}</h2>
-        <button #add type="button" class="btn" [disabled]="busy()" (click)="begin('add', add)">{{ i18n.t('glossary.add') }}</button>
+        <div class="actions">
+          <button #add type="button" class="btn" [disabled]="busy()" (click)="begin('add', add)">{{ i18n.t('glossary.add') }}</button>
+          <button type="button" class="btn" (click)="downloadCsv()">{{ i18n.t('glossary.csv.export') }}</button>
+        </div>
+        <details class="glossary-exchange">
+          <summary>{{ i18n.t('glossary.csv.import') }}</summary>
+          <div class="field">
+            <label for="glossary-csv">{{ i18n.t('glossary.csv.select') }}</label>
+            <input id="glossary-csv" type="file" accept=".csv,text/csv"
+                   [disabled]="busy() || csvReading()" (change)="loadCsv(project.id, $event)" />
+          </div>
+          @if (csvReading()) { <p role="status">{{ i18n.t('state.loading') }}</p> }
+          @if (csvError(); as error) {
+            <p role="alert">{{ i18n.t(error === 'size' ? 'glossary.csv.large' : error === 'format' ? 'glossary.csv.invalid' : 'glossary.csv.invalidRow', { row: error }) }}</p>
+          }
+          @if (csvPreview(); as preview) {
+            <p role="status">{{ i18n.t('glossary.csv.preview', { added: preview.additions.length, skipped: preview.skipped }) }}</p>
+            @if (preview.additions.length) {
+              <ul class="entries" [attr.aria-label]="i18n.t('glossary.csv.examples')">
+                @for (entry of preview.additions.slice(0, 5); track entry.term) {
+                  <li><span><strong>{{ entry.term }}</strong> — {{ entry.translation ?? i18n.t('glossary.keep') }}</span></li>
+                }
+              </ul>
+            }
+            @if (preview.overLimit) { <p role="alert">{{ i18n.t('glossary.csv.limit') }}</p> }
+            <div class="actions">
+              <button type="button" class="btn primary" [disabled]="busy() || preview.overLimit || !preview.additions.length"
+                      (click)="importCsv(project.id)">{{ i18n.t('glossary.csv.confirm') }}</button>
+              <button type="button" class="btn" (click)="dismissCsv()">{{ i18n.t('project.cancel') }}</button>
+            </div>
+          }
+        </details>
         @if (edit()?.mode === 'add' && edit(); as form) {
           <bf-glossary-form [entry]="form.entry" [duplicate]="fieldError()" [busy]="busy()"
                             (saveEntry)="save(project.id, $event)" (dismiss)="finish()" />

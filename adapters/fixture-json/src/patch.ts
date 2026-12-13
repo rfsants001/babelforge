@@ -1,6 +1,6 @@
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { listFiles, sourceHash } from '@babelforge/adapter-kit';
+import { installedPatchBaseline, listFiles, sourceHash } from '@babelforge/adapter-kit';
 import type {
   AdapterContext, ApplyResult, BuildResult, Segment, ValidationIssue, VerifyResult,
 } from '@babelforge/contracts';
@@ -37,7 +37,8 @@ const pointerOf = (segmentId: string): string => segmentId.slice(segmentId.index
 export async function applySegments(ctx: AdapterContext, segments: Segment[]): Promise<ApplyResult> {
   const root = ctx.game.installDir;
   const sig = await requireSignature(root);
-  const current = new Map((await extractFromRoot(root, sig)).map((s) => [s.id, s]));
+  const original = ctx.project.id ? await installedPatchBaseline(root, ctx.project.id) : undefined;
+  const current = new Map((await extractFromRoot(root, sig, original)).map((s) => [s.id, s]));
   const todo = segments.filter(isApplicable);
 
   const mismatched = todo.filter((s) => {
@@ -66,7 +67,9 @@ export async function applySegments(ctx: AdapterContext, segments: Segment[]): P
     const group = byFile.get(id);
     if (!group) continue;
     const rel = textPath(sig, id);
-    const raw = await readFile(join(root, rel), 'utf8');
+    const path = original ? await original(rel) : join(root, rel);
+    if (!path) throw new AdapterError('SOURCE_HASH_MISMATCH', 'Original text file is missing: ' + rel);
+    const raw = await readFile(path, 'utf8');
     const data: unknown = JSON.parse(raw.startsWith('﻿') ? raw.slice(1) : raw);
     for (const s of group) setAtPointer(data, pointerOf(s.id), s.target);
     const out = join(appliedDir, rel);

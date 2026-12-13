@@ -91,12 +91,15 @@ export function extractFromData(
 }
 
 /** Extracts every segment under `root` (the game install or a build dir). Missing files are skipped. */
-export async function extractFromRoot(root: string, sig: Signature): Promise<ExtractedSegment[]> {
+export async function extractFromRoot(root: string, sig: Signature, original?: (path: string) => Promise<string | null>): Promise<ExtractedSegment[]> {
   const out: ExtractedSegment[] = [];
   for (const id of TEXT_FILES) {
     let raw: string;
     try {
-      raw = await readFile(join(root, textPath(sig, id)), 'utf8');
+      const rel = textPath(sig, id);
+      const path = original ? await original(rel) : join(root, rel);
+      if (!path) continue;
+      raw = await readFile(path, 'utf8');
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
       throw e;

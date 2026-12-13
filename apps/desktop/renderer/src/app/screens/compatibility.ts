@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { Evidence } from '@babelforge/contracts';
-import { TRANSLATION_TARGETS, Workbench } from '../core/workbench.service';
+import { TRANSLATION_TARGETS, type TranslationTarget, Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { GameRemoval } from '../ui/game-removal';
 import { StateView } from '../ui/state-view';
@@ -18,6 +18,18 @@ export class Compatibility {
   private readonly router = inject(Router);
 
   protected readonly targetLanguages = TRANSLATION_TARGETS;
+  protected readonly renpy = signal(false);
+  protected readonly renpyTarget = signal<TranslationTarget>('pt-BR');
+
+  protected chooseRenpyLanguage(value: string): void {
+    const game = this.wb.selected();
+    const target = this.targetLanguages.find((language) => language === value);
+    if (!game || !target) return;
+    this.renpy.set(true);
+    this.renpyTarget.set(target);
+    void this.wb.inspect(game, target);
+  }
+
   protected readonly copied = signal(false);
   protected readonly diagnostic = computed(() => {
     const { phase, data, error } = this.wb.report();
@@ -32,6 +44,7 @@ export class Compatibility {
       supportLevel: data.level,
       estimatedSegments: data.estimatedSegments,
       blockers: [...new Set(data.blockers.map(({ code }) => code))],
+      formats: data.formatCoverage,
       coverage: data.textCoverage?.map(({ kind, status, segments }) => ({ kind, status, segments })),
     }, null, 2);
   });

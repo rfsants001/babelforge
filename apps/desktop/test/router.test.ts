@@ -5,6 +5,10 @@ import { UnknownChannelError, createRouter } from '../src/main/ipc/router.js';
 
 const validRequests: Record<string, unknown> = {
   'library.scan': {},
+  'library.translationStatus': { gameId: 'steam:1000001', verify: true },
+  'library.updateTranslation': { gameId: 'steam:1000001', patchId: '01JZ0000000000000000000000' },
+  'library.restoreTranslation': { gameId: 'steam:1000001', patchId: '01JZ0000000000000000000000' },
+  'report.locate': { patchId: '01JZ0000000000000000000000', query: 'A test line' },
   'library.addManual': { path: '/x/y' },
   'library.removePreview': { gameId: 'steam:1000001' },
   'library.remove': { gameId: 'steam:1000001', deleteProject: false },

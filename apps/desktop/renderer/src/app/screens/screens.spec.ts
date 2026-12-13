@@ -14,10 +14,10 @@ it('preserves XLIFF inline placeholders when loading an external review', async 
   const xml = [
     '<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" xmlns:bf="urn:babelforge:exchange:1" version="2.1" srcLang="en" trgLang="pt-BR">',
     '<file id="review" bf:build="' + hash + '" bf:adapter="fixture-json">',
-    '<unit id="u1" name="ui:welcome" bf:hash="' + hash + '"><segment><source>Hello</source>',
-    '<target>Olá, <ph id="1" equiv="{player}"/></target></segment></unit></file></xliff>',
+    '<unit id="u1" name="ui:welcome" bf:hash="' + hash + '"><segment><source>Hello <ph id="1" equiv="{player}"/> at <ph id="2" equiv="{place}"/></source>',
+    '<target>Em <ph id="2"/>, olá <ph id="1"/></target></segment></unit></file></xliff>',
   ].join('');
-  expect((await parseExchange(xml)).entries).toEqual([{ id: 'ui:welcome', sourceHash: hash, reviewed: false, target: 'Olá, {player}' }]);
+  expect((await parseExchange(xml)).entries).toEqual([{ id: 'ui:welcome', sourceHash: hash, reviewed: false, target: 'Em {place}, olá {player}' }]);
 });
 
 async function setup(url: string) {
@@ -358,6 +358,24 @@ describe('Projeto e progresso', () => {
 });
 
 describe('Glossário', () => {
+  it('previews a CSV import and keeps existing terminology', async () => {
+    const { el, core, harness } = await toProject();
+    core.glossary = [{ term: 'Velmora', translation: 'Velmora', kind: 'place', caseSensitive: false }];
+    await harness.navigateByUrl('/glossary');
+    await settle(harness);
+    const input = el().querySelector<HTMLInputElement>('#glossary-csv')!;
+    input.closest('details')!.open = true;
+    const csv = 'termo;tradução\nVELMORA;Velmória\nwrit;salvo-conduto\nWrit;permissão';
+    Object.defineProperty(input, 'files', { value: [{ size: csv.length, text: async () => csv }] });
+    input.dispatchEvent(new Event('change'));
+    await settle(harness);
+    expect(el().textContent).toContain('Novos termos (1) · Já existentes ou repetidos (2)');
+    expect(core.calls).not.toContain('saveGlossary');
+    button(el(), 'Importar novos termos').click();
+    await settle(harness);
+    expect(core.glossary).toMatchObject([{ term: 'Velmora', translation: 'Velmora' }, { term: 'writ', translation: 'salvo-conduto' }]);
+  });
+
   it('adds only selected suggestions after approval', async () => {
     const { el, core, harness } = await toProject();
     await harness.navigateByUrl('/glossary');
@@ -395,7 +413,98 @@ describe('Glossário', () => {
   });
 });
 
+describe('Traduções instaladas', () => {
+  it('requires confirmation before restoring from the library', async () => {
+    const { el, core, harness } = await setup('/library');
+    core.installedTranslations = {
+      installed: [{ patchId: '01JZ0000000000000000000000', name: 'Fixture PT-BR', version: '1.0.0',
+        integrity: 'unchecked', canUpdate: true }],
+      recoveryRequired: false, busy: false,
+    };
+    const panel = el().querySelector<HTMLDetailsElement>('bf-installed-translation details')!;
+    panel.open = true;
+    panel.dispatchEvent(new Event('toggle'));
+    await settle(harness);
+    expect(panel.textContent).toContain('Fixture PT-BR');
+    const dialog = panel.parentElement!.querySelector<HTMLDialogElement>('dialog')!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new Event('close')); };
+    button(panel, 'Atualizar tradução').click();
+    await settle(harness);
+    expect(dialog.open).toBe(true);
+    expect(core.calls).not.toContain('updateInstalledTranslation');
+    button(dialog, 'Atualizar tradução').click();
+    await settle(harness);
+    expect(core.calls).toContain('updateInstalledTranslation');
+    expect(panel.textContent).toContain('Tradução atualizada.');
+
+    button(panel, 'Restaurar original').click();
+    await settle(harness);
+    expect(core.calls).not.toContain('restoreInstalledTranslation');
+    button(dialog, 'Restaurar original').click();
+    await settle(harness);
+    expect(core.calls).toContain('restoreInstalledTranslation');
+    expect(panel.textContent).toContain('Arquivos originais restaurados.');
+    expect(panel.textContent).toContain('Nenhuma tradução do Babelforge');
+  });
+
+  it('opens the exact reported row in the Editor from a report file', async () => {
+    const { el, harness } = await setup('/library');
+    const input = el().querySelector<HTMLInputElement>('bf-translation-report-import input')!;
+    input.closest('details')!.open = true;
+    const file = JSON.stringify({
+      version: 1, patchId: '01JZ0000000000000000000000', segmentId: 'seg-1', kind: 'clipping',
+      description: 'O texto ficou cortado na tela de opções.',
+    });
+    Object.defineProperty(input, 'files', { value: [{ size: file.length, text: async () => file }] });
+    input.dispatchEvent(new Event('change'));
+    await settle(harness);
+    expect(el().textContent).toContain('O texto ficou cortado na tela de opções.');
+    expect([...el().querySelectorAll('[data-segment]')].map((row) => row.getAttribute('data-segment'))).toEqual(['seg-1']);
+    button(el(), 'Fechar relato').click();
+    await settle(harness);
+    expect(el().querySelectorAll('[data-segment]')).toHaveLength(20);
+  });
+});
+
 describe('Editor', () => {
+  it('reviews an unchanged target and advances within the selected source file', async () => {
+    const { el, harness, wb } = await toProject();
+    const [first, second, third, fourth, ...other] = wb.segments();
+    const file = 'data/story/scene.json';
+    wb.segments.set([
+      { ...first!, file, status: 'translated', target: 'Boas-vindas, {player}!', issues: [] },
+      { ...second!, file, status: 'translated', target: 'Perdeu os tokens.', issues: [
+        { rule: 'protected-tokens', severity: 'error', segmentId: second!.id, message: 'Missing tokens' },
+      ] },
+      { ...third!, file, status: 'translated', target: 'O portão está <b>trancado</b>.', issues: [] },
+      { ...fourth!, file: 'data/ui/panel.json', status: 'translated', target: 'Não devíamos estar aqui.', issues: [] },
+      ...other,
+    ]);
+    await harness.navigateByUrl('/editor');
+    await settle(harness);
+    const status = el().querySelector<HTMLSelectElement>('select')!;
+    status.value = 'needs-review';
+    status.dispatchEvent(new Event('change'));
+    const scope = el().querySelector<HTMLSelectElement>('.editor-review-tools select')!;
+    scope.value = file;
+    scope.dispatchEvent(new Event('change'));
+    await settle(harness);
+    expect(el().querySelectorAll('.review-target')).toHaveLength(2);
+    expect(el().textContent).not.toContain('Perdeu os tokens.');
+    const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    button(el(), 'Próximo para revisar').click();
+    await nextFrame();
+    expect(document.activeElement?.closest('.seg-row')?.getAttribute('data-segment')).toBe(first!.id);
+    button(el(), 'Aprovar trecho').click();
+    await settle(harness);
+    await nextFrame();
+    expect(wb.segments().find((segment) => segment.id === first!.id))
+      .toMatchObject({ target: 'Boas-vindas, {player}!', status: 'reviewed' });
+    expect(wb.segments().find((segment) => segment.id === fourth!.id)?.status).toBe('translated');
+    expect(document.activeElement?.closest('.seg-row')?.getAttribute('data-segment')).toBe(third!.id);
+  });
+
   it('paginates the grid, filters by status and searches', async () => {
     const { el, harness, wb } = await toProject();
     await harness.navigateByUrl('/editor');

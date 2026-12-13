@@ -38,7 +38,7 @@ export const BfErrorCodeSchema = z.enum([
   'SOURCE_HASH_MISMATCH', 'WORKSPACE_MISSING', 'VALIDATION_FAILED',
   'PROVIDER_UNAVAILABLE', 'PROVIDER_TIMEOUT', 'PROVIDER_RATE_LIMIT', 'BUDGET_EXCEEDED',
   'BUILD_FAILED', 'VERIFY_FAILED', 'PATCH_TEST_FAILED', 'INSTALLER_FAILED',
-  'SIDECAR_FAILED', 'CANCELLED',
+  'SIDECAR_FAILED', 'CANCELLED', 'PATCH_CONFLICT', 'PATCH_RECOVERY_REQUIRED', 'GAME_FOLDER_WRITE_FAILED',
   // Model replied but violated the strict JSON protocol (bad JSON, missing/extra/duplicate ids).
   'PROVIDER_BAD_RESPONSE', 'TRANSLATION_INCOMPLETE',
   // Desktop/core: a job is already running for the project; path not approved via the folder dialog.

@@ -56,6 +56,9 @@ enum Command {
         game: PathBuf,
         #[arg(long = "patch-id")]
         patch_id: String,
+        /// Check every target and original backup before restoring
+        #[arg(long)]
+        strict: bool,
     },
     /// Undo an interrupted install from its journal (idempotent)
     Rollback {
@@ -68,6 +71,9 @@ enum Command {
     Status {
         #[arg(long)]
         game: PathBuf,
+        /// Verify the installed files and backed-up originals against the receipt
+        #[arg(long)]
+        verify: bool,
     },
 }
 
@@ -117,9 +123,12 @@ fn main() -> ExitCode {
                 ops::ApplyOptions::default(),
             )
         }
-        Command::Uninstall { game, patch_id } => ops::uninstall(&game, &patch_id, &mut ev),
+        Command::Uninstall { game, patch_id, strict } => {
+            let uninstall = if strict { ops::uninstall_strict } else { ops::uninstall };
+            uninstall(&game, &patch_id, &mut ev)
+        }
         Command::Rollback { game, patch_id } => ops::rollback(&game, &patch_id, &mut ev),
-        Command::Status { game } => ops::status(&game, &mut ev),
+        Command::Status { game, verify } => ops::status_with_integrity(&game, &mut ev, verify),
     };
     match res {
         Ok(()) => ExitCode::SUCCESS,

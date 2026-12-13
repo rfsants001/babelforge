@@ -1,7 +1,7 @@
-import { execFile } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { runPatcher, type PatcherRun } from './patcher.js';
 import { PatchBuilderError } from './errors.js';
 import { sha256 } from './fs-util.js';
 import { extractPatchPackage, readPatchPackage } from './package.js';
@@ -45,23 +45,6 @@ export async function assertVerified(v: unknown, patchFile: string): Promise<Pat
   return v;
 }
 
-interface Run {
-  code: number;
-  stdout: string;
-  stderr: string;
-}
-
-function runPatcher(bin: string, args: string[], timeout: number): Promise<Run> {
-  return new Promise((resolve, reject) => {
-    execFile(bin, args, { timeout, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
-      if (!err) return resolve({ code: 0, stdout, stderr });
-      const e = err as NodeJS.ErrnoException & { code?: number | string };
-      if (typeof e.code === 'number') return resolve({ code: e.code, stdout, stderr });
-      reject(new PatchBuilderError('SIDECAR_FAILED', `cannot run bf-patcher (${bin}): ${err.message}`));
-    });
-  });
-}
-
 /** Path -> sha256 (files) / null (directories), whole tree. */
 async function snapshot(root: string, rel = '', acc = new Map<string, string | null>()): Promise<Map<string, string | null>> {
   for (const e of await readdir(join(root, rel), { withFileTypes: true })) {
@@ -86,7 +69,7 @@ function diffSnapshots(a: Map<string, string | null>, b: Map<string, string | nu
   return problems;
 }
 
-function fail(step: string, run: Run): PatchBuilderError {
+function fail(step: string, run: PatcherRun): PatchBuilderError {
   const tail = (run.stdout.trim().split('\n').pop() ?? '') || run.stderr.trim();
   return new PatchBuilderError('PATCH_TEST_FAILED', `bf-patcher ${step} exited ${run.code}: ${tail}`);
 }

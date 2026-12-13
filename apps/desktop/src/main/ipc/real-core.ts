@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   CharacterSchema,
@@ -28,6 +29,7 @@ import { installedPatchBaseline, readAllSegments, writeSegments } from '@babelfo
 import { z } from 'zod';
 import { SettingsError, type AiSettings } from '../ai-settings.js';
 import type { EmitEvent } from './mock-core.js';
+import { applyVerifiedUpdate, readInstalledTranslations, restoreTranslation } from './installed-translation.js';
 import { exportProject, mergeExchange } from './project-exchange.js';
 import type { HandlerMap } from './router.js';
 
@@ -120,6 +122,7 @@ export class RealCore {
   private readonly running = new Map<string, RunningJob>();
   private readonly projectDirs = new Map<string, string>();
   private readonly creatingProjects = new Set<string>();
+  private readonly installActions = new Map<string, Promise<void>>();
   private readonly segCache = new Map<string, SegmentIndex>();
   private games: Map<string, GameInstall> | undefined;
   /** Jogos removidos nesta sessão sem apagar o projeto: permitem o "desfazer" (`library.restore`). */
@@ -171,6 +174,72 @@ export class RealCore {
         return game;
       }),
 
+    'library.translationStatus': (req) =>
+      this.guard('SIDECAR_FAILED', async () => this.translationStatus(await this.gameById(req.gameId), req.verify)),
+
+    'library.updateTranslation': (req) =>
+      this.guard('BUILD_FAILED', async () => {
+        const game = await this.gameById(req.gameId);
+        return this.changeInstalledTranslation(game, req.patchId, async (projectDir, root, bin) => {
+          const project = await this.readManifest(projectDir);
+          if (project.id !== req.patchId || project.gameId !== game.id) {
+            throw new CoreError('PATCH_CONFLICT', 'installed translation belongs to another project');
+          }
+          const inspected = InspectFileSchema.parse(await readJson(join(projectDir, '.babelforge', 'inspect.json'))).game;
+          if (await realpath(inspected.installDir) !== root) {
+            throw new CoreError('PATCH_CONFLICT', 'project belongs to another installation');
+          }
+          const scratch = await mkdtemp(join(tmpdir(), 'bf-library-patch-'));
+          try {
+            const built = await this.pipeline.run({ projectDir, from: 'validate', to: 'patch' });
+            if (!built.ok) throw new CoreError(built.error.code, built.error.message, built.error.hint);
+            const patchFile = built.value.artifacts.patchFile;
+            if (!patchFile || !(await PathGuard.isInside(join(projectDir, 'out'), patchFile))) {
+              throw new CoreError('BUILD_FAILED', 'patch package missing');
+            }
+            const snapshot = join(scratch, 'update.bfpatch');
+            await copyFile(patchFile, snapshot);
+            await applyVerifiedUpdate(bin, root, req.patchId, snapshot);
+          } finally {
+            this.segCache.delete(projectDir);
+            await rm(scratch, { recursive: true, force: true });
+          }
+        });
+      }),
+
+    'library.restoreTranslation': (req) =>
+      this.guard('SIDECAR_FAILED', async () => {
+        const game = await this.gameById(req.gameId);
+        return this.changeInstalledTranslation(game, req.patchId, (_projectDir, root, bin) =>
+          restoreTranslation(bin, root, req.patchId));
+      }),
+
+    'report.locate': (req) =>
+      this.guard('WORKSPACE_MISSING', async () => {
+        const dir = await this.projectDirOf(req.patchId);
+        const project = await this.readManifest(dir);
+        const game = await this.gameById(project.gameId);
+        const { segments } = await this.segmentIndex(dir);
+        const exact = req.segmentId && segments.find((segment) => segment.id === req.segmentId && segment.status !== 'orphaned');
+        if (exact) {
+          const match = req.sourceHash && req.sourceHash !== exact.sourceHash ? 'changed' as const : 'exact' as const;
+          return { project, game, match, segmentId: exact.id };
+        }
+        const query = req.query?.toLowerCase();
+        if (query) {
+          const found = segments.filter((segment) => segment.status !== 'orphaned' &&
+            [segment.source, segment.target].some((text) => text.toLowerCase().includes(query)));
+          const identical = found.filter((segment) => [segment.source, segment.target].some((text) => text.trim().toLowerCase() === query));
+          const candidates = identical.length ? identical : found;
+          if (candidates.length === 1) {
+            const match = req.segmentId ? 'changed' as const : 'exact' as const;
+            return { project, game, match, segmentId: candidates[0]!.id };
+          }
+          return { project, game, match: candidates.length ? 'ambiguous' as const : 'not-found' as const, query: req.query! };
+        }
+        return { project, game, match: 'not-found' as const };
+      }),
+
     'library.removePreview': (req) =>
       this.guard('GAME_NOT_FOUND', async () => this.removalInfo(await this.gameById(req.gameId))),
 
@@ -215,7 +284,7 @@ export class RealCore {
     'project.inspect': (req) =>
       this.guard('ENGINE_UNKNOWN', async () => {
         const game = await this.gameById(req.gameId);
-        const r = await this.pipeline.inspect(game.installDir);
+        const r = await this.pipeline.inspect(game.installDir, undefined, req.targetLang);
         if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
         return { ...r.value.report, gameId: game.id };
       }),
@@ -581,7 +650,7 @@ export class RealCore {
   /** Cancela jobs em andamento, espera terminarem e fecha o SQLite. */
   async dispose(): Promise<void> {
     for (const job of this.running.values()) job.ac.abort();
-    await Promise.allSettled([...this.running.values()].map((j) => j.done));
+    await Promise.allSettled([...this.running.values()].map((j) => j.done).concat([...this.installActions.values()]));
     this.runtime.close();
   }
 
@@ -656,6 +725,54 @@ export class RealCore {
 
   private projectDirOfGame(game: GameInstall): string {
     return join(this.projectsRoot, slug(game.id));
+  }
+
+  private patcherBin(): string {
+    return this.o.tools.patcherBin ?? this.o.tools.patcherExe;
+  }
+
+  private installKey(root: string): string {
+    return process.platform === 'win32' ? root.toLowerCase() : root;
+  }
+
+  private async translationStatus(game: GameInstall, verify: boolean) {
+    const root = await realpath(game.installDir);
+    const projectDir = this.projectDirOfGame(game);
+    const projectId = (await this.readManifest(projectDir).catch(() => undefined))?.id;
+    const state = await readInstalledTranslations(this.patcherBin(), root, projectId, verify);
+    const busy = this.installActions.has(this.installKey(root)) || this.creatingProjects.has(projectDir)
+      || [...this.running.values()].some((job) => job.projectDir === projectDir);
+    return { ...state, busy };
+  }
+
+  private async changeInstalledTranslation(
+    game: GameInstall,
+    patchId: string,
+    operation: (projectDir: string, root: string, bin: string) => Promise<void>,
+  ) {
+    const projectDir = this.projectDirOfGame(game);
+    const root = await realpath(game.installDir);
+    const key = this.installKey(root);
+    this.assertIdle(projectDir);
+    if (this.installActions.has(key)) throw new CoreError('JOB_ALREADY_RUNNING', 'install operation already running');
+    const bin = this.patcherBin();
+    this.creatingProjects.add(projectDir);
+    const pending = (async () => {
+      const current = await readInstalledTranslations(bin, root);
+      if (current.recoveryRequired) throw new CoreError('PATCH_RECOVERY_REQUIRED', 'interrupted install found');
+      if (!current.installed.some((item) => item.patchId === patchId)) {
+        throw new CoreError('PATCH_CONFLICT', 'installed translation changed');
+      }
+      await operation(projectDir, root, bin);
+    })();
+    this.installActions.set(key, pending);
+    try {
+      await pending;
+    } finally {
+      this.installActions.delete(key);
+      this.creatingProjects.delete(projectDir);
+    }
+    return this.translationStatus(game, false);
   }
 
   /** Só leitura: o que a remoção afetaria. Na pasta do jogo, só olha se há recibo do bf-patcher. */
@@ -762,6 +879,7 @@ function toView(s: Segment): SegmentView {
   return {
     id: s.id,
     source: s.source,
+    sourceHash: s.sourceHash,
     target: s.target,
     status: s.status,
     file: s.context.file,

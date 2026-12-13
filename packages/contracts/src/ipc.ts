@@ -6,6 +6,7 @@ import { GlossaryEntrySchema, ProjectManifestSchema } from './project.js';
 import { PipelineEventSchema } from './events.js';
 import { SegmentCategorySchema, SegmentStatusSchema } from './segment.js';
 import { ExchangeDocumentSchema, ExchangeFormatSchema, ExchangeSummarySchema } from './exchange.js';
+import { InstalledPatchIdSchema, TranslationInstallStateSchema, TranslationReportLocatorSchema, TranslationReportMatchSchema } from './library-translation.js';
 import { ValidationIssueSchema } from './validation.js';
 
 export const JobKindSchema = z.enum(['translate', 'validate', 'apply', 'build', 'verify', 'patch-test', 'installer']);
@@ -21,6 +22,7 @@ export const SegmentViewSchema = z.object({
   category: SegmentCategorySchema.optional(),
   scene: z.string().optional(),
   previousSource: z.string().optional(),
+  sourceHash: Sha256Schema.optional(),
   suggestion: z.string().optional(),
   history: z.array(z.object({ target: z.string(), at: z.string() })).max(10).optional(),
   speaker: z.string().optional(),
@@ -134,6 +136,22 @@ export const IpcChannels = {
     response: resultSchema(GameInstallSchema),
   },
   /** Read-only check before removing (drives the confirmation dialog). */
+  'library.translationStatus': {
+    request: z.object({ gameId: GameIdSchema, verify: z.boolean().default(false) }),
+    response: resultSchema(TranslationInstallStateSchema),
+  },
+  'library.updateTranslation': {
+    request: z.object({ gameId: GameIdSchema, patchId: InstalledPatchIdSchema }),
+    response: resultSchema(TranslationInstallStateSchema),
+  },
+  'library.restoreTranslation': {
+    request: z.object({ gameId: GameIdSchema, patchId: InstalledPatchIdSchema }),
+    response: resultSchema(TranslationInstallStateSchema),
+  },
+  'report.locate': {
+    request: TranslationReportLocatorSchema,
+    response: resultSchema(TranslationReportMatchSchema),
+  },
   'library.removePreview': {
     request: z.object({ gameId: GameIdSchema }),
     response: resultSchema(GameRemovalInfoSchema),
@@ -152,7 +170,7 @@ export const IpcChannels = {
     response: resultSchema(GameInstallSchema),
   },
   'project.inspect': {
-    request: z.object({ gameId: GameIdSchema }),
+    request: z.object({ gameId: GameIdSchema, targetLang: LangTagSchema.optional() }),
     response: resultSchema(CompatibilityReportSchema),
   },
   'project.create': {

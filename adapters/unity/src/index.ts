@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { copyFile, mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { checkedWorkDir, listFiles, sourceHash } from '@babelforge/adapter-kit';
+import { checkedWorkDir, installedPatchBaseline, listFiles, sourceHash } from '@babelforge/adapter-kit';
 import type { Adapter, AdapterContext, AdapterManifest, ExtractedSegment, Segment, ValidationIssue } from '@babelforge/contracts';
 import { z } from 'zod';
 
@@ -10,10 +10,13 @@ const safePath = z.string().refine((path) => path.split('/').every((part) =>
 ));
 
 const Entry = z.object({ file: safePath, asset: z.string().min(1), key: z.string().min(1), source: z.string() });
-const Response = z.object({ entries: z.array(Entry), files: z.array(safePath) });
+const Response = z.object({
+  entries: z.array(Entry), files: z.array(safePath), detectedFormats: z.array(z.literal('unity-i2')).default([]),
+});
 type Entry = z.infer<typeof Entry>;
 type Change = Entry & { target: string };
-type Request = { method: 'extract'; root: string } | { method: 'apply'; root: string; output: string; changes: Change[] };
+type SourceRequest = { root: string; originals?: Record<string, string | null> };
+type Request = SourceRequest & ({ method: 'extract' } | { method: 'apply'; output: string; changes: Change[] });
 
 const manifest: AdapterManifest = {
   id: 'unity-localization', name: 'Unity Localization', version: '0.1.0', engines: ['unity-mono', 'unity-il2cpp'],
@@ -52,8 +55,20 @@ function entryCategory(key: string): 'menu' | 'dialogue' | 'description' | undef
   return undefined;
 }
 
+async function originalUnityFiles(ctx: AdapterContext): Promise<SourceRequest> {
+  const root = ctx.game.installDir;
+  const baseline = ctx.project.id ? await installedPatchBaseline(root, ctx.project.id) : undefined;
+  if (!baseline) return { root };
+  const originals: Record<string, string | null> = {};
+  for (const path of baseline.paths) {
+    ctx.signal.throwIfAborted();
+    if (/\.(?:assets|dll)$/i.test(path)) originals[path] = await baseline(path);
+  }
+  return { root, originals };
+}
+
 export function createUnityAdapter(bin: string): Adapter {
-  const extract = (root: string, ctx: AdapterContext) => call(bin, { method: 'extract', root }, ctx.signal);
+  const extract = (input: SourceRequest, ctx: AdapterContext) => call(bin, { method: 'extract', ...input }, ctx.signal);
   return {
     manifest,
     async detect() { return 1; },
@@ -62,7 +77,8 @@ export function createUnityAdapter(bin: string): Adapter {
       const files = await readdir(root);
       const engine = files.some((file) => file.toLowerCase() === 'gameassembly.dll') ? 'unity-il2cpp' : 'unity-mono';
       const supportedLanguage = ctx.project.languages.source.toLowerCase().split('-')[0] === 'en';
-      const { entries } = supportedLanguage ? await extract(root, ctx) : { entries: [] };
+      const { entries, detectedFormats } = supportedLanguage ? await extract(await originalUnityFiles(ctx), ctx) : { entries: [], detectedFormats: [] };
+      const foundI2 = detectedFormats.length > 0;
       return {
         gameId: ctx.game.id, adapterId: manifest.id, engine: { engine, confidence: 1, evidences: [] },
         level: manifest.level, strategy: 'binary-diff',
@@ -71,6 +87,7 @@ export function createUnityAdapter(bin: string): Adapter {
         formatCoverage: [
           { format: 'unity-catalog', segments: entries.filter((entry) => entry.file.toLowerCase().endsWith('.dll')).length },
           { format: 'unity-textasset', segments: entries.filter((entry) => !entry.file.toLowerCase().endsWith('.dll')).length },
+          ...(foundI2 ? [{ format: 'unity-i2' as const, segments: 0, status: 'unsupported' as const }] : []),
         ],
         textCoverage: [
           { kind: 'game-text', status: entries.length ? 'included' : 'missing', segments: entries.length },
@@ -83,14 +100,14 @@ export function createUnityAdapter(bin: string): Adapter {
       };
     },
     async extract(ctx): Promise<ExtractedSegment[]> {
-      const { entries } = await extract(ctx.game.installDir, ctx);
+      const { entries } = await extract(await originalUnityFiles(ctx), ctx);
       return entries.map((entry) => ({
         id: toId(entry), source: entry.source, context: { file: entry.file, key: entry.key, ...(entryCategory(entry.key) ? { category: entryCategory(entry.key)! } : {}) }, tokenProfile: 'unity-rich-text',
       }));
     },
     async apply(ctx, segments) {
-      const root = ctx.game.installDir;
-      const { entries } = await extract(root, ctx);
+      const input = await originalUnityFiles(ctx);
+      const { entries } = await extract(input, ctx);
       const byId = new Map(entries.map((entry) => [toId(entry), entry]));
       const changes = segments.filter(applicable).map((segment) => {
         const entry = byId.get(segment.id);
@@ -99,10 +116,10 @@ export function createUnityAdapter(bin: string): Adapter {
         }
         return { ...entry, target: segment.target };
       });
-      const output = join(await checkedWorkDir(root, ctx.workDir), 'applied');
+      const output = join(await checkedWorkDir(input.root, ctx.workDir), 'applied');
       await rm(output, { recursive: true, force: true });
       await mkdir(output, { recursive: true });
-      const { files } = await call(bin, { method: 'apply', root, output, changes }, ctx.signal);
+      const { files } = await call(bin, { method: 'apply', ...input, output, changes }, ctx.signal);
       return { appliedFiles: files, appliedSegments: changes.length, skippedSegments: segments.length - changes.length };
     },
     async build(ctx) {
@@ -122,7 +139,7 @@ export function createUnityAdapter(bin: string): Adapter {
     async verify(ctx, segments) {
       const todo = segments.filter(applicable);
       if (!todo.length) return { ok: true, checkedSegments: 0, issues: [] };
-      const { entries } = await extract(join(ctx.workDir, 'build'), ctx);
+      const { entries } = await extract({ root: join(ctx.workDir, 'build') }, ctx);
       const values = new Map(entries.map((entry) => [toId(entry), entry.source]));
       const issues: ValidationIssue[] = todo.filter((s) => values.get(s.id) !== s.target).map((s) => ({
         rule: 'encoding', severity: 'error', segmentId: s.id, message: 'Unity build text differs from target',

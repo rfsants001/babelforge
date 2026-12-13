@@ -1,10 +1,11 @@
-import { Component, ElementRef, afterNextRender, computed, effect, inject, Injector, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, afterNextRender, computed, effect, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { GlossaryEntry } from '../core/core.service';
 import { GlossaryStore, termKey } from '../core/glossary.service';
 import { Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { StateView } from '../ui/state-view';
+import { GLOSSARY_CSV_MAX_BYTES, GLOSSARY_MAX_TERMS, GlossaryCsvError, makeGlossaryCsv, parseGlossaryCsv } from './glossary-csv';
 import { GlossaryForm } from './glossary-form';
 
 type Edit = { entry: GlossaryEntry; mode: 'add' | 'edit' | 'suggestion'; original?: string };
@@ -37,6 +38,30 @@ export class Glossary {
   protected readonly edit = signal<Edit | null>(null);
   protected readonly fieldError = signal(false);
   protected readonly removal = signal<GlossaryEntry | null>(null);
+  protected readonly csvReading = signal(false);
+  protected readonly csvError = linkedSignal({
+    source: () => this.wb.project().data?.id,
+    computation: (): number | 'format' | 'size' | null => null,
+  });
+  private readonly imported = linkedSignal({
+    source: () => this.wb.project().data?.id,
+    computation: (): GlossaryEntry[] | null => null,
+  });
+  protected readonly csvPreview = computed(() => {
+    const source = this.imported();
+    if (!source) return null;
+    const known = new Set(this.saved().map((entry) => termKey(entry.term)));
+    const additions = source.filter((entry) => {
+      const key = termKey(entry.term);
+      if (known.has(key)) return false;
+      known.add(key);
+      return true;
+    });
+    return {
+      additions, skipped: source.length - additions.length,
+      overLimit: this.saved().length + additions.length > GLOSSARY_MAX_TERMS,
+    };
+  });
   private trigger: HTMLElement | null = null;
 
   constructor() {
@@ -46,6 +71,52 @@ export class Glossary {
         void this.store.load(project.id);
       }
     });
+  }
+
+  protected async loadCsv(projectId: string, event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.csvReading() || this.busy()) return;
+    this.imported.set(null);
+    this.csvError.set(null);
+    if (file.size > GLOSSARY_CSV_MAX_BYTES) {
+      this.csvError.set('size');
+      return;
+    }
+    this.csvReading.set(true);
+    try {
+      const entries = await parseGlossaryCsv(await file.text());
+      if (this.wb.project().data?.id === projectId) this.imported.set(entries);
+    } catch (error) {
+      if (this.wb.project().data?.id === projectId) this.csvError.set(error instanceof GlossaryCsvError ? error.row ?? 'format' : 'format');
+    } finally {
+      this.csvReading.set(false);
+    }
+  }
+
+  protected async importCsv(projectId: string): Promise<void> {
+    const preview = this.csvPreview();
+    if (!preview?.additions.length || preview.overLimit || this.busy()) return;
+    if (await this.store.save(projectId, [...this.saved(), ...preview.additions]) && this.wb.project().data?.id === projectId) {
+      this.dismissCsv();
+      this.trigger = null;
+      this.restoreFocus();
+    }
+  }
+
+  protected dismissCsv(): void {
+    this.imported.set(null);
+    this.csvError.set(null);
+  }
+
+  protected downloadCsv(): void {
+    const url = URL.createObjectURL(new Blob([makeGlossaryCsv(this.saved())], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.download = 'babelforge-glossary.csv';
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   protected reload(projectId: string): void {

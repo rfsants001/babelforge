@@ -43,6 +43,7 @@
         }
         <div class="job-usage">
           @if (j.tokensIn !== undefined && j.tokensOut !== undefined) {
+            <p class="dim">{{ i18n.t('project.usageMeasured') }}</p>
             <dl>
               <div><dt>{{ i18n.t('project.inputTokens') }}</dt><dd>{{ i18n.number(j.tokensIn) }}</dd></div>
               <div><dt>{{ i18n.t('project.outputTokens') }}</dt><dd>{{ i18n.number(j.tokensOut) }}</dd></div>
@@ -131,6 +132,7 @@
       <div class="project-column">
         <section class="panel" aria-labelledby="h-counts">
           <h2 id="h-counts">{{ i18n.t('project.texts') }}</h2>
+          <p class="dim">{{ i18n.t('coverage.hint') }} <a routerLink="/compatibility">{{ i18n.t('compat.title') }}</a></p>
           @if (wb.segmentsPhase().phase === 'loading') {
             <bf-state kind="loading" title="project.loadingSegments" />
           } @else if (wb.segmentsPhase().phase === 'error') {

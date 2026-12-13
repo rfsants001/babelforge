@@ -9,6 +9,20 @@
 
 <div class="work-area">
   @if (wb.selected(); as game) {
+    @let existing = wb.existingProject();
+    @if ((renpy() || wb.report().data?.engine?.engine === 'renpy') && !(existing.phase === 'ready' && existing.data.hasProject)) {
+      <section class="panel panel-copy">
+        <div class="field">
+          <label for="renpy-target">{{ i18n.t('compat.targetLanguage') }}</label>
+          <select #languageChoice id="renpy-target" [value]="renpyTarget()" (change)="chooseRenpyLanguage(languageChoice.value)">
+            @for (language of targetLanguages; track language) {
+              <option [value]="language">{{ i18n.t('language.' + language) }}</option>
+            }
+          </select>
+        </div>
+        <p>{{ i18n.t('compat.renpyGenerated') }}</p>
+      </section>
+    }
     @if (unsupported(); as code) {
       <section class="panel danger report-blocked" aria-labelledby="compat-unsupported">
         <div class="panel-copy">
@@ -107,8 +121,8 @@
                     <div class="actions"><a class="btn" routerLink="/library">{{ i18n.t('nav.library') }}</a></div>
                   }
                 } @else {
-                  <form class="report-create" (submit)="$event.preventDefault(); create(target.value)">
-                    <div class="field">
+                  <form class="report-create" (submit)="$event.preventDefault(); create(report.engine.engine === 'renpy' ? renpyTarget() : target.value)">
+                    <div class="field" [hidden]="report.engine.engine === 'renpy'">
                       <label for="translation-target">{{ i18n.t('compat.targetLanguage') }}</label>
                       <select #target id="translation-target" [disabled]="wb.project().phase === 'loading'">
                         @for (language of targetLanguages; track language) {
@@ -163,7 +177,8 @@
               @if (report.formatCoverage; as formats) {
                 <dl class="facts wide">
                   @for (item of formats; track item.format) {
-                    <dt>{{ i18n.t('format.' + item.format) }}</dt><dd>{{ number(item.segments) }}</dd>
+                    <dt>{{ i18n.t('format.' + item.format) }}</dt>
+                    <dd>{{ item.status ? i18n.t('coverage.' + item.status) : number(item.segments) }}</dd>
                   }
                 </dl>
               }

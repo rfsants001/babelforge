@@ -41,7 +41,10 @@ export const CompatibilityReportSchema = z.object({
   estimatedSegments: z.number().int().nonnegative().optional(),
   estimatedChars: z.number().int().nonnegative().optional(),
   textCoverage: z.array(TextCoverageSchema).optional(),
-  formatCoverage: z.array(z.object({ format: z.enum(['unity-catalog', 'unity-textasset']), segments: z.number().int().nonnegative() })).optional(),
+  formatCoverage: z.array(z.object({
+    format: z.enum(['unity-catalog', 'unity-textasset', 'unity-i2']),
+    segments: z.number().int().nonnegative(), status: z.literal('unsupported').optional(),
+  })).optional(),
   blockers: z.array(z.object({ code: BfErrorCodeSchema, message: z.string() })),
   warnings: z.array(z.string()),
 });

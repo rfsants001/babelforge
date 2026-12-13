@@ -21,6 +21,11 @@ function toEditor(s: SegmentView): EditorSegment {
   return {
     id: s.id,
     source: s.source,
+    ...(s.sourceHash !== undefined ? { sourceHash: s.sourceHash } : {}),
+    ...(s.category !== undefined ? { category: s.category } : {}),
+    ...(s.scene !== undefined ? { scene: s.scene } : {}),
+    ...(s.previousSource !== undefined ? { previousSource: s.previousSource } : {}),
+    ...(s.history !== undefined ? { history: s.history } : {}),
     target: s.target,
     status: s.status,
     file: s.file,
@@ -41,6 +46,24 @@ export class BfCoreService extends CoreService {
     return res.value as Extract<IpcResponse<C>, { ok: true }>['value'];
   }
 
+  translationStatus(gameId: string, verify = false) {
+    return this.call('library.translationStatus', { gameId, verify });
+  }
+
+  updateInstalledTranslation(gameId: string, patchId: string) {
+    return this.call('library.updateTranslation', { gameId, patchId });
+  }
+
+  restoreInstalledTranslation(gameId: string, patchId: string) {
+    return this.call('library.restoreTranslation', { gameId, patchId });
+  }
+
+  async locateReport({ patchId, segmentId, sourceHash, query }: Parameters<CoreService['locateReport']>[0]) {
+    const found = await this.call('report.locate', { patchId, segmentId, sourceHash, query });
+    this.manifests.set(found.project.id, found.project);
+    return found;
+  }
+
   async scan() {
     return (await this.call('library.scan', {})).games;
   }
@@ -56,8 +79,8 @@ export class BfCoreService extends CoreService {
   restoreGame(gameId: string) {
     return this.call('library.restore', { gameId });
   }
-  inspect(gameId: string) {
-    return this.call('project.inspect', { gameId });
+  inspect(gameId: string, targetLang?: string) {
+    return this.call('project.inspect', { gameId, targetLang });
   }
   async openProject(projectId: string) {
     const manifest = await this.call('project.open', { projectId });

@@ -30,9 +30,9 @@ export const InstalledPatchFilesSchema = z.object({
   files: z.array(z.object({
     path: SafeRelativePathSchema,
     op: z.enum(['diff', 'add', 'remove-added']),
-    before: Sha256Schema.optional(),
+    before: Sha256Schema.nullish(),
     after: Sha256Schema.optional(),
-    backup: z.string().regex(/^files\/[0-9]+$/).optional(),
+    backup: z.string().regex(/^files\/[0-9]+$/).nullish(),
   })),
 });
 

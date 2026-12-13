@@ -6,6 +6,20 @@ internal static class ManagedCatalog
     public const string FileName = "DinoMuseum.Localization.dll";
     private const string CatalogId = "LocCatalog";
 
+    public static bool DetectI2(string input)
+    {
+        try
+        {
+            using var assembly = AssemblyDefinition.ReadAssembly(input);
+            return assembly.MainModule.Types.Any(type => type.FullName is "I2.Loc.LanguageSource" or "I2.Loc.LanguageSourceAsset")
+                && assembly.MainModule.Types.Any(type => type.FullName == "I2.Loc.TermData");
+        }
+        catch (BadImageFormatException)
+        {
+            return false;
+        }
+    }
+
     public static bool Process(
         string input, string relative, string? output,
         Dictionary<(string, string, string), Change> changes, List<Entry> entries)

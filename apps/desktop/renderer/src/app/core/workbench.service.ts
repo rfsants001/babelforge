@@ -1,3 +1,4 @@
+import type { TranslationReport, TranslationReportMatch } from '@babelforge/contracts';
 import type { TranslationScope } from '@babelforge/contracts';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import type { BfErrorCode, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentStatus, ValidationIssue } from '@babelforge/contracts';
@@ -65,6 +66,7 @@ export class Workbench {
     return TRANSLATION_TARGETS.find((target) => name?.endsWith(` ${target.toUpperCase()}`));
   });
   readonly segments = signal<EditorSegment[]>([]);
+  readonly reportedIssue = signal<{ report: TranslationReport; location: TranslationReportMatch } | null>(null);
   readonly segmentsPhase = signal<{ phase: Phase; error?: ErrorKey }>({ phase: 'idle' });
   readonly job = signal<JobView | null>(null);
   readonly installer = signal<{ phase: Phase; error?: ErrorKey; path?: string; sha256?: string; issues?: ValidationIssue[] }>({ phase: 'idle' });
@@ -205,7 +207,10 @@ export class Workbench {
   }
 
   // --- Relatório ---
-  async inspect(game: GameInstall): Promise<void> {
+  private inspection = 0;
+
+  async inspect(game: GameInstall, targetLang?: TranslationTarget): Promise<void> {
+    const request = ++this.inspection;
     if (this.selected()?.id !== game.id) {
       this.project.set({ phase: 'idle' });
       this.existingProject.set({ phase: 'loading' });
@@ -214,7 +219,7 @@ export class Workbench {
       this.installer.set({ phase: 'idle' });
     }
     this.selected.set(game);
-    const cached = this.summaries()[game.id];
+    const cached = targetLang ? undefined : this.summaries()[game.id];
     if (cached) {
       this.report.set({ phase: 'ready', data: cached });
       if (!this.createBlocker()) void this.checkExistingProject();
@@ -222,13 +227,13 @@ export class Workbench {
     }
     this.report.set({ phase: 'loading' });
     try {
-      const data = await this.core.inspect(game.id);
-      if (this.selected()?.id !== game.id) return;
+      const data = await this.core.inspect(game.id, targetLang);
+      if (this.selected()?.id !== game.id || request !== this.inspection) return;
       this.report.set({ phase: 'ready', data });
       if (!this.createBlocker()) void this.checkExistingProject();
       this.log(data.blockers.length ? 'warn' : 'info', 'log.inspected', { title: game.title, blockers: data.blockers.length });
     } catch (e) {
-      if (this.selected()?.id === game.id) this.report.set({ phase: 'error', error: this.fail(e) });
+      if (this.selected()?.id === game.id && request === this.inspection) this.report.set({ phase: 'error', error: this.fail(e) });
     }
   }
 
@@ -303,13 +308,32 @@ export class Workbench {
     }
   }
 
+  openReportedProject(location: TranslationReportMatch, report: TranslationReport): void {
+    ++this.inspection;
+    if (this.project().data?.id !== location.project.id) {
+      this.report.set({ phase: 'idle' });
+      this.installer.set({ phase: 'idle' });
+      this.job.set(null);
+      this.segments.set([]);
+    }
+    this.selected.set(location.game);
+    this.project.set({ phase: 'ready', data: location.project });
+    this.reportedIssue.set({ report, location });
+    void this.loadSegments(location.project.id);
+  }
+
   async loadSegments(projectId: string): Promise<void> {
-    this.segmentsPhase.set({ phase: 'loading' });
+    const loading = { phase: 'loading' } as const;
+    this.segmentsPhase.set(loading);
+    const current = () => this.project().data?.id === projectId && this.segmentsPhase() === loading;
     try {
-      this.segments.set(await this.core.listSegments(projectId));
-      this.segmentsPhase.set({ phase: 'ready' });
+      const segments = await this.core.listSegments(projectId);
+      if (current()) {
+        this.segments.set(segments);
+        this.segmentsPhase.set({ phase: 'ready' });
+      }
     } catch (e) {
-      this.segmentsPhase.set({ phase: 'error', error: this.fail(e) });
+      if (current()) this.segmentsPhase.set({ phase: 'error', error: this.fail(e) });
     }
   }
 

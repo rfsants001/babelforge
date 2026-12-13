@@ -117,7 +117,7 @@ export async function inspectGame(
     ? { ...analyzed, engine: { ...top, ...analyzed.engine, evidences: top.evidences } }
     : analyzed;
   const blocker = report.blockers[0];
-  if (blocker) throw failure(blocker.code, blocker.message);
+  if (blocker && !opts.reportUnsupported) throw failure(blocker.code, blocker.message);
   if (report.protection.verdict === 'blocked') {
     const p = report.protection;
     const code = p.encrypted.length > 0 ? 'PROTECTED_ENCRYPTED' : p.anticheat.length > 0 ? 'PROTECTED_ANTICHEAT' : 'PROTECTED_SIGNED';

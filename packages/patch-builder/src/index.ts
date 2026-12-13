@@ -6,3 +6,4 @@ export { readPatchPackage, extractPatchPackage } from './package.js';
 export type { PatchPackage } from './package.js';
 export { verifyPatchOnCopy, assertVerified, isIssuedVerification } from './verify.js';
 export type { PatchVerification, VerifyPatchOptions } from './verify.js';
+export { runPatcher } from './patcher.js';

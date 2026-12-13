@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fixtureJsonAdapter from '@babelforge/adapter-fixture-json';
+import renpyAdapter from '@babelforge/adapter-renpy';
 import skyrimAdapter from '@babelforge/adapter-skyrim';
 import { createUnityAdapter } from '@babelforge/adapter-unity';
 import type { Logger, TranslationProvider } from '@babelforge/contracts';
@@ -117,7 +118,7 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   const providers = opts.providerFactory ?? createProviderFactory(opts.providers);
   const tools = resolveTools(opts.tools);
   const unity = tools.unityBin;
-  const adapters = [fixtureJsonAdapter, skyrimAdapter];
+  const adapters = [fixtureJsonAdapter, skyrimAdapter, renpyAdapter];
   if (unity) adapters.push(createUnityAdapter(unity));
   const pipeline = createPipeline({
     adapters: createAdapterRegistry(adapters),

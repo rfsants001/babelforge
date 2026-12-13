@@ -34,6 +34,14 @@ export function registerTokenProfile(def: TokenProfileDef): void {
 }
 
 registerTokenProfile({ name: 'default', rules: DEFAULT_RULES });
+registerTokenProfile({
+  name: 'renpy',
+  rules: [
+    { name: 'renpy-interpolation', pattern: /\[(?:[^[\]\r\n]|\[[^[\]\r\n]*\])+\]/g },
+    { name: 'renpy-literal-bracket', pattern: /\[\[|\{\{/g },
+    ...DEFAULT_RULES,
+  ],
+});
 
 /** Perfil desconhecido/ainda sem regras próprias cai no `default`. */
 export function getTokenProfile(name: TokenProfile | string = 'default'): TokenProfileDef {

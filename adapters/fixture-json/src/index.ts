@@ -1,3 +1,4 @@
+import { installedPatchBaseline } from '@babelforge/adapter-kit';
 import type {
   Adapter, AdapterManifest, CompatibilityReport, ExtractedSegment,
 } from '@babelforge/contracts';
@@ -40,7 +41,8 @@ export const fixtureJsonAdapter: Adapter = {
         warnings: [],
       };
     }
-    const segments = await extractFromRoot(ctx.game.installDir, sig);
+    const original = ctx.project.id ? await installedPatchBaseline(ctx.game.installDir, ctx.project.id) : undefined;
+    const segments = await extractFromRoot(ctx.game.installDir, sig, original);
     return {
       gameId: ctx.game.id,
       adapterId: manifest.id,
@@ -62,7 +64,8 @@ export const fixtureJsonAdapter: Adapter = {
 
   async extract(ctx): Promise<ExtractedSegment[]> {
     const sig = await requireSignature(ctx.game.installDir);
-    return extractFromRoot(ctx.game.installDir, sig);
+    const original = ctx.project.id ? await installedPatchBaseline(ctx.game.installDir, ctx.project.id) : undefined;
+    return extractFromRoot(ctx.game.installDir, sig, original);
   },
 
   apply: applySegments,

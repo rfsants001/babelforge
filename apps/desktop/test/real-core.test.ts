@@ -2,12 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { extractPatchPackage, readPatchPackage, runPatcher } from '@babelforge/patch-builder';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTools } from '@babelforge/runtime';
 import { createMockProvider, type MockProviderOptions } from '@babelforge/provider-mock';
-import type { BfError, CompatibilityReport, GameInstall, GameRemovalInfo, PipelineEvent, ProjectManifest, SegmentView, TranslationProvider, ValidationIssue } from '@babelforge/contracts';
+import type { BfError, CompatibilityReport, GameInstall, GameRemovalInfo, PipelineEvent, ProjectManifest, SegmentView, TranslationInstallState, TranslationProvider, ValidationIssue } from '@babelforge/contracts';
 import type { Runtime } from '@babelforge/runtime';
 import type { PipelineTools } from '@babelforge/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -105,10 +106,10 @@ function setup(name: string, provider: MockProviderOptions = {}): Harness {
   return { core, events, dir, folders, call, value, finished };
 }
 
-async function openProject(h: Harness): Promise<{ game: GameInstall; project: ProjectManifest }> {
-  h.folders.push(GAME);
-  expect(await h.value<{ path: string }>('dialog.pickFolder', { title: 'game' })).toEqual({ path: GAME });
-  const game = await h.value<GameInstall>('library.addManual', { path: GAME });
+async function openProject(h: Harness, gameDir = GAME): Promise<{ game: GameInstall; project: ProjectManifest }> {
+  h.folders.push(gameDir);
+  expect(await h.value<{ path: string }>('dialog.pickFolder', { title: 'game' })).toEqual({ path: gameDir });
+  const game = await h.value<GameInstall>('library.addManual', { path: gameDir });
   const report = await h.value<CompatibilityReport>('project.inspect', { gameId: game.id });
   expect(report.adapterId).toBe('fixture-json');
   const project = await h.value<ProjectManifest>('project.create', {
@@ -125,6 +126,7 @@ async function openProject(h: Harness): Promise<{ game: GameInstall; project: Pr
 describe('translation planning and portable backup', () => {
   it('plans a menu sample, saves a project backup and previews import without replacing reviewed text', async () => {
     const h = setup('planning-and-backup');
+    const receiver = setup('backup-receiver');
     try {
       const { project } = await openProject(h);
       const projectId = project.id;
@@ -136,6 +138,8 @@ describe('translation planning and portable backup', () => {
       expect(segments).toHaveLength(1);
       expect(segments[0]?.category).toBe('menu');
 
+      const glossary = [{ term: 'waystone', translation: 'marco', caseSensitive: false, kind: 'item' }];
+      await h.value('glossary.save', { projectId, entries: glossary });
       await mkdir(h.dir, { recursive: true });
       h.folders.push(h.dir);
       await h.value('dialog.pickFolder');
@@ -143,12 +147,115 @@ describe('translation planning and portable backup', () => {
       const backup = JSON.parse(await readFile(path, 'utf8'));
       expect(backup.entries[0]).toMatchObject({ id: segments[0]?.id });
       expect(Object.keys(backup.entries[0])).not.toContain('source');
+      const restored = (await openProject(receiver)).project;
+      expect(restored.id).not.toBe(projectId);
+      expect(await receiver.value('project.import', { projectId: restored.id, document: backup, apply: true }))
+        .toMatchObject({ applicable: 1, conflicts: 0, glossaryAdded: 1 });
+      const received = await receiver.value<{ segments: SegmentView[] }>('segments.list', {
+        projectId: restored.id, status: 'translated',
+      });
+      expect(received.segments).toMatchObject([{ id: segments[0]?.id, target: segments[0]?.target }]);
+      expect(await receiver.value('glossary.list', { projectId: restored.id })).toMatchObject({ glossary });
       const { path: xml } = await h.value<{ path: string }>('project.export', { projectId, outputDir: h.dir, format: 'review' });
       expect(await readFile(xml, 'utf8')).toContain('version="2.1"');
 
       await h.value('segments.update', { projectId, segmentId: segments[0]?.id, target: 'Revisado manualmente' });
       expect(await h.value('project.import', { projectId, document: backup })).toMatchObject({ conflicts: 1, applicable: 0 });
       expect(await h.value('project.import', { projectId, document: backup, apply: true })).toMatchObject({ conflicts: 1, applicable: 0 });
+    } finally { await Promise.all([h.core.dispose(), receiver.core.dispose()]); }
+  });
+});
+
+describe('installed translations and issue reports', () => {
+  it('updates and safely restores a copy of the game using the original backups', async () => {
+    const h = setup('installed-translation');
+    try {
+      const gameDir = join(h.dir, 'game-copy');
+      await cp(GAME, gameDir, { recursive: true });
+      const { game, project } = await openProject(h, gameDir);
+      const projectId = project.id;
+      const request = { gameId: game.id, patchId: projectId };
+      const run = async (kind: string) => {
+        const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId, kind });
+        expect(await h.finished(jobId)).toMatchObject({ ok: true });
+      };
+      await run('translate');
+      await run('apply');
+      await run('build');
+
+      const [folder] = await readdir(join(h.dir, 'projects'));
+      const info = JSON.parse(await readFile(join(h.dir, 'projects', folder!, '.babelforge', 'patch.json'), 'utf8')) as { patchFile: string };
+      const originalPatch = await readPatchPackage(info.patchFile);
+      const payload = join(h.dir, 'initial-payload');
+      await extractPatchPackage(originalPatch, payload);
+      const initial = await runPatcher(patcherBin, ['apply', '--manifest', join(payload, 'manifest.json'),
+        '--game', gameDir, '--payload', payload], 30_000);
+      expect(initial.code, initial.stdout).toBe(0);
+      const status = await h.value<TranslationInstallState>('library.translationStatus', { gameId: game.id, verify: true });
+      expect(status.installed).toMatchObject([{ patchId: projectId, canUpdate: true, integrity: 'verified' }]);
+
+      const { segments } = await h.value<{ segments: SegmentView[] }>('segments.list', { projectId });
+      const candidate = segments.find((item) => /^[A-Za-z ]{3,30}$/.test(item.source))!;
+      expect(candidate).toBeTruthy();
+      const replacement = 'Revisão da biblioteca';
+      await h.value('segments.update', { projectId, segmentId: candidate.id, target: replacement });
+      const updated = await h.value<TranslationInstallState>('library.updateTranslation', request);
+      expect(updated.installed).toMatchObject([{ patchId: projectId, revision: expect.stringMatching(/^[a-f0-9]{64}$/u) }]);
+      expect(updated.installed[0]?.revision).not.toBe(status.installed[0]?.revision);
+      const installedFile = join(gameDir, candidate.file);
+      const revisedFile = await readFile(installedFile, 'utf8');
+      expect(revisedFile).toContain(replacement);
+
+      const other = originalPatch.manifest.operations.find((operation) => operation.path !== candidate.file)!;
+      const otherFile = join(gameDir, other.path);
+      const otherPatched = await readFile(otherFile);
+      await writeFile(installedFile, 'fixture changed outside Babelforge', 'utf8');
+      expect(await h.call('library.restoreTranslation', request)).toMatchObject({ ok: false, error: { code: 'PATCH_CONFLICT' } });
+      expect(await readFile(otherFile)).toEqual(otherPatched);
+      expect(await readFile(installedFile, 'utf8')).toBe('fixture changed outside Babelforge');
+      const mismatch = await h.value<TranslationInstallState>('library.translationStatus', { gameId: game.id, verify: true });
+      expect(mismatch.installed[0]).toMatchObject({ integrity: 'changed' });
+
+      await writeFile(installedFile, revisedFile);
+      const stateDir = join(gameDir, '.babelforge');
+      const receipt = JSON.parse(await readFile(join(stateDir, 'receipts', projectId, 'install-receipt.json'), 'utf8')) as {
+        files: { backup: string | null }[];
+      };
+      const backup = join(stateDir, 'backup', projectId, receipt.files.find((file) => file.backup)!.backup!);
+      const originalBackup = await readFile(backup);
+      await writeFile(backup, 'corrupted test backup', 'utf8');
+      expect(await h.call('library.restoreTranslation', request)).toMatchObject({ ok: false, error: { code: 'PATCH_CONFLICT' } });
+      expect(await readFile(installedFile, 'utf8')).toBe(revisedFile);
+      expect(await readFile(otherFile)).toEqual(otherPatched);
+      await writeFile(backup, originalBackup);
+
+      const restored = await h.value<TranslationInstallState>('library.restoreTranslation', request);
+      expect(restored.installed).toEqual([]);
+      for (const operation of originalPatch.manifest.operations) {
+        expect(await readFile(join(gameDir, operation.path))).toEqual(await readFile(join(GAME, operation.path)));
+      }
+      const saved = await h.value<{ segments: SegmentView[] }>('segments.list', { projectId, search: replacement });
+      expect(saved.segments).toMatchObject([{ id: candidate.id, target: replacement }]);
+    } finally { await h.core.dispose(); }
+  }, 30_000);
+
+  it('locates a reported segment exactly and flags an old source hash', async () => {
+    const h = setup('translation-report');
+    try {
+      const { project } = await openProject(h);
+      const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId: project.id, kind: 'translate' });
+      expect((await h.finished(jobId)).ok).toBe(true);
+      const { segments } = await h.value<{ segments: SegmentView[] }>('segments.list', { projectId: project.id });
+      const segment = segments[0]!;
+      expect(segment.sourceHash).toMatch(/^[a-f0-9]{64}$/u);
+      const report = { patchId: project.id, segmentId: segment.id, sourceHash: segment.sourceHash };
+      expect(await h.value('report.locate', report)).toMatchObject({ match: 'exact', segmentId: segment.id });
+      expect(await h.value('report.locate', { ...report, sourceHash: '0'.repeat(64) }))
+        .toMatchObject({ match: 'changed', segmentId: segment.id });
+      expect(await h.value('report.locate', { patchId: project.id, query: 'no such phrase a0' }))
+        .toMatchObject({ match: 'not-found', query: 'no such phrase a0' });
+      expect(await h.value('report.locate', { patchId: project.id, query: segment.source }))
+        .toMatchObject({ match: 'exact', segmentId: segment.id });
     } finally { await h.core.dispose(); }
   });
 });

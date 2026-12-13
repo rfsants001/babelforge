@@ -141,7 +141,7 @@ export interface Pipeline {
   /** Registers the folder (manual store) or lists games of the injected scanners. */
   scan(path?: string, signal?: AbortSignal): Promise<Result<GameInstall[]>>;
   /** Detects engine + adapter and returns the compatibility report; writes nothing. */
-  inspect(gamePath: string, signal?: AbortSignal): Promise<Result<InspectResult>>;
+  inspect(gamePath: string, signal?: AbortSignal, targetLang?: LangTag): Promise<Result<InspectResult>>;
   jobs: {
     get(jobId: string): JobView | undefined;
     list(projectDir?: string): JobView[];

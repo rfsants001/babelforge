@@ -91,6 +91,10 @@ export class MockCoreService {
       ok: true,
       value: { ...MOCK_GAME, id: 'manual:mock', store: 'manual', title: 'Manual game (mock)', installDir: req.path },
     }),
+    'library.translationStatus': () => ({ ok: true, value: { installed: [], recoveryRequired: false, busy: false } }),
+    'library.updateTranslation': () => ({ ok: true, value: { installed: [], recoveryRequired: false, busy: false } }),
+    'library.restoreTranslation': () => ({ ok: true, value: { installed: [], recoveryRequired: false, busy: false } }),
+    'report.locate': () => ({ ok: true, value: { project: MOCK_PROJECT, game: MOCK_GAME, match: 'not-found' } }),
     'library.removePreview': (req) => {
       const game = MOCK_GAMES.find((g) => g.id === req.gameId);
       if (!game) return { ok: false, error: { code: 'GAME_NOT_FOUND', message: `game not registered: ${req.gameId}` } };
