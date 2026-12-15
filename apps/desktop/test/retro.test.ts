@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
@@ -334,7 +334,8 @@ describe('console translation workspace', () => {
     expect(applyVcd(raw, await readFile(artifact.patch)).equals(output)).toBe(true);
     expect((await readFile(path)).equals(raw)).toBe(true);
     expect(await workspace.launch(project.id)).toBe(true);
-    expect(launch).toHaveBeenCalledWith(paths.emulator, artifact.cue);
+    // The picker resolves the selected executable, including Windows 8.3 temp paths.
+    expect(launch).toHaveBeenCalledWith(await realpath(paths.emulator), artifact.cue);
   });
 
   it('copies a readable PS3 folder, exports only per-asset patches, and launches its copied boot file', async () => {
@@ -381,7 +382,7 @@ describe('console translation workspace', () => {
     expect(applyVcd(original, await readFile(join(artifact.patch, 'asset-1.xdelta'))).equals(output)).toBe(true);
     expect((await readFile(join(game, asset))).equals(original)).toBe(true);
     expect(await workspace.launch(project.id)).toBe(true);
-    expect(launch).toHaveBeenCalledWith(exe, join(artifact.image, boot));
+    expect(launch).toHaveBeenCalledWith(await realpath(exe), join(artifact.image, boot));
   });
 
   it('shares one Codex response only across identical pending menu fields and preserves manual edits', async () => {
@@ -465,7 +466,7 @@ describe('console translation workspace', () => {
     const bytes = cartridge('megadrive');
     const slots = Array.from({ length: 42 }, (_, i) => ({ id: `line-${i}`, offset: DEFAULT_OFFSET + i * 20, capacity: 16, terminated: true }));
     for (const slot of slots) bytes.write(TEXT, slot.offset);
-    const { workspace, options, translate, path, launch } = await setup(bytes, 'megadrive', slots);
+    const { workspace, options, translate, path, paths, launch } = await setup(bytes, 'megadrive', slots);
     const chosen = (await workspace.pickImage())!;
     const project = (await workspace.importProfile(chosen.selection, 'pt-BR'))!;
     expect((await workspace.edit(project.id, 'line-0', 'Café com leite %s')).segments[0]?.issue).toBe('capacity');
@@ -486,7 +487,7 @@ describe('console translation workspace', () => {
     expect(result.project.usage).toEqual({ inputTokens: 246, outputTokens: 70 });
     const artifact = (await resumed.export(project.id))!.artifact!;
     expect(await resumed.launch(project.id)).toBe(true);
-    expect(launch).toHaveBeenCalledWith(expect.stringMatching(/emulator\.exe$/), artifact.image);
+    expect(launch).toHaveBeenCalledWith(await realpath(paths.emulator), artifact.image);
     const mutated = Buffer.from(bytes);
     mutated[1550] = 42;
     await writeFile(path, mutated);
