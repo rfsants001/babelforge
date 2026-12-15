@@ -11,7 +11,8 @@ import type { BfErrorCode } from '@babelforge/contracts';
  *  30 provider unavailable / timeout / bad response / rate limit / budget
  *  40 build or verify failed             41 patch test failed
  *  42 installer failed                   43 sidecar failed
- *  44 temporary workspace unavailable
+ *  44 temporary workspace unavailable    45 installed patch conflict
+ *  46 patch recovery required           47 game folder write failed
  * 130 cancelled (SIGINT)
  */
 export const EXIT = { ok: 0, internal: 1, usage: 2, cancelled: 130 } as const;
@@ -40,6 +41,9 @@ const BY_CODE: Record<BfErrorCode, number> = {
   INSTALLER_FAILED: 42,
   SIDECAR_FAILED: 43,
   TEMP_WORKSPACE_UNAVAILABLE: 44,
+  PATCH_CONFLICT: 45,
+  PATCH_RECOVERY_REQUIRED: 46,
+  GAME_FOLDER_WRITE_FAILED: 47,
   CANCELLED: 130,
 };
 

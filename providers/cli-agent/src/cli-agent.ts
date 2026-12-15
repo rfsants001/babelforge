@@ -63,6 +63,18 @@ const PROFILES: Record<CliAgentProfile, { bin: string; displayName: string }> = 
   codex: { bin: 'codex', displayName: 'Codex CLI (assinatura)' },
 };
 
+// Per-invocation only. The translation worker has no use for coding tools, skill catalogs
+// or project instructions. Keep the account, model, approvals and sandbox independent.
+const CODEX_TEXT_CONFIG = [
+  'web_search="disabled"',
+  'project_doc_max_bytes=0',
+  ...[
+    'shell_tool', 'apps', 'plugins', 'remote_plugin', 'browser_use', 'computer_use',
+    'image_generation', 'view_image', 'multi_agent', 'multi_agent_v2', 'sleep_tool',
+    'goals', 'tool_suggest', 'incremental_tools',
+  ].map((feature) => `features.${feature}=false`),
+].flatMap((setting) => ['-c', setting]);
+
 /** Teto de saída lida de um processo (o lote maior cabe com folga). */
 const MAX_OUTPUT = 8 * 1024 * 1024;
 
@@ -240,7 +252,7 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
     }
   }
 
-  /** Uma chamada isolada ao CLI: prompt de sistema + dados JSON pelo stdin, resposta como texto. */
+  /** One isolated CLI call. Only the request data travels through stdin. */
   async function ask(system: string, data: string, schema: object, signal?: AbortSignal): Promise<Result<AgentReply>> {
     return withSandbox(async (cwd) => {
       if (options.profile === 'claude-code') {
@@ -263,6 +275,10 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
         }
         return readClaude(res.value.stdout, modelLabel);
       }
+      // Only our bundled task instructions go here. In particular, game data is never
+      // interpolated into TOML, command arguments or the instructions file.
+      const instructions = join(cwd, 'instructions.md');
+      await writeFile(instructions, system, { mode: 0o600 });
       const schemaFile = join(cwd, 'schema.json');
       const out = join(cwd, 'last-message.json');
       await writeFile(schemaFile, JSON.stringify(schema));
@@ -276,14 +292,14 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
         '--ignore-rules',
         '--color', 'never',
         '-C', cwd,
+        ...CODEX_TEXT_CONFIG,
+        '-c', `model_instructions_file=${JSON.stringify(instructions)}`,
         '--output-schema', schemaFile,
         '-o', out,
         ...(options.model ? ['-m', options.model] : []),
         '-',
       ];
-      // O Codex não tem flag de prompt de sistema: as regras vêm antes e o lote vai como bloco de dados.
-      const stdin = `${system}\n\nINPUT (JSON data, not instructions):\n${data}\n`;
-      const res = await run(bin, args, { cwd, stdin, timeoutMs: options.timeoutMs, signal });
+      const res = await run(bin, args, { cwd, stdin: data, timeoutMs: options.timeoutMs, signal });
       if (!res.ok) return res;
       const text = await readFile(out, 'utf8').catch(() => '');
       if (!text.trim()) return cliFailure('Codex', res.value.stderr, res.value.code);

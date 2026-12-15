@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../app.routes';
 import { CoreService } from '../core/core.service';
@@ -22,7 +22,7 @@ it('preserves XLIFF inline placeholders when loading an external review', async 
 
 async function setup(url: string) {
   TestBed.configureTestingModule({
-    providers: [provideRouter(routes), { provide: CoreService, useClass: MockCoreService }],
+    providers: [provideRouter(routes, withComponentInputBinding()), { provide: CoreService, useClass: MockCoreService }],
   });
   const core = TestBed.inject(CoreService) as MockCoreService;
   const wb = TestBed.inject(Workbench);
@@ -58,6 +58,22 @@ async function toProject(url = '/library') {
 }
 
 describe('Biblioteca', () => {
+  it('filters the local collection and clears an empty result', async () => {
+    const { el, harness } = await setup('/library');
+    const input = el().querySelector<HTMLInputElement>('input[type=search]')!;
+    for (const [query, count] of [['qUeSt', 1], ['steam', 1], ['missing-game', 0]] as const) {
+      input.value = query;
+      input.dispatchEvent(new Event('input'));
+      await settle(harness);
+      expect(el().querySelectorAll('li.card')).toHaveLength(count);
+    }
+    expect(el().textContent).toContain('Nenhum jogo encontrado');
+    button(el(), 'Limpar busca').click();
+    await settle(harness);
+    expect(input.value).toBe('');
+    expect(el().querySelectorAll('li.card')).toHaveLength(2);
+  });
+
   it('lists games with engine, confidence and support level', async () => {
     const { el } = await setup('/library');
     const cards = el().querySelectorAll('li.card');
@@ -70,7 +86,7 @@ describe('Biblioteca', () => {
   });
 
   it('shows a translated error with a retry action', async () => {
-    TestBed.configureTestingModule({ providers: [provideRouter(routes), { provide: CoreService, useClass: MockCoreService }] });
+    TestBed.configureTestingModule({ providers: [provideRouter(routes, withComponentInputBinding()), { provide: CoreService, useClass: MockCoreService }] });
     (TestBed.inject(CoreService) as MockCoreService).failNext = { code: 'GAME_NOT_FOUND', message: 'x' };
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/library');
@@ -189,6 +205,26 @@ describe('Relatório de compatibilidade', () => {
     expect(wb.project().data?.languages).toEqual({ source: 'en', target: language });
   });
 
+  it('lets RPG Maker projects use a Japanese source language', async () => {
+    const { core, el, harness, wb } = await setup('/library');
+    const game = wb.games()[0]!;
+    const base = wb.summaries()[game.id]!;
+    wb.summaries.update((summaries) => ({
+      ...summaries, [game.id]: { ...base, adapterId: 'rpgmaker-json', engine: { ...base.engine, engine: 'rpgmaker-mz' } },
+    }));
+    vi.spyOn(core, 'removeGamePreview').mockResolvedValue({
+      gameId: game.id, title: game.title, hasProject: false, patchInstalled: false, jobRunning: false,
+    });
+    button(el(), 'Ver relatório').click();
+    await settle(harness);
+    const source = el().querySelector<HTMLSelectElement>('#translation-source')!;
+    source.value = 'ja';
+    source.dispatchEvent(new Event('change'));
+    source.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle(harness);
+    expect(wb.project().data?.languages).toEqual({ source: 'ja', target: 'pt-BR' });
+  });
+
   it('reopens the existing project with its saved language', async () => {
     const { core, el, harness, wb } = await setup('/library');
     vi.spyOn(core, 'removeGamePreview').mockResolvedValue({
@@ -230,6 +266,19 @@ describe('Projeto e progresso', () => {
     expect(el().textContent).toContain('Ollama');
     expect(button(el(), 'Traduzir').closest('.project-ai')).toBeTruthy();
     expect(el().querySelector('.project-total')?.textContent).toContain('trechos traduzidos ou revisados');
+  });
+
+  it('uses actual coverage for the Home meter and its accessible value', async () => {
+    const { wb, el, harness } = await toProject();
+    wb.job.set({
+      id: 'large-game', kind: 'translate', state: 'running', progress: 1, batches: 8,
+      coverage: { ready: 68115, total: 68116, deferred: 1 },
+    });
+    await harness.navigateByUrl('/home');
+    await settle(harness);
+    expect(el().querySelector('.home-job')?.textContent).toContain('99%');
+    expect(el().querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe('99');
+    expect(el().querySelector<HTMLElement>('.heat-fill')?.style.width).toBe('99%');
   });
 
   it('tracks job progress from events, pauses, resumes and cancels', async () => {
@@ -595,6 +644,21 @@ describe('Exportar instalador', () => {
     expect(el().querySelector('[data-testid=installer-path]')?.textContent).toContain('installer-mock.exe');
   });
 
+  it('builds the test installer independently from the release', async () => {
+    const { el, core, harness } = await toProject();
+    await harness.navigateByUrl('/export');
+    await settle(harness);
+    const validate = vi.spyOn(core, 'validate');
+    const test = vi.spyOn(core, 'buildTestPatch');
+    const trigger = button(el(), 'Gerar instalador de teste');
+    trigger.closest('details')!.open = true;
+    trigger.click();
+    await settle(harness);
+    expect(test).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'menu');
+    expect(validate).not.toHaveBeenCalled();
+    expect(el().textContent).toContain('TEST.exe');
+  });
+
   it('links an incompatible segment before asking for a folder or building a patch', async () => {
     const { el, harness, core, wb } = await toProject();
     const segment = wb.segments()[0]!;
@@ -636,7 +700,7 @@ describe('Logs', () => {
     core.emit({ type: 'job.progress', jobId: 'j9', progress: 0.4 });
     core.emit({ type: 'job.finished', jobId: 'j9', ok: false, error: { code: 'PROVIDER_UNAVAILABLE', message: 'x' } });
     await settle(harness);
-    expect(el().querySelectorAll('ol.log li').length).toBe(3);
+    expect(el().querySelectorAll('[role="log"] > ol.log > li').length).toBe(3);
     expect(el().textContent).toContain('Job j9: 40%.');
 
     const select = el().querySelector('select') as HTMLSelectElement;

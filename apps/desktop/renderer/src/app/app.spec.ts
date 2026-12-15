@@ -72,7 +72,7 @@ describe('App shell', () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const links = (fixture.nativeElement as HTMLElement).querySelectorAll('nav a');
-    expect(links.length).toBe(8);
+    expect(links.length).toBe(9);
     expect(links[0]?.textContent).toContain('Início');
     expect(fixture.nativeElement.querySelector('a[href="#main"]')).not.toBeNull();
   });
@@ -93,13 +93,37 @@ describe('App shell', () => {
     expect(host.querySelector('bf-home-intro button')?.textContent).toContain('Add game folder');
     const links = [...host.querySelectorAll('nav a')];
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/home', '/library', '/compatibility', '/projects', '/editor', '/export', '/providers', '/logs',
+      '/home', '/library', '/compatibility', '/projects', '/editor', '/glossary', '/export', '/providers', '/logs',
     ]);
     const toggle = host.querySelector<HTMLButtonElement>('[aria-controls="sidebar"]')!;
     toggle.click();
     await fixture.whenStable();
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(links[1]?.getAttribute('aria-label')).toBe('Library');
+  });
+
+  it('closes the narrow menu on Escape and restores the desktop layout after resize', async () => {
+    const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1280);
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const toggle = root.querySelector<HTMLButtonElement>('[aria-controls="sidebar"]')!;
+    const resize = async (size: number) => {
+      width.mockReturnValue(size);
+      window.dispatchEvent(new Event('resize'));
+      await fixture.whenStable();
+    };
+    await resize(480);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    await fixture.whenStable();
+    expect(root.querySelector('main')!.inert).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await fixture.whenStable();
+    expect(root.querySelector('main')!.inert).toBe(false);
+    expect(document.activeElement).toBe(toggle);
+    await resize(1280);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('switches the UI language', async () => {

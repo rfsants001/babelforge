@@ -35,6 +35,15 @@ export function registerTokenProfile(def: TokenProfileDef): void {
 
 registerTokenProfile({ name: 'default', rules: DEFAULT_RULES });
 registerTokenProfile({
+  name: 'rpgmaker',
+  rules: [
+    { name: 'rpg-code', pattern: /\\(?:[A-Za-z]+\[[^\]\r\n]*\]|[A-Za-z]+|[\\$.|!><^{}])/g },
+    { name: 'rpg-position', pattern: /%\d+(?![\d$a-zA-Z])/g },
+    ...DEFAULT_RULES,
+  ],
+});
+
+registerTokenProfile({
   name: 'renpy',
   rules: [
     { name: 'renpy-interpolation', pattern: /\[(?:[^[\]\r\n]|\[[^[\]\r\n]*\])+\]/g },

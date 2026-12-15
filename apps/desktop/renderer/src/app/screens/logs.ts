@@ -28,22 +28,24 @@ import { StateView } from '../ui/state-view';
     @if (lines().length === 0) {
       <bf-state kind="empty" title="logs.empty" hint="logs.emptyHint" />
     } @else {
-      <ol class="log" role="log" [attr.aria-label]="i18n.t('logs.title')">
-        @for (l of lines(); track l.id) {
-          <li [class]="'lg-' + l.level">
-            <time class="mono dim">{{ l.at }}</time>
-            <span class="lvl">{{ i18n.t('level.log.' + l.level) }}</span>
-            <span>
-              @if (l.params['code']; as code) {
-                {{ i18n.t('error.' + code) }} <small class="dim">· {{ code }}</small>
-              } @else {
-                {{ i18n.t(l.key, l.params) }}
-              }
-              @if (l.repeated > 1) { <small class="dim">×{{ l.repeated }}</small> }
-            </span>
-          </li>
-        }
-      </ol>
+      <div role="log" [attr.aria-label]="i18n.t('logs.title')">
+        <ol class="log">
+          @for (l of lines(); track l.id) {
+            <li [class]="'lg-' + l.level">
+              <time class="mono dim">{{ l.at }}</time>
+              <span class="lvl">{{ i18n.t('level.log.' + l.level) }}</span>
+              <span>
+                @if (l.params['code']; as code) {
+                  {{ i18n.t('error.' + code) }} <small class="dim">· {{ code }}</small>
+                } @else {
+                  {{ i18n.t(l.key, l.params) }}
+                }
+                @if (l.repeated > 1) { <small class="dim">×{{ l.repeated }}</small> }
+              </span>
+            </li>
+          }
+        </ol>
+      </div>
     }
   `,
 })

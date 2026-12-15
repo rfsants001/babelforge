@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AiSettings } from '../src/main/ai-settings.js';
 import { RealCore } from '../src/main/ipc/real-core.js';
 import { createRouter } from '../src/main/ipc/router.js';
+import { pseudolocalize } from '../src/main/ipc/test-patch.js';
 import { openAppRuntime } from '../src/main/real-runtime.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -124,6 +125,37 @@ async function openProject(h: Harness, gameDir = GAME): Promise<{ game: GameInst
 }
 
 describe('translation planning and portable backup', () => {
+  it('expands Japanese text without changing RPG Maker substitutions', () => {
+    const input = {
+      id: 'rpgmaker:sample', source: '名前表示\\N[1]開始%1', tokenProfile: 'rpgmaker' as const,
+      context: { file: 'data/System.json' }, sourceHash: '0'.repeat(64), target: '',
+      protectedTokens: ['\\N[1]', '%1'], status: 'untranslated' as const,
+    };
+    const output = pseudolocalize(input);
+    expect(output).toBe('~ 名前表表示\\N[1]開始始%1 ~');
+  });
+
+  it('builds a synthetic test installer from a project without overwriting its files', async () => {
+    const h = setup('test-patch');
+    try {
+      const { project } = await openProject(h);
+      const [folder] = await readdir(join(h.dir, 'projects'));
+      const path = join(h.dir, 'projects', folder!, 'babelforge.project.json');
+      const before = await readFile(path);
+      h.folders.push(h.dir);
+      await h.value('dialog.pickFolder');
+      const built = await h.value<{ installerPath: string; segments: number; total: number }>(
+        'installer.testPatch', { projectId: project.id, outputDir: h.dir, category: 'menu' },
+      );
+      expect(built.installerPath).toContain('Babelforge-TEST-');
+      expect(built.segments).toBeGreaterThan(0);
+      expect(built.segments).toBe(built.total);
+      expect((await readFile(built.installerPath)).subarray(0, 2).toString()).toBe('MZ');
+      expect(await readFile(path)).toEqual(before);
+      expect(await h.value('segments.list', { projectId: project.id })).toMatchObject({ total: 0 });
+    } finally { await h.core.dispose(); }
+  }, 30_000);
+
   it('plans a menu sample, saves a project backup and previews import without replacing reviewed text', async () => {
     const h = setup('planning-and-backup');
     const receiver = setup('backup-receiver');
@@ -214,7 +246,11 @@ describe('installed translations and issue reports', () => {
       expect(await readFile(otherFile)).toEqual(otherPatched);
       expect(await readFile(installedFile, 'utf8')).toBe('fixture changed outside Babelforge');
       const mismatch = await h.value<TranslationInstallState>('library.translationStatus', { gameId: game.id, verify: true });
-      expect(mismatch.installed[0]).toMatchObject({ integrity: 'changed' });
+      expect(mismatch.installed[0]).toMatchObject({ integrity: 'changed',
+        conflicts: [{ path: candidate.file, kind: 'installed-hash',
+          expected: createHash('sha256').update(revisedFile).digest('hex'),
+          actual: createHash('sha256').update('fixture changed outside Babelforge').digest('hex') }],
+      });
 
       await writeFile(installedFile, revisedFile);
       const stateDir = join(gameDir, '.babelforge');
@@ -224,6 +260,11 @@ describe('installed translations and issue reports', () => {
       const backup = join(stateDir, 'backup', projectId, receipt.files.find((file) => file.backup)!.backup!);
       const originalBackup = await readFile(backup);
       await writeFile(backup, 'corrupted test backup', 'utf8');
+      expect((await h.value<TranslationInstallState>('library.translationStatus', { gameId: game.id, verify: true })).installed)
+        .toMatchObject([{ integrity: 'unavailable', conflicts: [{ kind: 'backup-hash',
+          expected: createHash('sha256').update(originalBackup).digest('hex'),
+          actual: createHash('sha256').update('corrupted test backup').digest('hex'),
+        }] }]);
       expect(await h.call('library.restoreTranslation', request)).toMatchObject({ ok: false, error: { code: 'PATCH_CONFLICT' } });
       expect(await readFile(installedFile, 'utf8')).toBe(revisedFile);
       expect(await readFile(otherFile)).toEqual(otherPatched);
@@ -331,7 +372,7 @@ describe('router + RealCore: fixture -> installer .exe (mock provider)', () => {
       expect(denied.ok).toBe(false);
       h.folders.push(root);
       await h.value('dialog.pickFolder', {});
-      const built = await h.value<{ installerPath: string; sha256: string }>('installer.build', {
+      const built = await h.value<{ installerPath: string; sha256: string; releasePath: string; metadataPath: string }>('installer.build', {
         projectId: project.id,
         outputDir: outDir,
         title: 'Fixture PT-BR installer',
@@ -341,6 +382,14 @@ describe('router + RealCore: fixture -> installer .exe (mock provider)', () => {
       expect(built.installerPath.startsWith(outDir)).toBe(true);
       expect((await readFile(built.installerPath)).toString('latin1', 0, 2)).toBe('MZ');
       expect(built.sha256).toMatch(/^[a-f0-9]{64}$/);
+      const attachment = await readFile(built.releasePath, 'utf8');
+      const metadata = JSON.parse(await readFile(built.metadataPath, 'utf8'));
+      expect(attachment).toContain('SHA-256 ' + built.sha256);
+      expect(metadata).toMatchObject({
+        patchId: project.id, language: { source: 'en', target: 'pt-BR' }, installer: { sha256: built.sha256 },
+        game: { compatibleBuilds: [{ anchorFile: 'FixtureGame.exe' }] },
+        changes: { added: expect.arrayContaining(['data/text/ui.json']), changed: [], removed: [] },
+      });
       const manifest = await h.value<ProjectManifest>('project.open', { projectId: project.id });
       expect(manifest.credits).toEqual({ authors: ['Rafa', 'Fulano'], translationLicense: 'CC-BY-SA-4.0' });
     } finally {

@@ -1,5 +1,6 @@
 <section class="quick-ai" [attr.aria-label]="i18n.t('ai.quick.title')">
   <div class="actions">
+    @if (!projectId() && result()) { <h2>{{ i18n.t('ai.quick.title') }}</h2> }
     <button type="button" class="btn" [disabled]="disabled() || detecting() || applying()" (click)="detect()">
       {{ i18n.t(detecting() ? 'ai.quick.detecting' : result() ? 'ai.quick.retry' : 'ai.quick.title') }}
     </button>
@@ -19,7 +20,7 @@
             } @else {
               <div class="field">
                 <label [attr.for]="projectId() ? 'quick-project-model' : 'quick-default-model'">{{ i18n.t('ai.quick.localModel') }}</label>
-                <select #localModel [id]="projectId() ? 'quick-project-model' : 'quick-default-model'" [disabled]="applying() || disabled()">
+                <select class="input" #localModel [id]="projectId() ? 'quick-project-model' : 'quick-default-model'" [disabled]="applying() || disabled()">
                   @for (model of detected.models; track model) { <option [value]="model">{{ model }}</option> }
                 </select>
                 <button type="button" class="btn" [disabled]="applying() || disabled()" (click)="apply('openai-compatible', localModel.value)">{{ i18n.t('ai.quick.useOllama') }}</button>

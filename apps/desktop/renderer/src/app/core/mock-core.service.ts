@@ -261,6 +261,10 @@ export class MockCoreService extends CoreService {
     await this.enter('validate');
     return [];
   }
+  async buildTestPatch(_projectId: string, outputDir: string) {
+    await this.enter('buildTestPatch');
+    return { installerPath: outputDir + '/TEST.exe', segments: 1, total: 1 };
+  }
   async buildInstaller(_projectId: string, outputDir: string) {
     await this.enter('buildInstaller');
     return { installerPath: `${outputDir}/installer-mock.exe`, sha256: 'a'.repeat(64) };

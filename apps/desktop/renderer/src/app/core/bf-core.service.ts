@@ -155,6 +155,9 @@ export class BfCoreService extends CoreService {
   async validate(projectId: string) {
     return (await this.call('validation.list', { projectId })).issues;
   }
+  buildTestPatch(projectId: string, outputDir: string, category?: Parameters<CoreService['buildTestPatch']>[2]) {
+    return this.call('installer.testPatch', { projectId, outputDir, category });
+  }
   buildInstaller(projectId: string, outputDir: string, meta?: InstallerMeta) {
     return this.call('installer.build', { projectId, outputDir, ...(meta ?? this.defaultMeta(projectId)) });
   }

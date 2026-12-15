@@ -129,7 +129,10 @@ export abstract class CoreService {
   abstract cancelJob(jobId: string): Promise<boolean>;
   abstract validate(projectId: string): Promise<ValidationIssue[]>;
   /** Sem `meta`, usa título, autores e licença do projeto. */
-  abstract buildInstaller(projectId: string, outputDir: string, meta?: InstallerMeta): Promise<{ installerPath: string; sha256: string }>;
+  abstract buildTestPatch(projectId: string, outputDir: string, category?: SegmentCategory): Promise<{
+    installerPath: string; segments: number; total: number;
+  }>;
+  abstract buildInstaller(projectId: string, outputDir: string, meta?: InstallerMeta): Promise<{ installerPath: string; sha256: string; releasePath?: string; metadataPath?: string }>;
   /** Todos os segmentos do projeto (pagina o canal `segments.list` por baixo). */
   abstract listSegments(projectId: string): Promise<EditorSegment[]>;
   abstract listSegmentsPage(projectId: string, query?: SegmentQuery): Promise<SegmentsPage>;

@@ -1,3 +1,4 @@
+import type { RetroFileKind } from './ipc/retro-workspace.js';
 import { join } from 'node:path';
 import { IpcEventChannels } from '@babelforge/contracts';
 import { BrowserWindow, app, dialog, ipcMain, protocol, safeStorage, session } from 'electron';
@@ -88,6 +89,16 @@ async function pickFolder(title?: string): Promise<string | null> {
   return res.canceled || res.filePaths[0] === undefined ? null : res.filePaths[0];
 }
 
+async function pickRetroFile(kind: RetroFileKind): Promise<string | null> {
+  const filters: Electron.FileFilter[] = kind === 'image'
+    ? [{ name: 'ROM / Disc image', extensions: ['nes', 'sfc', 'smc', 'md', 'gen', 'bin', 'z64', 'v64', 'n64', 'iso', 'img', 'cue', 'gb', 'gbc', 'gba'] }]
+    : kind === 'profile' ? [{ name: 'Babelforge profile', extensions: ['json'] }]
+      : process.platform === 'win32' ? [{ name: 'Emulator executable', extensions: ['exe'] }] : [];
+  const opts: Electron.OpenDialogOptions = { properties: ['openFile'], filters };
+  const res = mainWindow ? await dialog.showOpenDialog(mainWindow, opts) : await dialog.showOpenDialog(opts);
+  return res.canceled ? null : res.filePaths[0] ?? null;
+}
+
 /** Core real (pipeline + SQLite); o mock só existe em dev/teste com BF_MOCK_CORE=1. */
 async function createCore(): Promise<{ handlers: HandlerMap; dispose(): void | Promise<void> }> {
   if (shouldUseMockCore(process.env, app.isPackaged)) return new MockCoreService(emitToRenderer);
@@ -113,7 +124,7 @@ async function createCore(): Promise<{ handlers: HandlerMap; dispose(): void | P
     providerFactory: (id) => factory(id),
     mockProvider: shouldMockProvider(process.env, app.isPackaged),
   });
-  return new RealCore({ runtime, tools, dataDir, emit: emitToRenderer, pickFolder, ai });
+  return new RealCore({ runtime, tools, dataDir, emit: emitToRenderer, pickFolder, pickRetroFile, ai });
 }
 
 app.whenReady().then(async () => {

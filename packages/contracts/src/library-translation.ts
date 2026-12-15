@@ -1,9 +1,16 @@
 import { z } from 'zod';
 import { GameInstallSchema } from './game.js';
 import { ProjectManifestSchema } from './project.js';
+import { SafeRelativePathSchema } from './patch.js';
 import { Sha256Schema } from './base.js';
 
 export const InstalledPatchIdSchema = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+export const PatchConflictDetailSchema = z.object({
+  path: SafeRelativePathSchema,
+  kind: z.enum(['installed-missing', 'installed-hash', 'installed-unavailable', 'backup-unavailable', 'backup-hash']),
+  expected: Sha256Schema.optional(),
+  actual: Sha256Schema.optional(),
+});
 export const InstalledTranslationSchema = z.object({
   patchId: InstalledPatchIdSchema,
   name: z.string().max(512).optional(),
@@ -13,6 +20,7 @@ export const InstalledTranslationSchema = z.object({
   files: z.number().int().nonnegative().optional(),
   integrity: z.enum(['unchecked', 'verified', 'changed', 'unavailable']),
   canUpdate: z.boolean(),
+  conflicts: z.array(PatchConflictDetailSchema).max(100).optional(),
 });
 export type InstalledTranslation = z.infer<typeof InstalledTranslationSchema>;
 

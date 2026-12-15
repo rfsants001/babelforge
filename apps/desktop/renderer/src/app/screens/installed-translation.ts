@@ -27,6 +27,21 @@ type Confirmation = { action: Action; translation: Translation };
             @if (item.installedAt) { <p class="dim">{{ i18n.t('installed.date', { date: installedDate(item.installedAt) }) }}</p> }
             @if (item.revision) { <p class="dim mono" [title]="item.revision">{{ i18n.t('report.revision', { revision: item.revision.slice(0, 8) }) }}</p> }
             <p class="dim">{{ i18n.t('installed.integrity.' + item.integrity) }}</p>
+            @if (item.conflicts?.length) {
+              <details class="install-report">
+                <summary>{{ i18n.t('installed.conflicts') }}</summary>
+                <ul>
+                  @for (conflict of item.conflicts; track conflict.path) {
+                    <li>
+                      <strong class="mono">{{ conflict.path }}</strong>
+                      <p>{{ i18n.t('installed.conflict.' + conflict.kind) }}</p>
+                      @if (conflict.expected) { <p class="hash mono">{{ i18n.t('installed.expected') }} {{ conflict.expected }}</p> }
+                      @if (conflict.actual) { <p class="hash mono">{{ i18n.t('installed.actual') }} {{ conflict.actual }}</p> }
+                    </li>
+                  }
+                </ul>
+              </details>
+            }
             <div class="actions">
               @if (item.canUpdate) {
                 <button type="button" class="btn" [disabled]="busy() || current.busy || current.recoveryRequired"
@@ -62,6 +77,7 @@ type Confirmation = { action: Action; translation: Translation };
   styles: [`
     :host { display: block; margin-block-start: 1rem; }
     summary { cursor: pointer; }
+    .hash, li strong { overflow-wrap: anywhere; }
     .install-entry { padding-block: .75rem; border-block-end: 1px solid var(--line); }
     .install-report, .install-panel > button { margin-block-start: .75rem; }
     dialog { max-inline-size: min(28rem, 95vw); }
@@ -116,6 +132,10 @@ export class InstalledTranslation {
       this.notice.set(action);
     } catch (error) {
       this.error.set(error instanceof BfFailure ? error.error.code : 'UNKNOWN');
+      if (this.error() === 'PATCH_CONFLICT' || this.error() === 'SOURCE_HASH_MISMATCH' || this.error() === 'BUILD_FAILED') {
+        const details = await this.core.translationStatus(gameId, true).catch(() => null);
+        if (details) this.state.set(details);
+      }
     } finally {
       this.busy.set(false);
     }

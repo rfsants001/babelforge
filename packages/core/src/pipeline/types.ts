@@ -87,6 +87,8 @@ export interface PipelineRequest {
   patchDir?: string;
   /** Installer `.exe` path (default `<projectDir>/out/Babelforge-<game>-<lang>-setup.exe`). */
   installerFile?: string;
+  /** Isolated, synthetic patch with a distinct identifier and test label. */
+  patchTest?: boolean;
   /** Version anchor inside the install dir. Default: the first executable. */
   anchorFile?: string;
   /** Reuse an existing job id (resume continues the same checkpoints). */

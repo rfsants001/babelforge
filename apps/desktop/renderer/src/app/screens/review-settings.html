@@ -1,4 +1,4 @@
-<details>
+<details class="panel panel-copy">
   <summary>{{ i18n.t('review.settings') }}</summary>
   <form (submit)="$event.preventDefault(); save()">
     <div class="field">
@@ -6,7 +6,7 @@
       <select id="reviewer" class="input" aria-describedby="reviewer-hint" [value]="reviewer()"
               (change)="reviewer.set($any($event.target).value); saved.set(false)">
         <option value="">{{ i18n.t('review.off') }}</option>
-        @for (id of options(); track id) {
+        @for (id of options(); track $index) {
           <option [value]="id" [selected]="id === reviewer()">{{ id === 'ollama' ? 'Ollama' : id }}</option>
         }
       </select>

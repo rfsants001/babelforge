@@ -15,10 +15,27 @@ const PAGE_SIZE = 20;
   selector: 'bf-editor',
   imports: [StateView, RouterLink, SegmentContextImage, TranslationReportForm],
   styles: [`
+    .filters { flex: 1 1 100%; align-items: center; }
+    .filters label { display: flex; align-items: center; gap: 6px; min-height: 40px; }
+    .filters label:last-child { flex: 1 1 180px; }
+    .filters input[type=search] { width: 100%; }
     .editor-review-tools { align-items: end; flex-wrap: wrap; margin-block-end: 1rem; }
     .editor-review-tools select { max-inline-size: min(36rem, 70vw); }
     .editor-review-tools p { margin-block: .6rem .25rem; }
-    .segment-file { overflow-wrap: anywhere; font-size: .85em; }
+    .segment-file { overflow-wrap: anywhere; font-size: 13px; margin: 4px 0 12px; }
+    .cell-sp > .btn, .cell-dst > .btn { justify-self: start; }
+    .cell-sp > .btn { padding-inline: 8px; }
+    .cell-sp:has(bf-translation-report-form, details[open]) { grid-column: 1 / -1; max-width: 640px; }
+    .cell-sp:has(bf-translation-report-form) { padding-top: 12px; border-top: 1px solid var(--bf-border); }
+    .cell-sp:has(bf-translation-report-form) > .btn { border-color: var(--bf-accent); }
+    .cell-src, .cell-st { padding-top: 8px; }
+    @container content (max-width: 540px) {
+      .filters label:first-child, .filters label:first-child select, .filters > select { width: 100%; }
+      .editor-review-tools { gap: 8px; }
+      .editor-review-tools p { margin: 0; }
+      .editor-pages { justify-content: space-between; }
+      .editor-pages span { flex-basis: 100%; order: -1; }
+    }
     .review-target { margin-block: .5rem; }
     .reported-image { display: block; max-inline-size: min(100%, 48rem); block-size: auto; }
   `],
@@ -28,29 +45,31 @@ const PAGE_SIZE = 20;
         <h1 tabindex="-1">{{ i18n.t('editor.title') }}</h1>
         <p class="sub">{{ i18n.t('editor.count') }}: {{ rows().length }} / {{ wb.segments().length }}</p>
       </div>
-      <div class="actions filters">
-        <label>
-          <span class="sr-only">{{ i18n.t('editor.filterStatus') }}</span>
-          <select class="input" [value]="status()" (change)="filterStatus($any($event.target).value)" [attr.aria-label]="i18n.t('editor.filterStatus')">
-            <option value="all">{{ i18n.t('editor.allStatuses') }}</option>
-            <option value="needs-review">{{ i18n.t('editor.needsReview') }}</option>
-            <option value="ai-review">{{ i18n.t('review.flagged') }}</option>
-            @for (s of statuses; track s) {
-              <option [value]="s">{{ i18n.t('status.' + s) }}</option>
-            }
+      @if (wb.project().data && wb.segments().length > 0) {
+        <div class="actions filters">
+          <label>
+            <span class="sr-only">{{ i18n.t('editor.filterStatus') }}</span>
+            <select class="input" [value]="status()" (change)="filterStatus($any($event.target).value)" [attr.aria-label]="i18n.t('editor.filterStatus')">
+              <option value="all">{{ i18n.t('editor.allStatuses') }}</option>
+              <option value="needs-review">{{ i18n.t('editor.needsReview') }}</option>
+              <option value="ai-review">{{ i18n.t('review.flagged') }}</option>
+              @for (s of statuses; track s) {
+                <option [value]="s">{{ i18n.t('status.' + s) }}</option>
+              }
+            </select>
+          </label>
+          <select class="input" [value]="category()" (change)="filterCategory($any($event.target).value)" [attr.aria-label]="i18n.t('planning.category')">
+            <option value="">{{ i18n.t('planning.all') }}</option>
+            @for (kind of categories; track kind) { <option [value]="kind">{{ i18n.t('category.' + kind) }}</option> }
           </select>
-        </label>
-        <select class="input" [value]="category()" (change)="filterCategory($any($event.target).value)" [attr.aria-label]="i18n.t('planning.category')">
-          <option value="">{{ i18n.t('planning.all') }}</option>
-          @for (kind of categories; track kind) { <option [value]="kind">{{ i18n.t('category.' + kind) }}</option> }
-        </select>
-        <label><input type="checkbox" [checked]="blocking()" (change)="filterBlocking($any($event.target).checked)" /> {{ i18n.t('editor.blockingOnly') }}</label>
-        <button type="button" class="btn" (click)="nextBlocker()" [disabled]="!blockers().length">{{ i18n.t('editor.nextBlocker') }}</button>
-        <label>
-          <span class="sr-only">{{ i18n.t('editor.search') }}</span>
-          <input #searchInput type="search" class="input" [value]="query()" (input)="filterQuery($any($event.target).value)" [placeholder]="i18n.t('editor.search')" [attr.aria-label]="i18n.t('editor.search')" />
-        </label>
-      </div>
+          <label><input type="checkbox" [checked]="blocking()" (change)="filterBlocking($any($event.target).checked)" /> {{ i18n.t('editor.blockingOnly') }}</label>
+          <button type="button" class="btn" (click)="nextBlocker()" [disabled]="!blockers().length">{{ i18n.t('editor.nextBlocker') }}</button>
+          <label>
+            <span class="sr-only">{{ i18n.t('editor.search') }}</span>
+            <input #searchInput type="search" class="input" [value]="query()" (input)="filterQuery($any($event.target).value)" [placeholder]="i18n.t('editor.search')" [attr.aria-label]="i18n.t('editor.search')" />
+          </label>
+        </div>
+      }
     </header>
 
     @if (issue(); as current) {
@@ -128,7 +147,7 @@ const PAGE_SIZE = 20;
             <span role="columnheader">{{ i18n.t('editor.source') }}</span>
             <span role="columnheader">{{ i18n.t('editor.target') }}</span>
             <span role="columnheader">{{ i18n.t('editor.status') }}</span>
-            <span role="columnheader">{{ i18n.t('editor.speaker') }}</span>
+            <span role="columnheader">{{ i18n.t('editor.context') }}</span>
           </div>
           @for (s of visibleRows(); track s.id; let index = $index) {
             <div class="seg-row" role="row" [attr.data-segment]="s.id" [attr.aria-rowindex]="page() * pageSize + index + 2">
@@ -201,6 +220,7 @@ const PAGE_SIZE = 20;
                 <span class="dot" [class]="'st-' + s.status" aria-hidden="true"></span>{{ i18n.t('status.' + s.status) }}
               </div>
               <div class="cell-sp dim" role="cell">
+                <span class="cell-label" aria-hidden="true">{{ i18n.t('editor.context') }}</span>
                 @if (wb.project().data; as project) {
                   <bf-segment-context-image [segmentKey]="project.id + ':' + s.id" />
                 }

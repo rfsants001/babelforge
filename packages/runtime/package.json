@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@babelforge/adapter-fixture-json": "workspace:*",
+    "@babelforge/adapter-rpgmaker": "workspace:*",
     "@babelforge/adapter-renpy": "workspace:*",
     "@babelforge/adapter-skyrim": "workspace:*",
     "@babelforge/adapter-unity": "workspace:*",

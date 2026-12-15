@@ -8,7 +8,11 @@ import type { ErrorKey } from '../core/workbench.service';
   styles: ':host { display: block; }',
   template: `
     <div class="state" [class]="kind()" [attr.role]="kind() === 'error' ? 'alert' : 'status'">
-      <span class="glyph" aria-hidden="true"></span>
+      @if (kind() === 'loading') {
+        <span class="glyph" aria-hidden="true"></span>
+      } @else {
+        <svg class="pixel-icon" aria-hidden="true"><use [attr.href]="'brand/pixel-icons.svg#i-' + (kind() === 'error' ? 'alert' : 'folder')" /></svg>
+      }
       <div>
         <p class="state-title">{{ heading() }}</p>
         @if (detail()) {

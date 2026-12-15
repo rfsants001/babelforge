@@ -6,6 +6,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resolveTools } from '@babelforge/runtime';
+import { exitCodeFor } from '../src/exit-codes.js';
+
+it('distinguishes patch conflicts, recovery and game directory failures', () => {
+  expect(exitCodeFor('PATCH_CONFLICT')).toBe(45);
+  expect(exitCodeFor('PATCH_RECOVERY_REQUIRED')).toBe(46);
+  expect(exitCodeFor('GAME_FOLDER_WRITE_FAILED')).toBe(47);
+});
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = join(here, '../dist/main.js');

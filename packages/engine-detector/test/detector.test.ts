@@ -135,3 +135,19 @@ describe('Ren’Py detector', () => {
     expect(detection!.evidences.map((e) => e.path)).toEqual(['game', 'renpy/bootstrap.py']);
   });
 });
+
+
+describe('RPG Maker detector', () => {
+  it.each([
+    ['rpgmaker-mv', 'www', 'rpg_core.js'],
+    ['rpgmaker-mz', '', 'rmmz_core.js'],
+  ])('recognizes the engine marker and readable database for %s', async (engine, prefix, marker) => {
+    const root = join(dir, prefix);
+    await mkdir(join(root, 'js'), { recursive: true });
+    await mkdir(join(root, 'data'), { recursive: true });
+    await writeFile(join(root, 'js', marker), '// Synthetic marker');
+    expect((await createDefaultRegistry().detectAll(game())).some((item) => item.engine === engine)).toBe(false);
+    await writeFile(join(root, 'data/System.json'), '{}');
+    expect(await createDefaultRegistry().detectAll(game())).toMatchObject([{ engine, confidence: 1 }]);
+  });
+});

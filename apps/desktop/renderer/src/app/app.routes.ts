@@ -31,5 +31,7 @@ export const routes: Routes = [
     const loadComponent = LAZY[screen];
     return { path: screen, data: { screen }, ...(loadComponent ? { loadComponent } : { component: IMPLEMENTED[screen] ?? Placeholder }) };
   }),
+  { path: 'retro', pathMatch: 'full', redirectTo: 'library/retro' },
+  { path: 'library/retro', loadComponent: () => import('./screens/retro').then(({ Retro }) => Retro) },
   { path: '**', redirectTo: 'home' },
 ];

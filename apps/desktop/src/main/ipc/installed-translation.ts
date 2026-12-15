@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { InstalledPatchIdSchema, Sha256Schema, type BfErrorCode, type InstalledTranslation } from '@babelforge/contracts';
+import { InstalledPatchIdSchema, PatchConflictDetailSchema, Sha256Schema, type BfErrorCode, type InstalledTranslation } from '@babelforge/contracts';
 import { assertVerified, extractPatchPackage, readPatchPackage, runPatcher, verifyPatchOnCopy } from '@babelforge/patch-builder';
 import { installedPatchBaseline } from '@babelforge/workspace';
 import { z } from 'zod';
@@ -18,6 +18,7 @@ const statusMessage = z.object({
     files: z.number().int().nonnegative().optional(),
     integrity: z.enum(['verified', 'changed', 'unavailable']).optional(),
     error: z.string().optional(),
+    conflicts: z.array(PatchConflictDetailSchema).max(100).optional(),
   })),
   pending: z.array(z.object({ patchId: InstalledPatchIdSchema })),
 });

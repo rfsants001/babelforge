@@ -1,5 +1,5 @@
 .quick-ai, .quick-option { display: grid; gap: 10px; }
-.quick-ai p, .quick-ai h3 { margin: 0; }
+.quick-ai p, .quick-ai h2, .quick-ai h3 { margin: 0; }
 .quick-ai [role="status"]:empty { display: none; }
 .quick-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 12px; }
 .quick-option {
@@ -10,4 +10,6 @@
   border-radius: var(--bf-radius);
 }
 .quick-option .btn { justify-self: start; }
+.quick-option h3 { color: var(--bf-highlight); font-size: 16px; }
+.quick-ai .actions { justify-content: space-between; }
 .quick-option p { color: var(--bf-text-dim); }

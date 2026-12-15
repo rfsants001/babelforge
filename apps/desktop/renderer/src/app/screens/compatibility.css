@@ -2,7 +2,7 @@
   display: grid;
   gap: var(--bf-stack-gap);
 }
-.report-ready h2, .report-blocked h2 { font: 600 clamp(1.35rem, 3vw, 1.8rem)/1.15 var(--bf-display); }
+.report-ready h2, .report-blocked h2 { font: clamp(18px, 2.4vw, 24px)/1.25 var(--bf-display); letter-spacing: -.04em; }
 .report-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
@@ -16,6 +16,8 @@
   border-radius: var(--bf-radius);
 }
 .report-facts dt { color: var(--bf-text-dim); }
+.report-ready h2 { color: var(--bf-ok); }
+.report-blocked h2 { color: var(--bf-danger); }
 .report-facts dd { margin: 4px 0 0; font-size: 1.35rem; font-weight: 600; }
 .report-technical-content, .report-help > div { margin-block-start: 16px; }
 .report-help { padding-block-start: 8px; border-top: 1px solid var(--bf-border); }

@@ -367,7 +367,11 @@ const patch: Stage = async (env) => {
     installDir: game.installDir,
     buildDir: layout(env.projectDir).build,
     outFile,
-    meta: patchMeta(manifest, game, adapter, anchor, nowIso(env.deps)),
+    meta: {
+      ...patchMeta(manifest, game, adapter, anchor, nowIso(env.deps)),
+      ...(env.req.patchTest ? { patchId: env.jobId, name: 'TEST — ' + game.title, version: '0.0.0-test',
+        disclaimer: 'Synthetic Babelforge test patch. Use only on a copy of the game.' } : {}),
+    },
     ...(originalFile ? { originalFile } : {}),
     ...(env.deps.tools.genPat ? { genPat: env.deps.tools.genPat } : {}),
   });

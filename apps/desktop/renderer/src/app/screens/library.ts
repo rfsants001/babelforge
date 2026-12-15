@@ -1,9 +1,10 @@
-import { Component, ElementRef, OnInit, inject, input, signal, viewChild } from '@angular/core';
-import { Router } from '@angular/router';
+import { Component, computed, ElementRef, OnInit, inject, input, signal, viewChild } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import type { GameInstall } from '@babelforge/contracts';
 import { Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { GameRemoval } from '../ui/game-removal';
+import { LibraryTabs } from '../ui/library-tabs';
 import { HomeIntro } from '../ui/home-intro';
 import { InstalledTranslation } from './installed-translation';
 import { TranslationReportImport } from './translation-report-import';
@@ -11,7 +12,7 @@ import { StateView } from '../ui/state-view';
 
 @Component({
   selector: 'bf-library',
-  imports: [HomeIntro, StateView, GameRemoval, InstalledTranslation, TranslationReportImport],
+  imports: [RouterLink, LibraryTabs, HomeIntro, StateView, GameRemoval, InstalledTranslation, TranslationReportImport],
   styleUrl: './library.css',
   template: `
     @if (home()) {
@@ -23,8 +24,9 @@ import { StateView } from '../ui/state-view';
           <p class="sub">{{ i18n.t('library.sub') }}</p>
         </div>
         <div class="actions">
-          <button type="button" class="btn" (click)="wb.loadLibrary()">{{ i18n.t('library.rescan') }}</button>
-          <button #addButton type="button" class="btn primary" [attr.aria-expanded]="adding()" (click)="toggleAdd(addButton)">
+          <button type="button" class="btn" [disabled]="wb.library().phase === 'loading'" (click)="wb.loadLibrary()">{{ i18n.t('library.rescan') }}</button>
+          <button #addButton type="button" class="btn primary" [attr.aria-expanded]="adding()" [attr.aria-disabled]="choosing() || wb.library().phase === 'loading' || null" (click)="!choosing() && wb.library().phase !== 'loading' && toggleAdd(addButton)">
+            <svg class="pixel-icon" aria-hidden="true"><use href="brand/pixel-icons.svg#i-plus" /></svg>
             {{ i18n.t('library.addFolder') }}
           </button>
         </div>
@@ -32,7 +34,12 @@ import { StateView } from '../ui/state-view';
     }
 
     <div class="work-area library-body">
-      @if (!home()) { <bf-translation-report-import /> }
+      @if (!home()) {
+        <div class="library-tools">
+          <bf-library-tabs />
+          <bf-translation-report-import />
+        </div>
+      }
       @if (adding()) {
         <form id="folder-form" class="panel library-folder" (submit)="$event.preventDefault(); add()">
           <label for="folder-path">{{ i18n.t('library.pathLabel') }}</label>
@@ -49,7 +56,7 @@ import { StateView } from '../ui/state-view';
         }
         @case ('error') {
           <bf-state kind="error" [code]="wb.library().error">
-            <button type="button" class="btn" (click)="wb.loadLibrary()">{{ i18n.t('common.retry') }}</button>
+            <button type="button" class="btn" [disabled]="wb.library().phase === 'loading'" (click)="wb.loadLibrary()">{{ i18n.t('common.retry') }}</button>
           </bf-state>
         }
       }
@@ -68,14 +75,32 @@ import { StateView } from '../ui/state-view';
       <p class="library-status" role="status">{{ added() ? i18n.t('home.added') : '' }}</p>
 
       @if (home()) {
-        <h2 class="library-heading" id="library-games">{{ i18n.t('home.yourGames') }}</h2>
+        <div class="collection">
+          <h2 class="library-heading" id="library-games">{{ i18n.t('home.yourGames') }}</h2>
+          <a class="retro-link" routerLink="/library/retro">
+            <svg class="pixel-icon" aria-hidden="true"><use href="brand/pixel-icons.svg#i-gamepad" /></svg>
+            {{ i18n.t('library.retroGames') }}
+          </a>
+        </div>
+      } @else if (wb.games().length) {
+        <div class="collection">
+          <input #search type="search" class="input" [placeholder]="i18n.t('library.search')" [attr.aria-label]="i18n.t('library.search')"
+                 [value]="filter()" (input)="filter.set(search.value)" aria-controls="game-cards" />
+          <span role="status" class="mono dim">{{ visibleGames().length }} / {{ wb.games().length }}</span>
+          @if (filter()) {
+            <button type="button" class="btn" (click)="filter.set(''); search.focus()">{{ i18n.t('library.clearSearch') }}</button>
+          }
+        </div>
+        @if (!visibleGames().length) {
+          <bf-state kind="empty" title="library.noResults" />
+        }
       }
       @if (wb.library().phase === 'ready' && wb.games().length === 0) {
         <bf-state kind="empty" title="library.empty" hint="library.emptyHint" />
       }
 
       <ul id="game-cards" class="cards" aria-label="{{ i18n.t('library.title') }}">
-        @for (g of wb.games(); track g.id) {
+        @for (g of visibleGames(); track g.id) {
           <li class="card game">
             <div class="game-art" aria-hidden="true"><span>{{ initials(g.title) }}</span></div>
             <bf-game-removal class="game-close" [gameId]="g.id" [title]="g.title" [iconOnly]="true" />
@@ -128,13 +153,22 @@ export class Library implements OnInit {
   private readonly router = inject(Router);
   protected readonly adding = signal(false);
   protected readonly path = signal('');
+  protected readonly filter = signal('');
+  protected readonly visibleGames = computed(() => {
+    const query = this.filter().trim().toLowerCase();
+    const games = this.wb.games();
+    return query ? games.filter((game) =>
+      (game.title + ' ' + this.i18n.t('store.' + game.store)).toLowerCase().includes(query),
+    ) : games;
+  });
 
   ngOnInit(): void {
     if (this.wb.library().phase === 'idle') void this.wb.loadLibrary();
   }
 
   protected initials(title: string): string {
-    return title.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
+    const words = title.replace(/\([^)]*\)/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+    return words.slice(0, 2).map((word) => Array.from(word)[0]).join('').toUpperCase() || 'B';
   }
 
   protected pct(v: number): number {
@@ -172,6 +206,7 @@ export class Library implements OnInit {
     this.added.set(false);
     await this.wb.addFolder(p);
     if (this.wb.library().phase === 'ready') {
+      this.filter.set('');
       this.added.set(true);
       this.path.set('');
       this.adding.set(false);

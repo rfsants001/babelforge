@@ -33,7 +33,7 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
       }
     } @else {
       @if (view(); as settings) {
-        <div class="panel providers-panel quick-panel">
+        <div class="providers-panel quick-panel">
           <bf-quick-ai-setup [settings]="settings" [disabled]="saving() || testing() || fetching()"
                              (applyingChange)="quickApplying.set($event)" (configured)="load()" />
         </div>
@@ -189,10 +189,10 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
   styles: `
     fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 12px; min-width: 0; }
     legend { padding: 0; }
-    legend h2 { margin: 0 0 6px; }
+    legend h2 { margin: 0 0 12px; }
     .providers-panel, .providers-message { margin-inline: var(--bf-page-inset); }
-    .quick-panel { margin-block-end: var(--bf-stack-gap); }
-    .providers-panel { max-width: 54rem; padding: clamp(14px, 2.6vw, 24px); }
+    .quick-panel { margin-block-end: 16px; overflow-wrap: anywhere; }
+    .providers-panel { max-width: 60rem; }
     .choice {
       display: flex;
       gap: 12px;
@@ -204,10 +204,12 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
       border-radius: var(--bf-radius);
       cursor: pointer;
     }
-    .choice:has(:checked) { border-color: var(--bf-accent); }
+    .choice:hover { border-color: var(--bf-control); }
+    .choice:has(:checked) { border-color: var(--bf-accent); background: #34291e; }
     .choice:focus-within { outline: 2px solid var(--bf-accent-hot); outline-offset: 2px; }
     .choice input { margin-top: 4px; }
-    .sub-fields { display: grid; gap: 12px; margin-inline-start: clamp(4px, 2vw, 24px); max-width: 40rem; }
+    .sub-fields { display: grid; gap: 16px; margin-inline-start: clamp(4px, 2vw, 24px); max-width: 40rem; }
+    .sub-fields .cta-row { margin-block: 0; }
     p { margin: 0; }
     .howto ol { margin: 4px 0 0; padding-inline-start: 20px; }
     form { display: grid; gap: 14px; }

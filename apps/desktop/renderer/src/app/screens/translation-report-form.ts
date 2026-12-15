@@ -28,7 +28,7 @@ import { I18nService } from '../i18n.service';
       @if (failed()) { <p role="alert">{{ i18n.t('report.invalid') }}</p> }
     </form>
   `,
-  styles: [':host { display: block; margin-block-start: .75rem; } textarea { inline-size: 100%; }'],
+  styles: [':host { display: block; margin-block-start: .75rem; } select, textarea { inline-size: 100%; } textarea { resize: vertical; } button { justify-self: start; }'],
 })
 export class TranslationReportForm {
   readonly patchId = input.required<string>();

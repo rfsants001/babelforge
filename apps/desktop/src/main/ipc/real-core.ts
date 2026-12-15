@@ -1,3 +1,4 @@
+import { RetroWorkspace, retroFailure, type RetroFileKind } from './retro-workspace.js';
 import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,7 @@ import {
   GameInstallSchema,
   GlossaryEntrySchema,
   ProjectManifestSchema,
+  PatchManifestSchema,
   type BfError,
   type BfErrorCode,
   type GameInstall,
@@ -22,8 +24,8 @@ import {
 import { saveWorkspaceSegments, segmentCategory, similarApproved, toBfError, type PipelineTools, type StageName } from '@babelforge/core';
 import { PathGuard } from '@babelforge/game-library';
 import { buildInstaller } from '@babelforge/installer-builder';
-import { verifyPatchOnCopy } from '@babelforge/patch-builder';
-import type { Runtime } from '@babelforge/runtime';
+import { readPatchPackage, verifyPatchOnCopy } from '@babelforge/patch-builder';
+import { createRuntime, type Runtime } from '@babelforge/runtime';
 import { validateSegments } from '@babelforge/validation';
 import { installedPatchBaseline, readAllSegments, writeSegments } from '@babelforge/workspace';
 import { z } from 'zod';
@@ -31,6 +33,8 @@ import { SettingsError, type AiSettings } from '../ai-settings.js';
 import type { EmitEvent } from './mock-core.js';
 import { applyVerifiedUpdate, readInstalledTranslations, restoreTranslation } from './installed-translation.js';
 import { exportProject, mergeExchange } from './project-exchange.js';
+import { pseudolocalize } from './test-patch.js';
+import { releaseNotes, releaseSheet } from './translation-release.js';
 import type { HandlerMap } from './router.js';
 
 /** Erro com código do contrato: o router mantém o código; a UI mostra a mensagem i18n dele. */
@@ -74,6 +78,7 @@ export interface RealCoreOptions {
   pickFolder: (title?: string) => Promise<string | null>;
   /** Escolha da IA feita na UI (arquivo + cofre). Sem ela, os canais `settings.ai.*` respondem PROVIDER_UNAVAILABLE. */
   ai?: AiSettings;
+  pickRetroFile?: (kind: RetroFileKind) => Promise<string | null>;
   /** Padrão {@link PROVIDER_STATUS_TIMEOUT_MS}; os testes encurtam. */
   providerStatusTimeoutMs?: number;
 }
@@ -95,9 +100,14 @@ const slug = (s: string): string => s.normalize('NFKD').replace(/[^A-Za-z0-9]+/g
 
 async function writeJson(file: string, data: unknown): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-  await rename(tmp, file);
+  await writeArtifact(file, JSON.stringify(data, null, 2) + '\n');
+}
+
+async function writeArtifact(file: string, content: string): Promise<void> {
+  const temp = file + '.' + randomUUID() + '.tmp';
+  await writeFile(temp, content, { flag: 'wx', encoding: 'utf8' });
+  try { await rename(temp, file); }
+  finally { await rm(temp, { force: true }); }
 }
 
 async function readJson(file: string): Promise<unknown> {
@@ -130,7 +140,12 @@ export class RealCore {
   /** Pastas escolhidas pelo usuário no diálogo nativo; só dentro delas o main lê ou grava. */
   private readonly approved: string[] = [];
 
+  private readonly retro: RetroWorkspace;
+
   constructor(private readonly o: RealCoreOptions) {
+    this.retro = new RetroWorkspace({
+      dataDir: o.dataDir, pickFolder: o.pickFolder, pickFile: o.pickRetroFile ?? (async () => null), providers: o.runtime.providers,
+    });
     this.runtime = o.runtime;
     this.emit = o.emit ?? (() => undefined);
   }
@@ -152,7 +167,25 @@ export class RealCore {
     }
   }
 
+  private async retroResult<T>(run: () => Promise<T>) {
+    try {
+      return ok(await run());
+    } catch (error) {
+      return retroFailure(error);
+    }
+  }
+
   readonly handlers: HandlerMap = {
+    'retro.pickPs3': () => this.retroResult(() => this.retro.pickPs3()),
+    'retro.pickImage': () => this.retroResult(() => this.retro.pickImage()),
+    'retro.profileTemplate': ({ selection }) => this.retroResult(() => this.retro.template(selection)),
+    'retro.importProfile': ({ selection, targetLanguage }) => this.retroResult(() => this.retro.importProfile(selection, targetLanguage)),
+    'retro.list': () => this.retroResult(() => this.retro.list()),
+    'retro.get': ({ id }) => this.retroResult(() => this.retro.get(id)),
+    'retro.translateBatch': ({ id, providerId, cursor }) => this.retroResult(() => this.retro.translateBatch(id, providerId, cursor)),
+    'retro.edit': ({ id, segmentId, target }) => this.retroResult(() => this.retro.edit(id, segmentId, target)),
+    'retro.export': ({ id }) => this.retroResult(() => this.retro.export(id)),
+    'retro.launch': ({ id }) => this.retroResult(() => this.retro.launch(id)),
     'library.scan': (req) =>
       this.guard('GAME_NOT_FOUND', async () => {
         // Só o scanner manual existe hoje; as lojas entram quando o runtime injetar scanners.
@@ -606,44 +639,93 @@ export class RealCore {
     'provider.models': (req) =>
       this.guard('PROVIDER_UNAVAILABLE', async () => ({ models: await this.settingsCall(() => this.aiSettings().listModels(req.baseUrl)) })),
 
-    'installer.build': (req) =>
+    'installer.testPatch': (req) =>
       this.guard('INSTALLER_FAILED', async () => {
         await this.assertApproved(req.outputDir);
         const projectDir = await this.projectDirOf(req.projectId);
         this.assertIdle(projectDir);
         const manifest = await this.readManifest(projectDir);
-        const game = InspectFileSchema.parse(await readJson(join(projectDir, '.babelforge', 'inspect.json'))).game;
+        const source = await this.pipeline.previewSegments(projectDir);
+        if (!source.ok) throw new CoreError(source.error.code, source.error.message);
+        const candidates = source.value.filter((segment) => segment.status !== 'orphaned'
+          && (!req.category || segmentCategory(segment) === req.category));
+        const chosen = candidates.slice(0, 1000).map((segment): Segment => ({
+          id: segment.id, source: segment.source, sourceHash: segment.sourceHash, protectedTokens: segment.protectedTokens,
+          context: segment.context, tokenProfile: segment.tokenProfile, status: 'translated', target: pseudolocalize(segment),
+        }));
+        if (!chosen.length) throw new CoreError('VALIDATION_FAILED', 'No text matched the test patch selection');
+        const scratch = await mkdtemp(join(tmpdir(), 'bf-synthetic-install-'));
+        const runtime = createRuntime({ dbPath: ':memory:', tools: this.o.tools, providerFactory: () => undefined });
+        try {
+          await mkdir(join(scratch, '.babelforge'));
+          await copyFile(join(projectDir, '.babelforge', 'inspect.json'), join(scratch, '.babelforge', 'inspect.json'));
+          await writeJson(join(scratch, 'babelforge.project.json'), { ...manifest, name: 'TEST — ' + manifest.gameTitle });
+          await saveWorkspaceSegments(scratch, chosen);
+          const output = join(resolve(req.outputDir), 'Babelforge-TEST-' + slug(manifest.gameTitle) + '-' + randomUUID().slice(0, 8) + '.exe');
+          const result = await runtime.pipeline.run({
+            projectDir: scratch, from: 'apply', to: 'installer', installerFile: output, patchTest: true,
+          });
+          if (!result.ok) throw new CoreError(result.error.code, result.error.message);
+          if (!result.value.artifacts.installerFile) throw new CoreError('INSTALLER_FAILED', 'Test installer missing');
+          return { installerPath: result.value.artifacts.installerFile, segments: chosen.length, total: candidates.length };
+        } finally {
+          runtime.close();
+          await rm(scratch, { recursive: true, force: true });
+        }
+      }),
 
-        // Autores e licença entram no manifesto do projeto; o patch é regerado com eles.
-        await writeJson(
-          join(projectDir, 'babelforge.project.json'),
-          ProjectManifestSchema.parse({
-            ...manifest,
-            credits: { authors: req.authors, translationLicense: req.license },
-            updatedAt: new Date().toISOString(),
-          }),
-        );
-        // O patch revalida o workspace, que pode ter sido editado desde a tradução.
-        const patched = await this.pipeline.run({ projectDir, from: 'validate', to: 'patch' });
-        if (!patched.ok) throw new CoreError(patched.error.code, patched.error.message, patched.error.hint);
-        const { patchFile } = PatchInfoSchema.parse(await readJson(join(projectDir, '.babelforge', 'patch.json')));
+    'installer.build': (req) =>
+      this.guard('INSTALLER_FAILED', async () => {
+        await this.assertApproved(req.outputDir);
+        const projectDir = await this.projectDirOf(req.projectId);
+        this.assertIdle(projectDir);
+        this.creatingProjects.add(projectDir);
+        try {
+          const manifest = await this.readManifest(projectDir);
+          const game = InspectFileSchema.parse(await readJson(join(projectDir, '.babelforge', 'inspect.json'))).game;
 
-        const originalFile = await installedPatchBaseline(game.installDir, manifest.id);
-        const verification = await verifyPatchOnCopy({
-          installDir: game.installDir,
-          patchFile,
-          patcherBin: this.o.tools.patcherBin ?? this.o.tools.patcherExe,
-          ...(originalFile ? { originalFile } : {}),
-        });
-        const built = await buildInstaller({
-          patchFile,
-          patcherExe: this.o.tools.patcherExe,
-          outFile: join(resolve(req.outputDir), `Babelforge-${slug(game.title)}-${manifest.languages.target}-setup.exe`),
-          meta: { title: req.title, authors: req.authors },
-          verification,
-          ...(this.o.tools.makensis ? { makensis: this.o.tools.makensis } : {}),
-        });
-        return { installerPath: built.outFile, sha256: built.sha256 };
+          // Autores e licença entram no manifesto do projeto; o patch é regerado com eles.
+          await writeJson(
+            join(projectDir, 'babelforge.project.json'),
+            ProjectManifestSchema.parse({
+              ...manifest,
+              credits: { authors: req.authors, translationLicense: req.license },
+              updatedAt: new Date().toISOString(),
+            }),
+          );
+          // O patch revalida o workspace, que pode ter sido editado desde a tradução.
+          const patched = await this.pipeline.run({ projectDir, from: 'validate', to: 'patch' });
+          if (!patched.ok) throw new CoreError(patched.error.code, patched.error.message, patched.error.hint);
+          const { patchFile } = PatchInfoSchema.parse(await readJson(join(projectDir, '.babelforge', 'patch.json')));
+
+          const originalFile = await installedPatchBaseline(game.installDir, manifest.id);
+          const verification = await verifyPatchOnCopy({
+            installDir: game.installDir,
+            patchFile,
+            patcherBin: this.o.tools.patcherBin ?? this.o.tools.patcherExe,
+            ...(originalFile ? { originalFile } : {}),
+          });
+          const built = await buildInstaller({
+            patchFile,
+            patcherExe: this.o.tools.patcherExe,
+            outFile: join(resolve(req.outputDir), `Babelforge-${slug(game.title)}-${manifest.languages.target}-setup.exe`),
+            meta: { title: req.title, authors: req.authors },
+            verification,
+            ...(this.o.tools.makensis ? { makensis: this.o.tools.makensis } : {}),
+          });
+          const previousPath = join(projectDir, '.babelforge', 'last-release.json');
+          const previous = PatchManifestSchema.safeParse(await readJson(previousPath).catch(() => undefined));
+          const patch = (await readPatchPackage(patchFile)).manifest;
+          const releasePath = built.outFile.replace(/\.exe$/i, '.release.txt');
+          const metadataPath = built.outFile.replace(/\.exe$/i, '.release.json');
+          const sheet = releaseSheet(patch, built.outFile, built.sha256, previous.success ? previous.data : undefined);
+          await writeArtifact(releasePath, releaseNotes(sheet));
+          await writeJson(metadataPath, sheet);
+          await writeJson(previousPath, patch);
+          return { installerPath: built.outFile, sha256: built.sha256, releasePath, metadataPath };
+        } finally {
+          this.creatingProjects.delete(projectDir);
+        }
       }),
   };
 
@@ -651,6 +733,7 @@ export class RealCore {
   async dispose(): Promise<void> {
     for (const job of this.running.values()) job.ac.abort();
     await Promise.allSettled([...this.running.values()].map((j) => j.done).concat([...this.installActions.values()]));
+    await this.retro.dispose();
     this.runtime.close();
   }
 

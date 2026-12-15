@@ -17,7 +17,7 @@ import { I18nService } from '../i18n.service';
       <form class="panel-copy" (submit)="$event.preventDefault(); preview()">
         <div class="field">
           <label for="plan-category">{{ i18n.t("planning.category") }}</label>
-          <select id="plan-category" [value]="category()" (change)="choose($event)" [disabled]="working() || busy()">
+          <select class="input" id="plan-category" [value]="category()" (change)="choose($event)" [disabled]="working() || busy()">
             <option value="">{{ i18n.t("planning.all") }}</option>
             @for (item of available(); track item) {
               <option [value]="item">{{ i18n.t("category." + item) }}</option>
@@ -26,11 +26,11 @@ import { I18nService } from '../i18n.service';
         </div>
         <div class="field">
           <label for="plan-sample">{{ i18n.t("planning.sample") }}</label>
-          <input id="plan-sample" type="number" min="1" max="200" [disabled]="working() || busy()" [value]="sample() ?? ''" (input)="sample.set(value($event)); result.set(null)" />
+          <input class="input" id="plan-sample" type="number" min="1" max="200" [disabled]="working() || busy()" [value]="sample() ?? ''" (input)="sample.set(value($event)); result.set(null)" />
         </div>
         <div class="field">
           <label for="plan-budget">{{ i18n.t("planning.budget") }}</label>
-          <input id="plan-budget" type="number" min="1" max="100000000" [disabled]="working() || busy()" [value]="budget() ?? ''" (input)="budget.set(value($event)); result.set(null)" />
+          <input class="input" id="plan-budget" type="number" min="1" max="100000000" [disabled]="working() || busy()" [value]="budget() ?? ''" (input)="budget.set(value($event)); result.set(null)" />
         </div>
         <div class="actions">
           <button class="btn" type="submit" [disabled]="working() || busy()">{{ i18n.t("planning.preview") }}</button>

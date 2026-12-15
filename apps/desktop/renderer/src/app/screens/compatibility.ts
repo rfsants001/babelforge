@@ -17,6 +17,7 @@ export class Compatibility {
   protected readonly i18n = inject(I18nService);
   private readonly router = inject(Router);
 
+  protected readonly sourceLanguage = signal('en');
   protected readonly targetLanguages = TRANSLATION_TARGETS;
   protected readonly renpy = signal(false);
   protected readonly renpyTarget = signal<TranslationTarget>('pt-BR');
@@ -104,7 +105,7 @@ export class Compatibility {
     if (g) void this.wb.inspect(g);
   }
 
-  protected async create(target?: string): Promise<void> {
-    if (await this.wb.createProject(target)) await this.router.navigate(['/projects']);
+  protected async create(target?: string, sourceLang?: string): Promise<void> {
+    if (await this.wb.createProject(target, sourceLang === 'ja' ? 'ja' : 'en')) await this.router.navigate(['/projects']);
   }
 }

@@ -983,11 +983,15 @@ pub fn status_with_integrity(game: &Path, ev: &mut Events, verify: bool) -> Resu
                         {
                             return Err(Error::invalid("UPDATE_PENDING", "Recovery is required"));
                         }
-                        update::verify_receipt_files(&root, &sp, &r, false)
+                        Ok::<_, Error>(update::receipt_conflicts(&root, &sp, &r))
                     })();
                     item["integrity"] = json!(match checked {
-                        Ok(_) => "verified",
-                        Err(e) if e.code() == "UPDATE_CONFLICT" => "changed",
+                        Ok(details) if details.is_empty() => "verified",
+                        Ok(details) => {
+                            let changed = details.iter().any(|detail| matches!(detail.kind, "installed-hash" | "installed-missing"));
+                            item["conflicts"] = json!(details);
+                            if changed { "changed" } else { "unavailable" }
+                        }
                         Err(_) => "unavailable",
                     });
                 }

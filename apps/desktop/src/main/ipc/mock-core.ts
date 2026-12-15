@@ -1,4 +1,4 @@
-import type { AiSettingsView, GameInstall, GlossaryEntry, PipelineEvent, ProjectManifest, SegmentView } from '@babelforge/contracts';
+import type { AiSettingsView, GameInstall, GlossaryEntry, PipelineEvent, ProjectManifest, RetroProject, SegmentView } from '@babelforge/contracts';
 import type { HandlerMap } from './router.js';
 
 /**
@@ -7,6 +7,14 @@ import type { HandlerMap } from './router.js';
  */
 const NOW = '2026-12-06T12:00:00.000Z';
 const SHA = 'a'.repeat(64);
+
+const MOCK_RETRO: RetroProject = {
+  id: SHA, title: 'Fixture Cartridge', image: {
+    platform: 'megadrive', format: 'genesis-bin', name: 'fixture.md', bytes: 32768, sha256: SHA, patch: 'bps',
+  },
+  sourceLanguage: 'en', targetLanguage: 'pt-BR', encoding: 'ascii', total: 1, translated: 0,
+  segments: [{ id: 'start', source: 'Start', target: null, maxBytes: 16 }],
+};
 
 const MOCK_GAME: GameInstall = {
   id: 'steam:1000001',
@@ -86,6 +94,16 @@ export class MockCoreService {
   constructor(private readonly emit: EmitEvent = () => undefined) {}
 
   readonly handlers: HandlerMap = {
+    'retro.pickPs3': () => ({ ok: true, value: null }),
+    'retro.pickImage': () => ({ ok: true, value: { selection: '00000000-0000-4000-8000-000000000000', image: MOCK_RETRO.image } }),
+    'retro.profileTemplate': () => ({ ok: true, value: null }),
+    'retro.importProfile': () => ({ ok: true, value: MOCK_RETRO }),
+    'retro.list': () => ({ ok: true, value: [MOCK_RETRO] }),
+    'retro.get': () => ({ ok: true, value: MOCK_RETRO }),
+    'retro.translateBatch': () => ({ ok: true, value: { project: MOCK_RETRO, next: null } }),
+    'retro.edit': () => ({ ok: true, value: MOCK_RETRO }),
+    'retro.export': () => ({ ok: true, value: null }),
+    'retro.launch': () => ({ ok: true, value: false }),
     'library.scan': () => ({ ok: true, value: { games: MOCK_GAMES } }),
     'library.addManual': (req) => ({
       ok: true,
@@ -276,6 +294,7 @@ export class MockCoreService {
     }),
     'provider.models': () => ({ ok: true, value: { models: ['qwen2.5:7b', 'llama3.1:8b'] } }),
     'provider.status': (req) => ({ ok: true, value: { providerId: req.providerId, model: 'mock-1', status: 'ready' } }),
+    'installer.testPatch': (req) => ({ ok: true, value: { installerPath: req.outputDir + '/TEST.exe', segments: 1, total: 1 } }),
     'installer.build': (req) => ({
       ok: true,
       value: { installerPath: `${req.outputDir}/installer-mock.exe`, sha256: SHA },

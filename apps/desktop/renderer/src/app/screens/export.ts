@@ -1,6 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Workbench } from '../core/workbench.service';
+import type { SegmentCategory } from '@babelforge/contracts';
+import { BfFailure, CoreService } from '../core/core.service';
+import { Workbench, type ErrorKey } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
 import { StateView } from '../ui/state-view';
 
@@ -10,6 +12,10 @@ export const LICENSES = ['CC-BY-4.0', 'CC-BY-SA-4.0', 'CC-BY-NC-4.0', 'CC0-1.0',
   selector: 'bf-export',
   imports: [StateView, RouterLink],
   styles: `
+    .form { align-items: start; max-width: none; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .form .cta-row { margin: 0; grid-column: 1 / -1; }
+    details .field { max-width: 32rem; margin-block: 16px; }
+    @container content (max-width: 760px) { .form { grid-template-columns: minmax(0, 1fr); } }
     .danger li { overflow-wrap: anywhere; margin-block-end: 12px; }
     .danger li a { color: var(--bf-highlight); }
     .danger li p { margin: 3px 0 0; }
@@ -50,9 +56,30 @@ export const LICENSES = ['CC-BY-4.0', 'CC-BY-SA-4.0', 'CC-BY-NC-4.0', 'CC0-1.0',
           <input id="ex-out" class="input mono" [value]="outputDir()" readonly [placeholder]="i18n.t('flow.outputHint')" />
         </div>
         <div class="cta-row">
-          <button type="submit" class="btn primary" [attr.aria-disabled]="!valid() || choosing() || wb.installer().phase === 'loading' || null">{{ i18n.t('export.generate') }}</button>
+          <button type="submit" class="btn primary" [attr.aria-disabled]="!valid() || choosing() || testing() || wb.installer().phase === 'loading' || null">{{ i18n.t('export.generate') }}</button>
         </div>
       </form>
+
+      <details class="panel panel-copy">
+        <summary>{{ i18n.t('sample.title') }}</summary>
+        <p>{{ i18n.t('sample.hint') }}</p>
+        <label class="field">{{ i18n.t('planning.category') }}
+          <select #category class="input">
+            <option value="menu">{{ i18n.t('category.menu') }}</option>
+            <option value="dialogue">{{ i18n.t('category.dialogue') }}</option>
+            <option value="">{{ i18n.t('planning.all') }}</option>
+          </select>
+        </label>
+        <button type="button" class="btn" [disabled]="testing() || choosing() || wb.installer().phase === 'loading'" (click)="testPatch(category.value)">
+          {{ i18n.t('sample.generate') }}
+        </button>
+        @if (testing()) { <p role="status">{{ i18n.t('export.building') }}</p> }
+        @if (sampleError(); as code) { <bf-state kind="error" [code]="code" /> }
+        @if (sample(); as result) {
+          <p role="status">{{ i18n.t('sample.ready', { count: result.segments, total: result.total }) }}</p>
+          <p class="mono">{{ result.installerPath }}</p>
+        }
+      </details>
 
       @switch (wb.installer().phase) {
         @case ('loading') {
@@ -87,6 +114,14 @@ export const LICENSES = ['CC-BY-4.0', 'CC-BY-SA-4.0', 'CC-BY-NC-4.0', 'CC0-1.0',
               <dd class="mono" data-testid="installer-path">{{ wb.installer().path }}</dd>
               <dt>SHA-256</dt>
               <dd class="mono dim">{{ wb.installer().sha256 }}</dd>
+              @if (wb.installer().releasePath; as sheet) {
+                <dt>{{ i18n.t('export.releaseSheet') }}</dt>
+                <dd class="mono">{{ sheet }}</dd>
+              }
+              @if (wb.installer().metadataPath; as metadata) {
+                <dt>{{ i18n.t('export.releaseMetadata') }}</dt>
+                <dd class="mono">{{ metadata }}</dd>
+              }
             </dl>
           </section>
         }
@@ -97,7 +132,11 @@ export const LICENSES = ['CC-BY-4.0', 'CC-BY-SA-4.0', 'CC-BY-NC-4.0', 'CC0-1.0',
 export class Export {
   protected readonly wb = inject(Workbench);
   protected readonly i18n = inject(I18nService);
+  private readonly core = inject(CoreService);
   protected readonly licenses = LICENSES;
+  protected readonly testing = signal(false);
+  protected readonly sample = signal<Awaited<ReturnType<CoreService['buildTestPatch']>> | null>(null);
+  protected readonly sampleError = signal<ErrorKey | null>(null);
   protected readonly title = signal(this.wb.project().data?.name ?? '');
   protected readonly authors = signal('');
   protected readonly license = signal<string>('CC-BY-4.0');
@@ -109,8 +148,26 @@ export class Export {
 
   private readonly authorsList = computed(() => this.authors().split(',').map((author) => author.trim()).filter(Boolean));
 
+  protected async testPatch(value: string): Promise<void> {
+    const project = this.wb.project().data;
+    if (!project || this.testing()) return;
+    this.testing.set(true);
+    this.sample.set(null);
+    this.sampleError.set(null);
+    try {
+      const folder = await this.wb.pickFolder(this.i18n.t('export.outputDir'));
+      if (!folder || this.wb.project().data?.id !== project.id) return;
+      const category: SegmentCategory | undefined = value === 'menu' || value === 'dialogue' ? value : undefined;
+      this.sample.set(await this.core.buildTestPatch(project.id, folder, category));
+    } catch (error) {
+      this.sampleError.set(error instanceof BfFailure ? error.error.code : 'UNKNOWN');
+    } finally {
+      this.testing.set(false);
+    }
+  }
+
   protected async generate(): Promise<void> {
-    if (!this.valid() || this.choosing()) return;
+    if (!this.valid() || this.choosing() || this.testing() || this.wb.installer().phase === 'loading') return;
     this.issueLimit.set(20);
     const authors = this.authorsList();
     this.choosing.set(true);

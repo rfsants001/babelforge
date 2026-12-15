@@ -1,15 +1,18 @@
-figure { margin: 0; }
+figure { margin: 0; container-type: inline-size; }
 .comparison {
   position: relative;
   isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: clamp(220px, 24vw, 310px);
   background: #242326;
   border: 1px solid var(--bf-control);
 }
-canvas, .captions, input { position: absolute; inset: 0; width: 100%; height: 100%; }
+canvas, input { position: absolute; inset: 0; width: 100%; height: 100%; }
 canvas { object-fit: cover; image-rendering: pixelated; }
 .captions {
   display: grid;
+  position: relative;
   grid-template-columns: var(--split) minmax(0, 1fr);
   background: linear-gradient(transparent 35%, #0b0908 100%);
 }
@@ -26,11 +29,19 @@ input { z-index: 2; margin: 0; appearance: none; opacity: 0; cursor: ew-resize; 
 input::-webkit-slider-thumb { appearance: none; width: 44px; height: 44px; }
 input::-moz-range-thumb { width: 44px; height: 44px; border: 0; }
 .comparison:focus-within { outline: 2px solid var(--bf-accent-hot); outline-offset: 3px; }
-.divider { position: absolute; inset: 0 auto 0 clamp(1px, var(--split), calc(100% - 1px)); width: 2px; translate: -50%; background: var(--bf-accent); pointer-events: none; }
+.divider { position: absolute; inset: 0; pointer-events: none; }
+.divider::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 clamp(1px, var(--split), calc(100% - 1px));
+  width: 2px;
+  translate: -50%;
+  background: var(--bf-accent);
+}
 .divider b {
   position: absolute;
   top: 46%;
-  left: 50%;
+  left: clamp(20px, var(--split), calc(100% - 20px));
   translate: -50% -50%;
   display: grid;
   place-items: center;
@@ -42,6 +53,13 @@ input::-moz-range-thumb { width: 44px; height: 44px; border: 0; }
   color: var(--bf-accent-contrast);
   white-space: pre;
 }
-.original-only b { translate: -75% -50%; }
-.translation-only b { translate: -25% -50%; }
+/* Leave a clear lane for the handle above wrapped dialogue. */
+@container (max-width: 720px) {
+  .divider b { top: 62px; }
+  .captions > div { gap: 60px; }
+  .captions { background: linear-gradient(transparent 20%, #0b0908ee 86%); }
+}
+@container (max-width: 420px) {
+  .comparison { min-height: 270px; }
+}
 figcaption { margin-block-start: 7px; color: var(--bf-text-dim); font-size: 12px; }

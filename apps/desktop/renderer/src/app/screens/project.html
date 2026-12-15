@@ -67,10 +67,12 @@
           }
           @if (j.state === 'paused') {
             <button type="button" class="btn" [disabled]="wb.jobAction()" (click)="wb.controlJob('resume')">{{ i18n.t('project.resume') }}</button>
-          } @else {
-            <button type="button" class="btn" [disabled]="j.state !== 'running' || wb.jobAction()" (click)="wb.controlJob('pause')">{{ i18n.t('project.pause') }}</button>
+          } @else if (j.state === 'running') {
+            <button type="button" class="btn" [disabled]="wb.jobAction()" (click)="wb.controlJob('pause')">{{ i18n.t('project.pause') }}</button>
           }
-          <button type="button" class="btn danger" [disabled]="!active() || wb.jobAction()" (click)="wb.controlJob('cancel')">{{ i18n.t('project.cancel') }}</button>
+          @if (active()) {
+            <button type="button" class="btn danger" [disabled]="wb.jobAction()" (click)="wb.controlJob('cancel')">{{ i18n.t('project.cancel') }}</button>
+          }
         </div>
       </section>
     }

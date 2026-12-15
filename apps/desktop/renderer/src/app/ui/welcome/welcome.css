@@ -1,6 +1,8 @@
 :host { display: block; }
 .opening {
   min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
   background: radial-gradient(ellipse at 74% 25%, #3b241443, transparent 58%), var(--bf-bg);
 }
 .masthead {
@@ -37,7 +39,8 @@
 .body {
   width: min(66rem, calc(100% - 2 * var(--bf-gutter)));
   margin-inline: auto;
-  padding-block: clamp(20px, 6vh, 56px) 24px;
+  padding-block: 24px clamp(24px, 8vh, 80px);
+  align-self: center;
 }
 .stage {
   display: grid;
@@ -52,7 +55,7 @@
 h1 { color: var(--bf-text); font: 700 clamp(26px, 4.6vw, 54px)/1.05 var(--bf-mono); letter-spacing: -.07em; }
 h1 span { display: block; color: var(--bf-accent); }
 h1:focus { outline: none; }
-.copy p { margin: 12px 0 0; max-width: 57ch; color: var(--bf-text-dim); }
+.copy p { font-size: 16px; margin: 16px 0 0; max-width: 57ch; color: var(--bf-text-dim); }
 .controls {
   display: flex;
   flex-wrap: wrap;
@@ -85,5 +88,8 @@ h1:focus { outline: none; }
 .workflow h2 { font: 700 15px/1.2 var(--bf-mono); }
 .workflow p { margin: 5px 0 0; color: var(--bf-text-dim); }
 @media (max-width: 635px) {
-  .stage.intro { grid-template-columns: 1fr; }
+  .stage.intro { grid-template-columns: minmax(0, 1fr); }
+  .brand { font-size: 15px; gap: 8px; }
+  .skip-intro { padding-inline: 0; }
+  .controls { justify-content: center; }
 }

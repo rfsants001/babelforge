@@ -14,7 +14,7 @@
       <section class="panel panel-copy">
         <div class="field">
           <label for="renpy-target">{{ i18n.t('compat.targetLanguage') }}</label>
-          <select #languageChoice id="renpy-target" [value]="renpyTarget()" (change)="chooseRenpyLanguage(languageChoice.value)">
+          <select class="input" #languageChoice id="renpy-target" [value]="renpyTarget()" (change)="chooseRenpyLanguage(languageChoice.value)">
             @for (language of targetLanguages; track language) {
               <option [value]="language">{{ i18n.t('language.' + language) }}</option>
             }
@@ -121,10 +121,20 @@
                     <div class="actions"><a class="btn" routerLink="/library">{{ i18n.t('nav.library') }}</a></div>
                   }
                 } @else {
-                  <form class="report-create" (submit)="$event.preventDefault(); create(report.engine.engine === 'renpy' ? renpyTarget() : target.value)">
+                  <form class="report-create" (submit)="$event.preventDefault(); create(report.engine.engine === 'renpy' ? renpyTarget() : target.value, sourceLanguage())">
+                    @if (report.adapterId === 'rpgmaker-json') {
+                      <div class="field">
+                        <label for="translation-source">{{ i18n.t('compat.sourceLanguage') }}</label>
+                        <select class="input" #language id="translation-source" [value]="sourceLanguage()"
+                                (change)="sourceLanguage.set(language.value)" [disabled]="wb.project().phase === 'loading'">
+                          <option value="en">{{ i18n.t('language.en') }}</option>
+                          <option value="ja">{{ i18n.t('language.ja') }}</option>
+                        </select>
+                      </div>
+                    }
                     <div class="field" [hidden]="report.engine.engine === 'renpy'">
                       <label for="translation-target">{{ i18n.t('compat.targetLanguage') }}</label>
-                      <select #target id="translation-target" [disabled]="wb.project().phase === 'loading'">
+                      <select class="input" #target id="translation-target" [disabled]="wb.project().phase === 'loading'">
                         @for (language of targetLanguages; track language) {
                           <option [value]="language">{{ i18n.t('language.' + language) }}</option>
                         }

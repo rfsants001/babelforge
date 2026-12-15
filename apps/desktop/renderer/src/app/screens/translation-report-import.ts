@@ -6,8 +6,12 @@ import { I18nService } from '../i18n.service';
 
 @Component({
   selector: 'bf-translation-report-import',
+  styles: `
+    details { padding: 4px 12px; border-radius: var(--bf-radius); border: 1px solid var(--bf-border); background: var(--bf-surface); }
+    .field { margin-block: 8px 12px; }
+  `,
   template: `
-    <details class="panel panel-copy">
+    <details>
       <summary>{{ i18n.t('report.open') }}</summary>
       <label class="field">{{ i18n.t('report.file') }}
         <input type="file" accept=".bfreport,application/json" [disabled]="busy()" (change)="read($event)" />

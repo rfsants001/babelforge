@@ -1,3 +1,4 @@
+import { RetroIpcChannels } from './retro.js';
 import { z } from 'zod';
 import { GameIdSchema, LangTagSchema, ProviderIdSchema, Sha256Schema, SpdxSchema, resultSchema } from './base.js';
 import { CompatibilityReportSchema } from './adapter.js';
@@ -127,6 +128,7 @@ export type AiSettingsView = z.infer<typeof AiSettingsViewSchema>;
  * native dialog and is re-checked by PathGuard in main. Every response is a Result envelope.
  */
 export const IpcChannels = {
+  ...RetroIpcChannels,
   'library.scan': {
     request: z.object({ stores: z.array(z.enum(['steam', 'epic', 'gog', 'xbox'])).optional() }),
     response: resultSchema(z.object({ games: z.array(GameInstallSchema) })),
@@ -330,9 +332,15 @@ export const IpcChannels = {
     request: z.object({ baseUrl: HttpUrlSchema.optional() }),
     response: resultSchema(z.object({ models: z.array(z.string()) })),
   },
+  'installer.testPatch': {
+    request: z.object({
+      projectId: z.string().min(1), outputDir: z.string().min(1), category: SegmentCategorySchema.optional(),
+    }),
+    response: resultSchema(z.object({ installerPath: z.string(), segments: z.number().int().positive(), total: z.number().int().positive() })),
+  },
   'installer.build': {
     request: z.object({ projectId: z.string().min(1), outputDir: z.string().min(1), ...InstallerMetaSchema.shape }),
-    response: resultSchema(z.object({ installerPath: z.string(), sha256: Sha256Schema })),
+    response: resultSchema(z.object({ installerPath: z.string(), sha256: Sha256Schema, releasePath: z.string().optional(), metadataPath: z.string().optional() })),
   },
 } as const;
 

@@ -22,12 +22,12 @@
         <strong>{{ project.gameTitle }}</strong> <span class="tag">{{ project.languages.target }}</span>
       </div>
       <div>
-        @let progress = ((job.coverage?.total ? job.coverage!.ready / job.coverage!.total : job.progress) * 100 | number: '1.0-0');
+        @let progress = jobPercent(job);
         <div class="meta"><span>{{ i18n.t('project.batches') }} · {{ job.batches }}</span><span>{{ progress }}%</span></div>
         <div class="heat" [class.scanning]="job.state === 'running'" role="progressbar"
-             [attr.aria-valuenow]="job.progress * 100" aria-valuemin="0" aria-valuemax="100"
+             [attr.aria-valuenow]="progress" aria-valuemin="0" aria-valuemax="100"
              [attr.aria-label]="i18n.t('project.progress')">
-          <span class="heat-fill" [style.width.%]="job.progress * 100"></span>
+          <span class="heat-fill" [style.width.%]="progress"></span>
         </div>
       </div>
       <a class="btn" routerLink="/projects">{{ i18n.t('nav.projects') }}</a>

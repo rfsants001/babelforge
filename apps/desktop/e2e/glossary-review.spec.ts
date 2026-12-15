@@ -93,7 +93,7 @@ test('glossário com aprovação humana, revisão por IA e sugestão aplicada no
   await expect(page.getByRole('heading', { level: 1, name: 'Projeto e progresso' })).toBeVisible();
 
   // Glossário: a IA sugere, mas nada entra antes de a pessoa aceitar.
-  await page.getByRole('link', { name: 'Glossário', exact: true }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Glossário', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Glossário' })).toBeVisible();
   await expect(page.getByText('Nenhum termo adicionado.')).toBeVisible();
   await page.getByRole('button', { name: 'Sugerir termos' }).click();

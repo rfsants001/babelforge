@@ -81,44 +81,9 @@ pub(super) fn verify_receipt_files(
     let mut prior = HashMap::new();
     let mut backup_names = HashSet::new();
     for file in &receipt.files {
-        let target = root.resolve_target(&file.path)?.path;
-        let current = sha256_if_exists(&target).map_err(|e| ioe(&target, e))?;
-        let already_restored = allow_restored && (current.is_none() || current == file.before);
-        if current.as_deref() != Some(&file.after) && !already_restored {
-            return Err(Error::invalid(
-                "UPDATE_CONFLICT",
-                format!("{} changed since installation", file.path),
-            ));
-        }
-        let original = if let (Some(name), Some(before)) = (&file.backup, &file.before) {
-            if !backup_names.insert(name) || !is_private_dir(&sp.backup.join("files"))? {
-                return Err(Error::invalid(
-                    "BACKUP_MISSING",
-                    format!("{}: missing or duplicate original backup", file.path),
-                ));
-            }
-            let backup = sp.backup.join(name);
-            plain_file(&backup)?;
-            if sha256_file(&backup).map_err(|e| ioe(&backup, e))? != *before {
-                return Err(Error::invalid(
-                    "BACKUP_CORRUPT",
-                    format!("{}: original backup does not match the receipt", file.path),
-                ));
-            }
-            Some(backup)
-        } else {
-            None
-        };
-        if prior
-            .insert(
-                path_key(&target),
-                PriorFile {
-                    file: file.clone(),
-                    original,
-                },
-            )
-            .is_some()
-        {
+        let (target, item) = inspect_file(root, sp, file, &mut backup_names, allow_restored)
+            .map_err(|failure| failure.0)?;
+        if prior.insert(target, item).is_some() {
             return Err(Error::invalid(
                 "CORRUPT_STATE",
                 format!("{}: duplicate target in the receipt", file.path),
@@ -126,6 +91,69 @@ pub(super) fn verify_receipt_files(
         }
     }
     Ok(prior)
+}
+
+pub(super) fn receipt_conflicts(root: &Root, sp: &StatePaths, receipt: &Receipt) -> Vec<Mismatch> {
+    let mut names = HashSet::new();
+    let mut targets = HashSet::new();
+    let mut conflicts = Vec::new();
+    for file in &receipt.files {
+        match inspect_file(root, sp, file, &mut names, false) {
+            Err((_, detail)) => conflicts.push(detail),
+            Ok((target, _)) => {
+                if !targets.insert(target) {
+                    conflicts.push(Mismatch { path: file.path.clone(), kind: "installed-unavailable",
+                        expected: Some(file.after.clone()), actual: None });
+                }
+            }
+        }
+        if conflicts.len() >= 100 { break; }
+    }
+    conflicts
+}
+
+fn inspect_file<'a>(
+    root: &Root,
+    sp: &StatePaths,
+    file: &'a ReceiptFile,
+    backup_names: &mut HashSet<&'a String>,
+    allow_restored: bool,
+) -> Result<(String, PriorFile), (Error, Mismatch)> {
+    let installed = |error, kind, actual| (error, Mismatch {
+        path: file.path.clone(), kind, expected: Some(file.after.clone()), actual,
+    });
+    let target = root.resolve_target(&file.path)
+        .map_err(|e| installed(e, "installed-unavailable", None))?.path;
+    let current = sha256_if_exists(&target)
+        .map_err(|e| installed(ioe(&target, e), "installed-unavailable", None))?;
+    let already_restored = allow_restored && (current.is_none() || current == file.before);
+    if current.as_deref() != Some(&file.after) && !already_restored {
+        let kind = if current.is_none() { "installed-missing" } else { "installed-hash" };
+        return Err(installed(Error::invalid("UPDATE_CONFLICT",
+            format!("{} changed since installation", file.path)), kind, current));
+    }
+    let original = if let (Some(name), Some(before)) = (&file.backup, &file.before) {
+        let backup_failure = |error, kind, actual| (error, Mismatch {
+            path: file.path.clone(), kind, expected: Some(before.clone()), actual,
+        });
+        if !backup_names.insert(name) || !is_private_dir(&sp.backup.join("files"))
+            .map_err(|e| backup_failure(e, "backup-unavailable", None))? {
+            return Err(backup_failure(Error::invalid("BACKUP_MISSING",
+                format!("{}: missing or duplicate original backup", file.path)), "backup-unavailable", None));
+        }
+        let backup = sp.backup.join(name);
+        plain_file(&backup).map_err(|e| backup_failure(e, "backup-unavailable", None))?;
+        let actual = sha256_file(&backup)
+            .map_err(|e| backup_failure(ioe(&backup, e), "backup-unavailable", None))?;
+        if actual != *before {
+            return Err(backup_failure(Error::invalid("BACKUP_CORRUPT",
+                format!("{}: original backup does not match the receipt", file.path)), "backup-hash", Some(actual)));
+        }
+        Some(backup)
+    } else {
+        None
+    };
+    Ok((path_key(&target), PriorFile { file: file.clone(), original }))
 }
 
 fn update_plan(

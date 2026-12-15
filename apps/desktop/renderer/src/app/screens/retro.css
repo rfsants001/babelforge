@@ -1,0 +1,40 @@
+.retro { display: grid; gap: var(--bf-stack-gap); }
+.retro > bf-library-tabs { margin-block-end: 0; }
+.retro-status:empty { display: none; }
+.retro-status, .retro > .reason { margin: 0; }
+.retro > .reason > span { display: block; margin-top: 6px; }
+.retro-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--bf-stack-gap); align-items: start; }
+.retro-panel { display: grid; margin-bottom: 0; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 16px; min-width: 0; }
+.retro-panel h2, .retro-panel p, .retro-panel dl { margin: 0; }
+.retro-panel > * { min-width: 0; max-width: 100%; }
+.retro-panel h2 { font: 19px/1.25 var(--bf-display); letter-spacing: -.04em; color: var(--bf-highlight); }
+.retro-panel details { width: 100%; padding-top: 10px; border-top: 1px solid var(--bf-border); }
+.retro-panel details > :not(summary) { margin-top: 10px; }
+.retro-panel summary { cursor: pointer; }
+.retro-panel code { overflow-wrap: anywhere; }
+.retro-actions, .retro-filename, .retro-platforms { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.retro-actions label, .retro-segment label { display: grid; gap: 6px; }
+.retro-actions:has(select) { align-items: end; }
+.retro-projects { list-style: none; display: grid; width: 100%; gap: 8px; margin: 0; padding: 0; }
+.retro .retro-project-toggle { width: 100%; display: grid; justify-content: stretch; gap: 5px; text-align: start; }
+.retro-project-toggle[aria-pressed="true"] { box-shadow: inset 3px 0 var(--bf-accent); background: #382a1c; color: var(--bf-highlight); }
+.retro-progress { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; width: 100%; }
+.retro-progress .heat { flex: 1 1 200px; }
+.retro-progress strong { font-family: var(--bf-mono); }
+.retro-actions, .retro-actions label { min-width: 0; max-width: 100%; }
+.retro-segment .retro-actions { align-self: center; }
+.retro-segment small { color: var(--bf-text-dim); }
+.retro-segment .unsaved { color: var(--bf-accent); }
+.retro-segment:focus-within { border-color: var(--bf-accent); }
+.retro-project-title { width: 100%; }
+.retro-project-title .retro-checkbox { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.retro-segment { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 14px; align-items: start; border-top: 1px solid var(--bf-border); width: 100%; padding-block: 12px 0; }
+.retro-segment .retro-source { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+.retro-segment textarea { width: 100%; min-height: 56px; resize: vertical; }
+
+.retro-artifacts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; }
+.retro-artifacts dd { margin: 0; user-select: text; }
+@container content (max-width: 840px) {
+  .retro-grid, .retro-segment { grid-template-columns: minmax(0, 1fr); }
+  .retro-project-title .retro-checkbox { margin-inline-start: 0; }
+}

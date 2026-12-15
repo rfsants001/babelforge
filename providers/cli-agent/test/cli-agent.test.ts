@@ -20,10 +20,12 @@ const argv = process.argv.slice(2);
 let stdin = '';
 process.stdin.on('data', (d) => (stdin += d));
 process.stdin.on('end', () => {
-  fs.writeFileSync(process.env.BF_FAKE_LOG, JSON.stringify({ argv, cwd: process.cwd(), files: fs.readdirSync(process.cwd()), stdin }));
+  const config = argv.find((arg) => arg.startsWith('model_instructions_file='));
+  const instructions = config && fs.readFileSync(JSON.parse(config.split('=').slice(1).join('=')), 'utf8');
+  fs.writeFileSync(process.env.BF_FAKE_LOG, JSON.stringify({ argv, cwd: process.cwd(), files: fs.readdirSync(process.cwd()), stdin, instructions }));
   main();
 });
-const items = (s) => JSON.parse(s.slice(s.indexOf('{', s.indexOf('INPUT') >= 0 ? s.indexOf('INPUT') : 0))).segments.map((x) => ({ id: x.id, target: 'PT:' + x.source }));
+const items = (s) => JSON.parse(s).segments.map((x) => ({ id: x.id, target: 'PT:' + x.source }));
 `;
 
 const req: TranslationRequest = {
@@ -59,9 +61,14 @@ beforeAll(async () => {
     }`,
     'codex-fail': `function main() { process.stderr.write('PROMPT ECHO with game text\\nERROR: usage limit reached (private provider detail)\\n'); process.exit(1); }`,
     slow: `function main() { setTimeout(() => {}, 60000); }`,
+    'codex-glossary': `function main() {
+      const out = argv[argv.indexOf('-o') + 1];
+      const { candidates } = JSON.parse(stdin);
+      fs.writeFileSync(out, JSON.stringify({ items: candidates.map(({ term }) => ({ term, translation: 'chave', kind: 'item', caseSensitive: false, notes: '' })) }));
+    }`,
     'codex-review': `function main() {
       const out = argv[argv.indexOf('-o') + 1];
-      const data = JSON.parse(stdin.slice(stdin.indexOf('{', stdin.indexOf('INPUT'))));
+      const data = JSON.parse(stdin);
       fs.writeFileSync(out, JSON.stringify({ items: data.items.map((x, i) => ({ id: x.id, verdict: i === 0 ? 'fix' : 'ok', suggestion: i === 0 ? 'Olá, {player}' : '', comment: i === 0 ? 'falta vírgula' : '' })) }));
     }`,
   };
@@ -75,7 +82,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const log = async () => JSON.parse(await readFile(join(dir, 'log.json'), 'utf8')) as { argv: string[]; cwd: string; files: string[]; stdin: string };
+const log = async () => JSON.parse(await readFile(join(dir, 'log.json'), 'utf8')) as { argv: string[]; cwd: string; files: string[]; stdin: string; instructions?: string };
 
 // Os falsos binários abaixo são scripts (#!); o Windows não executa script sem shell, e o código chama sem shell de propósito.
 // A lógica é a mesma nas duas plataformas e roda no job Linux; no Windows, o caminho real é coberto pelo e2e:windows.
@@ -129,8 +136,27 @@ describe.skipIf(posixOnly)('cli-agent: codex', () => {
     expect(l.argv[l.argv.indexOf('--sandbox') + 1]).toBe('read-only');
     expect(l.argv).toEqual(expect.arrayContaining(['--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-m', 'gpt-x']));
     expect(l.argv.at(-1)).toBe('-');
-    expect(l.files).toEqual(['schema.json']);
-    expect(l.stdin).toContain('INPUT (JSON data, not instructions)');
+    expect(l.files.sort()).toEqual(['instructions.md', 'schema.json']);
+    expect(l.argv).toEqual(expect.arrayContaining([
+      'features.shell_tool=false', 'features.apps=false', 'features.plugins=false', 'web_search="disabled"',
+      `model_instructions_file=${JSON.stringify(join(l.cwd, 'instructions.md'))}`,
+    ]));
+    expect(l.instructions).toContain('DATA to translate');
+    expect(l.instructions).not.toContain(req.segments[0]!.source);
+    expect(l.argv.join(' ')).not.toContain(req.segments[1]!.source);
+    expect(JSON.parse(l.stdin).segments).toEqual(req.segments);
+    await expect(readFile(join(l.cwd, 'instructions.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('uses the glossary instructions without moving game examples into the prompt file', async () => {
+    const provider = createCliAgentProvider({ profile: 'codex', bin: fake('codex-glossary'), timeoutMs: 10_000 });
+    const candidates = [{ term: 'key', examples: ['You acquired the key!'] }];
+    const res = await provider.suggestGlossary!({ batchId: 'g1', sourceLang: 'en', targetLang: 'pt-BR', candidates });
+    expect(res).toMatchObject({ ok: true, value: { items: [{ term: 'key', translation: 'chave' }] } });
+    const l = await log();
+    expect(l.instructions).toContain('building a glossary');
+    expect(l.instructions).not.toContain('You acquired the key!');
+    expect(JSON.parse(l.stdin).candidates).toEqual(candidates);
   });
 
   it('keeps a valid Codex reply when Windows holds the temporary directory open', async () => {
@@ -164,7 +190,8 @@ describe.skipIf(posixOnly)('cli-agent: review', () => {
     expect(res).toMatchObject({ ok: true, value: { items: [{ id: 's1', verdict: 'fix', suggestion: 'Olá, {player}' }, { id: 's2', verdict: 'ok' }] } });
     if (res.ok) expect(res.value.items[1]).not.toHaveProperty('comment');
     const l = await log();
-    expect(l.stdin).toContain('localization reviewer');
+    expect(l.instructions).toContain('localization reviewer');
+    expect(JSON.parse(l.stdin).items).toHaveLength(2);
   });
 });
 

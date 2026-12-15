@@ -5,6 +5,7 @@
   gap: var(--bf-stack-gap);
 }
 .project-column, .project-ai { display: grid; gap: var(--bf-stack-gap); min-width: 0; }
+.project-column > .panel { margin-bottom: 0; }
 .project-ai h2, .translator-name { margin: 0; }
 .project-ai > p { margin: 0; }
 .translator-name { font-size: 1.15rem; font-weight: 600; overflow-wrap: anywhere; }
@@ -15,17 +16,22 @@
 .project-primary { padding-block-start: 12px; border-top: 1px solid var(--bf-border); }
 .project-total { color: var(--bf-text-dim); margin-block: 0 12px; }
 .heat { margin-block-start: 16px; }
-@media (max-width: 850px) { .project-layout { grid-template-columns: minmax(0, 1fr); } }
+@container content (max-width: 840px) { .project-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .provider-status.provider-ready { border-inline-start-color: Highlight; } }
 
-.project-job { border-inline-start-color:var(--bf-accent); }
-.project-job h2,.project-ai h2 { font:21px/1.15 var(--bf-display); letter-spacing:-.075em; }
+.project-job { border-inline-start: 3px solid var(--bf-accent); }
+.project-job:has(.job-finished) { border-color: var(--bf-ok); }
+.project-job:has(.job-failed) { border-color: var(--bf-danger); }
+.provider-ready strong { color: var(--bf-ok); }
+.project-ai { gap: 16px; }
+.project-job h2, .project-column > section > h2 { font: 19px/1.25 var(--bf-display); color: var(--bf-highlight); letter-spacing: -.04em; }
 .project-job .heat { margin-block-start:10px; }
 .provider-status { box-shadow:inset 0 0 14px #0004; }
 .project-primary .btn { justify-self:start; }
 
-.job-usage { margin-block: 12px; }
-.job-usage dl { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 0; }
+.job-usage { margin-block: 16px; }
+.job-usage:has(dl) { padding: 16px; background: var(--bf-bg); border-radius: var(--bf-radius); }
+.job-usage dl { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 12px 0 0; }
 .job-usage dt { color: var(--bf-text-dim); }
 .job-usage dd { margin: 2px 0 0; font: 600 14px var(--bf-mono); }
 .job-usage p { margin: 0; }

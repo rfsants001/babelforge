@@ -69,7 +69,7 @@ export class Workbench {
   readonly reportedIssue = signal<{ report: TranslationReport; location: TranslationReportMatch } | null>(null);
   readonly segmentsPhase = signal<{ phase: Phase; error?: ErrorKey }>({ phase: 'idle' });
   readonly job = signal<JobView | null>(null);
-  readonly installer = signal<{ phase: Phase; error?: ErrorKey; path?: string; sha256?: string; issues?: ValidationIssue[] }>({ phase: 'idle' });
+  readonly installer = signal<{ phase: Phase; error?: ErrorKey; path?: string; sha256?: string; releasePath?: string; metadataPath?: string; issues?: ValidationIssue[] }>({ phase: 'idle' });
   readonly logs = signal<LogLine[]>([]);
 
   /** Contadores por status, derivados dos segmentos. */
@@ -261,7 +261,7 @@ export class Workbench {
     }
   }
 
-  async createProject(requestedTarget?: string): Promise<boolean> {
+  async createProject(requestedTarget?: string, sourceLang = 'en'): Promise<boolean> {
     const game = this.selected();
     const report = this.report().data;
     const preview = this.existingProject();
@@ -289,7 +289,7 @@ export class Workbench {
           gameId: game.id,
           adapterId: report.adapterId,
           name: hasProject && projectName ? projectName : `${game.title} ${target.toUpperCase()}`,
-          sourceLang: 'en',
+          sourceLang,
           targetLang: target,
           providerChain: [provider],
         });
@@ -441,7 +441,7 @@ export class Workbench {
       }
       const r = await this.core.buildInstaller(project.id, outputDir, meta);
       if (this.installer() !== checking) return null;
-      this.installer.set({ phase: 'ready', path: r.installerPath, sha256: r.sha256 });
+      this.installer.set({ phase: 'ready', path: r.installerPath, sha256: r.sha256, ...(r.releasePath ? { releasePath: r.releasePath } : {}), ...(r.metadataPath ? { metadataPath: r.metadataPath } : {}) });
       this.log('info', 'log.installer', { path: r.installerPath });
     } catch (e) {
       if (this.installer() === checking) this.installer.set({ phase: 'error', error: this.fail(e) });

@@ -1,0 +1,160 @@
+<header class="page-head work-header">
+  <div><h1 tabindex="-1">{{ t('heading') }}</h1><p class="sub">{{ t('intro') }}</p></div>
+</header>
+
+<div class="work-area retro">
+  <bf-library-tabs />
+  <p role="status" class="retro-status">{{ busy() ? t('loading') : status() }}</p>
+  @if (error(); as problem) {
+    <p class="reason" role="alert">
+      {{ i18n.t('error.' + problem.code) }}
+      @if (problem.hint) { <span>{{ t('reason') }} <b>{{ problem.hint }}</b></span> }
+    </p>
+  }
+  <div class="retro-grid">
+    <section class="panel retro-panel" aria-labelledby="retro-add">
+      <h2 id="retro-add">{{ t('files') }}</h2>
+      <div class="retro-actions">
+        <button class="btn primary" type="button" [disabled]="busy()" (click)="pick('image')">{{ t('add') }}</button>
+        <button class="btn" type="button" [disabled]="busy()" (click)="pick('ps3')">{{ t('addPs3') }}</button>
+      </div>
+      @if (selection(); as selected) {
+        <p class="retro-filename"><strong>{{ selected.image.name }}</strong><span class="tag">{{ names[selected.image.platform] }}</span></p>
+        @if (selected.image.patch) {
+          <p>{{ t('description') }}</p>
+          <div class="retro-actions">
+            <label>{{ t('target') }}
+              <select class="input" [disabled]="busy()" [value]="target()" (change)="target.set($any($event.target).value)">
+                <option value="pt-BR">Português (Brasil)</option>
+                <option value="es">Español</option>
+                <option value="fr">Français</option>
+              </select>
+            </label>
+            <button class="btn primary" type="button" [disabled]="busy()" (click)="importProfile()">{{ t('profile') }}</button>
+            <button class="btn" type="button" [disabled]="busy()" (click)="template()">{{ t('template') }}</button>
+          </div>
+          @if (output()) { <p>{{ t('profileSaved') }} <code>{{ output() }}</code></p> }
+          <details>
+            <summary>{{ t('help') }}</summary>
+            <p>{{ t('helpBody') }}</p>
+            <code ngNonBindable>&#123;"id": "start", "offset": 1024, "capacity": 16, "category": "menu"&#125;</code>
+          </details>
+        } @else { <p>{{ t('raw') }}</p> }
+      }
+      <details>
+        <summary>{{ t('supported') }}</summary>
+        <p>{{ t('formats') }}</p>
+        <p class="retro-platforms">
+          @for (name of [names.nes, names.snes, names.megadrive, names.n64, names.ps1, names.ps2, names.ps3, names.gb, names.gba]; track name) {
+            <span class="tag">{{ name }}</span>
+          }
+        </p>
+      </details>
+    </section>
+    <section class="panel retro-panel" aria-labelledby="retro-projects">
+      <h2 id="retro-projects">{{ t('projects') }}</h2>
+      @if (!projects().length) { <p>{{ t('empty') }}</p> }
+      <ul class="retro-projects">
+        @for (item of projects(); track item.id) {
+          <li>
+            <button type="button" class="btn retro-project-toggle" [attr.aria-pressed]="project()?.id === item.id"
+              [disabled]="busy()" (click)="item.id !== project()?.id && open(item.id)">
+              <strong>{{ item.title }}</strong>
+              <span>{{ names[item.image.platform] }} · {{ item.targetLanguage }} · {{ item.translated }}/{{ item.total }}</span>
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  </div>
+  @if (project(); as current) {
+    <section class="panel retro-panel" aria-labelledby="retro-open">
+      <div class="retro-actions retro-project-title">
+        <h2 id="retro-open">{{ current.title }}</h2>
+        <span class="tag">{{ names[current.image.platform] }}</span>
+        <span class="tag">{{ current.sourceLanguage }} → {{ current.targetLanguage }}</span>
+        <span class="tag">{{ current.encoding }}</span>
+      </div>
+      <div class="retro-progress">
+        <div class="heat" role="progressbar" [class.scanning]="busy() === 'translate'"
+             [attr.aria-label]="t('translate')" [attr.aria-valuenow]="current.translated" aria-valuemin="0"
+             [attr.aria-valuemax]="current.total" [attr.aria-valuetext]="current.translated + ' / ' + current.total">
+          <span class="heat-fill" [style.width.%]="current.total ? current.translated * 100 / current.total : 0"></span>
+        </div>
+        <strong>{{ i18n.number(current.translated) }} / {{ i18n.number(current.total) }}</strong>
+        @if (current.usage; as usage) {
+          <span class="tag">{{ t('tokensIn') }} {{ i18n.number(usage.inputTokens) }}</span>
+          <span class="tag">{{ t('tokensOut') }} {{ i18n.number(usage.outputTokens) }}</span>
+        }
+      </div>
+      <div class="retro-actions">
+        <label>{{ t('provider') }}
+          <select class="input" [disabled]="busy()" [value]="provider()" (change)="provider.set($any($event.target).value)">
+            <option value="codex">Codex</option>
+            <option value="claude-code">Claude Code</option>
+            <option value="openai-compatible">Ollama / OpenAI-compatible</option>
+          </select>
+        </label>
+        @if (busy() === 'translate') {
+          <button class="btn" type="button" [disabled]="stopping()" (click)="stopping.set(true)">{{ t('stop') }}</button>
+        } @else {
+          <button class="btn primary" type="button" [disabled]="busy() || current.translated === current.total" (click)="translate()">{{ t('translate') }}</button>
+        }
+      </div>
+      <p class="dim">{{ t('transfer') }}</p>
+    </section>
+
+    <section class="panel retro-panel" aria-labelledby="retro-editor">
+      <div class="retro-actions retro-project-title">
+        <h2 id="retro-editor">{{ t('review') }}</h2>
+        <label class="retro-checkbox"><input type="checkbox" [checked]="pendingOnly()" (change)="pendingOnly.set($any($event.target).checked); page.set(0)" /> {{ t('onlyPending') }}</label>
+      </div>
+      @if (!rows().length) { <p>{{ t('noPending') }}</p> }
+      @for (segment of rows(); track segment.id) {
+        <div class="retro-segment">
+          <div>
+            <strong>{{ t('source') }}</strong>
+            <p class="retro-source">{{ segment.source }}</p>
+            <small><code>{{ segment.id }}</code> · {{ segment.maxBytes }} {{ t('bytes') }}</small>
+          </div>
+          <label>{{ t('translation') }}
+            <textarea #editField class="input" [readOnly]="busy() === 'edit'" [attr.aria-invalid]="segment.issue ? true : null" [attr.aria-describedby]="segment.issue ? 'retro-issue-' + segment.id : null"
+              [value]="drafts()[segment.id] ?? segment.target ?? ''" maxlength="4096"
+              (input)="changeDraft(segment.id, $any($event.target).value, segment.target ?? '')"></textarea>
+            @if (drafts()[segment.id] !== undefined) { <small class="unsaved">{{ t('unsaved') }}</small> }
+            @if (segment.issue) { <span class="reason" [id]="'retro-issue-' + segment.id">{{ t(segment.issue) }}</span> }
+          </label>
+          <div class="retro-actions">
+            <button class="btn" [class.primary]="drafts()[segment.id] !== undefined" type="button" [attr.aria-label]="t('save') + ' ' + segment.id"
+              [disabled]="busy() || drafts()[segment.id] === undefined" (click)="save(segment.id)">{{ t('save') }}</button>
+            @if (drafts()[segment.id] !== undefined) {
+              <button class="btn" type="button" [disabled]="busy()" [attr.aria-label]="t('discard') + ' ' + segment.id"
+                (click)="discard(segment.id); editField.focus()">{{ t('discard') }}</button>
+            }
+          </div>
+        </div>
+      }
+      @if (pageCount() > 1) {
+        <div class="retro-actions">
+          <button class="btn" type="button" [disabled]="page() === 0" (click)="page.set(page() - 1)">{{ t('previous') }}</button>
+          <span>{{ page() + 1 }} / {{ pageCount() }}</span>
+          <button class="btn" type="button" [disabled]="page() + 1 >= pageCount()" (click)="page.set(page() + 1)">{{ t('next') }}</button>
+        </div>
+      }
+    </section>
+
+    <section class="panel retro-panel" aria-label="{{ t('export') }}">
+      <button class="btn primary" type="button" [disabled]="busy() || current.translated !== current.total" (click)="export()">{{ t('export') }}</button>
+      <p>{{ t('exportHint') }}</p>
+      @if (current.artifact; as artifact) {
+        <dl class="retro-artifacts">
+          <dt>{{ t('image') }}</dt><dd><code>{{ artifact.image }}</code></dd>
+          @if (artifact.cue) { <dt>{{ t('cue') }}</dt><dd><code>{{ artifact.cue }}</code></dd> }
+          <dt>{{ t('patch') }}</dt><dd><code>{{ artifact.patch }}</code></dd>
+          <dt>{{ t('manifest') }}</dt><dd><code>{{ artifact.manifest }}</code></dd>
+        </dl>
+        <button class="btn" type="button" [disabled]="busy()" (click)="launch()">{{ t('launch') }}</button>
+      }
+    </section>
+  }
+</div>

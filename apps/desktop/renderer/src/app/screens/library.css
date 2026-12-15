@@ -1,16 +1,15 @@
+.library-tools { display: flex; gap: 12px; align-items: start; flex-wrap: wrap; justify-content: space-between; margin-bottom: 16px; }
+.library-tools bf-library-tabs { margin: 0; }
+.library-tools bf-translation-report-import { max-width: 100%; }
 .library-body .cards { margin: 0; }
-.library-body .card { gap: 14px; padding: 18px; }
-.library-body .facts { row-gap: 8px; }
-.library-body .path { padding: 8px 10px; background: var(--bf-bg); border-radius: var(--bf-radius); }
-.game-actions {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  border-top: 1px solid var(--bf-border);
-  padding-block-start: 12px;
-}
+.library-body .card { position: relative; padding: 20px; }
+.library-body .path { font-size: 13px; line-height: 1.4; }
+.game-top h2 { flex: 1 1 12ch; }
+.game-actions { display: grid; padding-top: 4px; }
+.game-actions button { background: transparent; color: var(--bf-highlight); }
 .library-notice .btn { margin-block-start: 8px; }
-.library-status { margin-inline: 0; }
+.library-status { margin: 0; }
+.library-status:not(:empty) { padding-block: 12px; font-weight: 600; color: var(--bf-ok); }
 .library-folder {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -18,17 +17,37 @@
   gap: 8px 12px;
 }
 .library-folder label { grid-column: 1 / -1; font-weight: 600; }
-@media (max-width: 500px) {
+.collection { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0 0 16px; }
+.collection input { flex: 1 1 200px; max-width: 360px; }
+.library-heading { font: 22px var(--bf-display); letter-spacing: -.04em; }
+.retro-link { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding-inline: 8px; font-weight: 600; text-decoration: none; }
+.retro-link:hover { text-decoration: underline; }
+.game-art {
+  margin: -20px -20px 4px;
+  height: 96px;
+  display: flex;
+  align-items: end;
+  padding: 16px 20px;
+  border-radius: var(--bf-radius) var(--bf-radius) 0 0;
+  background: #372719 url('/brand/horizon.svg') center / cover;
+  color: #ffcc80;
+}
+.game:nth-child(3n+2) .game-art { filter: hue-rotate(152deg) saturate(.7); transform: scaleX(-1); justify-content: end; }
+.game:nth-child(3n+2) .game-art span { transform: scaleX(-1); }
+.game:nth-child(3n+3) .game-art { filter: hue-rotate(245deg) saturate(.8); }
+.game-art span {
+  font: 28px/1 var(--bf-display);
+  letter-spacing: -.08em;
+  background: #100e0cde;
+  border: 1px solid currentColor;
+  padding: 6px 10px;
+}
+.game-close { position: absolute; inset: 10px 10px auto auto; }
+@media (forced-colors: active) {
+  .game-art, .game:nth-child(n) .game-art { background: Canvas; color: CanvasText; filter: none; border-bottom: 1px solid CanvasText; }
+  .game-art span { background: Canvas; }
+}
+@container content (max-width: 500px) {
   .library-folder { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .library-folder button { justify-self: start; }
 }
-
-.library-heading { margin:0 0 14px; font:22px var(--bf-display); color:var(--bf-highlight); }
-.library-body .cards { grid-template-columns:repeat(auto-fit,minmax(min(100%,242px),1fr)); }
-.library-body .card { position:relative; overflow:hidden; gap:12px; }
-.game-art { height:76px; margin:-18px -18px 0; display:grid; place-items:center; border-bottom:1px solid var(--bf-border); background:radial-gradient(#b87e3e95 .65px,transparent 1px) 0 0/5px 5px,#2c2115; color:var(--bf-accent); }
-.game:nth-child(3n+2) .game-art { color:#f3cb91; }
-.game:nth-child(3n+3) .game-art { color:#f2a67e; }
-.game-art span { font:36px/1 var(--bf-display); letter-spacing:-.08em; background:#21180de8; padding:3px 10px; }
-.game-close { position:absolute; inset:7px 7px auto auto; }
-.game-actions { justify-items:start; }

@@ -6,7 +6,7 @@ import { I18nService } from '../i18n.service';
   selector: 'bf-glossary-form',
   templateUrl: './glossary-form.html',
   styles: `
-    form { display: grid; gap: 10px; margin: 12px 0; }
+    form { display: grid; gap: 16px; margin: 16px 0; max-width: 48rem; padding-top: 16px; border-top: 1px solid var(--bf-border); }
     label.check { display: flex; align-items: center; gap: 8px; min-height: 36px; }
     input[type='checkbox'] { width: 24px; height: 24px; flex: none; }
     textarea { resize: vertical; }

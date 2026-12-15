@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { BfFailure, CoreService } from '../core/core.service';
 import { GlossaryStore } from '../core/glossary.service';
 import { STATUSES, Workbench, type ErrorKey, type JobView } from '../core/workbench.service';
+import { jobPercent } from '../ui/job-percent';
 import { I18nService } from '../i18n.service';
 import { QuickAiSetup } from '../ui/quick-ai-setup';
 import { ProjectExchange } from './project-exchange';
@@ -121,11 +122,7 @@ export class Project {
     return report && project?.gameId === report.gameId ? report.estimatedSegments : undefined;
   });
   protected readonly totalCount = computed(() => this.wb.segments().length - this.wb.counts().orphaned);
-  protected readonly pct = computed(() => {
-    const job = this.wb.job();
-    if (job?.coverage?.total) return Math.floor(job.coverage.ready * 100 / job.coverage.total);
-    return Math.round((job?.progress ?? 0) * 100);
-  });
+  protected readonly pct = computed(() => jobPercent(this.wb.job()));
   protected readonly active = computed(() => {
     const s = this.wb.job()?.state;
     return s === 'running' || s === 'paused';
