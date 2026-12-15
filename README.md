@@ -1,10 +1,10 @@
 # Babelforge
 
-<img src="assets/readme/banner.png" width="100%" alt="Babelforge in amber, with the Windows home screen and its pixel-art cartridge." />
+<img src="assets/readme/amber-horizon.png" width="100%" alt="Babelforge — Your games. Your language. An amber cartridge above a mountain valley at sunset." />
 
-**Translate game text with AI, review it, and build a Windows installer players can run offline.** Babelforge checks how much of a game it can handle before you start a project.
+**Translate game text on Windows, review each line, and share a patch.** Babelforge checks the files it can read before you start. For supported PC games, it builds an offline Windows installer. For supported console games, it exports a patch and a separate copy to open in an emulator.
 
-[Install on Windows](#install-on-windows) · [How to use](#how-to-use) · [Game coverage](#game-coverage) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+[Install on Windows](#install-on-windows) · [Translate a PC game](#how-to-use) · [Console games](#console-games) · [Game coverage](#game-coverage) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
 ## Install on Windows
 
@@ -18,14 +18,30 @@ Babelforge is in early development and targets **Windows 10 and 11, x64**. Use a
 
 ## How to use
 
-1. **Open Babelforge.** On first launch, browse the introduction or select **Skip introduction** to go straight to Home.
-2. **Add a game and check coverage.** Select **Add game folder**, then **View report** on the game card. The report shows the engine, the text resources the adapter found, and any blockers. To try the workflow with demo data, select `fixtures/fixture-game-json/game` from a source checkout.
-3. **Create a project.** Choose **Brazilian Portuguese**, **Spanish**, or **French** as the target language for English text. An existing translation project keeps its selected language when you reopen it.
-4. **Choose an AI and translate.** Select the provider under **This project's AI**. Add preferred terms in **Glossary** if needed. When the project shows **AI is ready**, select **Translate**. The progress card shows ready segments and reported input and output tokens. Restarting a translation reuses completed text and processes pending, changed, or blocked segments.
-5. **Review.** Open **Editor** to compare source and target text, fix flagged segments, and save edits.
-6. **Export.** Enter the title, credits, and license on **Export installer**. **Generate installer** checks placeholders, line breaks, and the destination file's encoding before it builds the patch. If a segment blocks export, open it from the error list in the Editor. After validation passes, choose the output folder.
+### Translate a PC game
 
-Use the menu button next to the Babelforge logo to switch to the compact icon sidebar. To remove a game from the Library, select **×** on its card and choose whether to keep or delete its translation project.
+1. **Add a game.** On first launch, finish the introduction or select **Skip introduction**. Use the top-right language selector to switch the interface to English. Choose **Add game folder** and confirm the folder. To try the workflow with synthetic text, use `fixtures/fixture-game-json/game` from this repository.
+2. **Check coverage.** In **Library → PC games**, find the game by title or store and select **View report**. Check the detected engine, supported text resources and any blockers.
+3. **Create a project.** Choose the translation language separately from the interface language. Brazilian Portuguese, Spanish and French are available for English source text. Existing projects keep their original target.
+4. **Choose a provider.** Open **Translation AI** to configure a provider. In **Projects**, check the provider assigned to this project. Use **Glossary** to keep names and recurring terms consistent.
+5. **Translate and review.** Select **Translate**. The progress panel shows coverage and token counts when the provider reports them. Resuming reuses completed work. Open **Editor** to compare the source and translation, search by file or text, and review flagged lines.
+6. **Build the installer.** On **Export installer**, enter the title, authors and license. Choose **Generate installer**. If placeholders, line breaks or characters incompatible with the destination encoding block the build, follow the issue link to the affected segment. Choose an output folder when validation passes.
+
+### Console games
+
+Open **Library → Retro**. You need your own game dump, a compatible emulator and a text profile for the exact revision of the game. A profile describes the text fields, their offsets, byte limits and encoding. Recognizing a cartridge or disc format alone does not locate its dialogue.
+
+1. Choose a ROM, disc image or readable PS3 disc folder. Select the target language and import the matching profile. **Save profile template** gives profile authors a starting point.
+2. Select a translation provider and choose **Translate pending text**. Review the original and translated fields side by side. Save individual edits and resolve any byte-limit, encoding or placeholder warnings.
+3. Select **Export patch and playable copy**. Open the copy in your emulator and verify the translated text in context. Keep the original for future revisions and share only the patch.
+
+The Retro workflow recognizes supported formats for NES, Super Nintendo, Mega Drive / Genesis, Nintendo 64, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, PS2 and PS3. Cartridge exports use BPS. Supported disc images use xdelta, and PS3 folders use patches for the changed files. Coverage depends on the profile, the disc layout and the game revision. Babelforge does not include games, firmware or emulators.
+
+### Manage translations and report issues
+
+- Expand **Installed translations** on a PC game card to check an installation, update it or restore the original files. Close the game before making changes.
+- Use **Report an issue** in the Editor to link a report to a specific segment. In the Library, open the report to return to the matching project and text when available. Review any attached screenshots before sharing a report.
+- Use **×** on a game card to remove it from your Library. You can keep or delete the translation project. Removing a card leaves the game files and installed patch in place.
 
 ### Connect your translation AI
 
@@ -34,12 +50,14 @@ Use the menu button next to the Babelforge logo to switch to the compact icon si
 
 ## Game coverage
 
-The project percentage measures detected segments. Check the compatibility report for the formats the adapter can read and the types of content outside its coverage.
+The project percentage measures the segments Babelforge detected. A complete project can still leave text in unsupported files or images untranslated. Check the compatibility report for the formats the adapter can read and the types of content outside its coverage.
 
 | Adapter | Text it can extract and export |
 | --- | --- |
 | **Skyrim Classic** | Official English `.STRINGS`, `.DLSTRINGS`, and `.ILSTRINGS` tables, plus the separate menu dictionary when present. The adapter handles Windows-1252 game tables and the UTF-16 menu table. Mods that override descriptions, text embedded in Flash UI, scripts, images, and voices are outside this adapter's coverage. |
 | **Unity Mono and IL2CPP** | English text in supported localization catalogs and CSV TextAssets. Compatibility depends on the assets used by the game. |
+| **RPG Maker MV / MZ** | Supported database and event text in readable JSON files. Experimental. |
+| **Ren'Py** | Generated translation entries in supported UTF-8 `.rpy` scripts. Experimental. |
 | **Fixture JSON** | The synthetic Fixture Quest game bundled with the source for local testing. |
 
 Close the game and run a newly generated translation installer to update a translation from the same Babelforge project. Select the same game folder. The installer verifies the original backups and the installed files, then replaces the previous translation automatically. If the update fails, it restores the previous translation. If it is interrupted, run the installer again to recover and retry. Windows **Installed apps** can still remove the translation and restore the original game files.
@@ -48,38 +66,49 @@ The update requires the same game build and unmodified files from the previous p
 
 ## Screenshots
 
-Captured in the Windows app. The project and editor screens use synthetic Fixture Quest text and a local test provider.
-
-### Introduction
-
-<img src="assets/readme/welcome.png" width="100%" alt="First-run introduction in Brazilian Portuguese, with the animated ASCII cartridge and a Skip introduction button." />
+Captured in the Windows Electron app with synthetic games. The project and editor show a 12-line English-to-Brazilian-Portuguese translation from a local test provider. The first-run introduction uses the default Portuguese interface.
 
 ### Home
 
-<img src="assets/readme/home.png" width="100%" alt="Amber home screen with a pixel-art cartridge, icon sidebar, and Add game folder button." />
+<img src="assets/readme/cartridge-home.png" width="100%" alt="Home with three demo game cards, a pixel-art cartridge and a shortcut to Retro." />
+
+### Console games
+
+<img src="assets/readme/console-workbench.png" width="100%" alt="A Mega Drive demo with its provider selector, progress meter, original menu text and translation field." />
 
 ### Project and progress
 
-<img src="assets/readme/project.png" width="100%" alt="Translation progress at 100 percent, provider status, and project settings for Fixture Quest." />
+<img src="assets/readme/translation-complete.png" width="100%" alt="All 12 Fixture Quest segments complete, with input and output token counts and a review button." />
 
 ### Translation editor
 
-<img src="assets/readme/editor.png" width="100%" alt="The Windows translation editor showing English source text alongside Brazilian Portuguese translations." />
+<img src="assets/readme/dialogue-review.png" width="100%" alt="English dialogue and Brazilian Portuguese translations side by side, with a highlighted player placeholder and review controls." />
 
 <details>
-  <summary>See the Library, compatibility report, removal dialog, and installer export</summary>
-  <br />
-  <p><strong>Library</strong></p>
-  <img src="assets/readme/library.png" width="100%" alt="Fixture Quest in the Library, with the compatibility summary and a visible remove button." />
+  <summary>First launch and the interactive language comparison</summary>
+
+  <img src="assets/readme/first-launch.png" width="100%" alt="The first slide of the introduction with an ASCII cartridge and a skip button." />
+
+  <img src="assets/readme/language-comparison.png" width="100%" alt="A draggable divider compares English and Brazilian Portuguese dialogue in a fictional scene." />
+</details>
+
+<details>
+  <summary>PC Library, compatibility, AI setup and export</summary>
+
+  <p><strong>PC Library</strong></p>
+  <img src="assets/readme/pc-collection.png" width="100%" alt="Searchable PC game cards with engine detection, support and installed translations." />
 
   <p><strong>Compatibility report</strong></p>
-  <img src="assets/readme/compatibility.png" width="100%" alt="Fixture Quest compatibility report showing the detected engine, text count, and Create project button." />
+  <img src="assets/readme/pc-coverage-report.png" width="100%" alt="Fixture Quest compatibility report with 12 text segments and the target-language selector." />
 
-  <p><strong>Remove from library</strong></p>
-  <img src="assets/readme/removal.png" width="100%" alt="The removal dialog with separate choices to keep or delete the translation." />
+  <p><strong>Translation AI</strong></p>
+  <img src="assets/readme/provider-setup.png" width="100%" alt="Automatic setup options for Ollama, Codex and Claude Code in a demonstration profile." />
 
   <p><strong>Export installer</strong></p>
-  <img src="assets/readme/installer.png" width="100%" alt="Windows installer export form with title, authors, license, and a Generate installer button." />
+  <img src="assets/readme/windows-export.png" width="100%" alt="Windows installer export form with a test patch option." />
+
+  <p><strong>Remove from Library</strong></p>
+  <img src="assets/readme/keep-or-delete.png" width="100%" alt="Removal confirmation with the option to keep the translation selected." />
 </details>
 
 ## Build from source
@@ -115,7 +144,7 @@ To try the fixture without Ollama, set `$env:BF_MOCK_PROVIDER = '1'` before runn
 
 ### Build the Windows setup
 
-From the same PowerShell session, copy the NSIS runtime into the desktop package and generate the setup:
+From the same PowerShell session, copy the NSIS runtime into the desktop package and generate the setup.
 
 ```powershell
 $tools = 'apps\desktop\resources\tools'
