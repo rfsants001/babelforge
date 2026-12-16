@@ -21,7 +21,7 @@ https://github.com/user-attachments/assets/0364edda-a234-4756-a7dd-e2ddbf460821
 
 ## Install on Windows
 
-Babelforge supports **Windows 10 and 11 (x64)**. The download button points to the latest Windows installer on GitHub Releases. Check the [release notes](https://github.com/rfsants001/babelforge/releases/latest) for signing information. Early builds are unsigned.
+Babelforge supports **Windows 10 and 11 (x64)**. The download button points to the latest Windows installer on GitHub Releases. Check the [release notes](https://github.com/rfsants001/babelforge/releases/latest) for signing information. Early builds are unsigned. See the [Code signing policy](#code-signing-policy) before installing.
 
 1. [Download Babelforge-Setup-Windows-x64.exe](https://github.com/rfsants001/babelforge/releases/latest/download/Babelforge-Setup-Windows-x64.exe).
 2. Run the installer.
@@ -41,6 +41,8 @@ Compare the result with the entry for the installer in [SHA256SUMS.txt](https://
 </details>
 
 **Babelforge Setup** installs the app. **Export installer** creates a separate `.exe` that applies a translation to a matching version of the game. The player can run that installer offline.
+
+To uninstall Babelforge, open **Settings → Apps**, select **Babelforge** and choose **Uninstall**. To undo a translation, restore the game from the Library before uninstalling the app.
 
 ## How to use
 
@@ -196,6 +198,26 @@ pnpm e2e:windows
 ```
 
 The final command uses a disposable copy of the fixture to check patch installation, version checks, rollback, and uninstall.
+
+## Code signing policy
+
+The [December 16, 2026 build](https://github.com/rfsants001/babelforge/releases/tag/windows-2026.12.16) is **unsigned**. Check each release for its signing status. The following credit applies only to future releases approved and signed through the Foundation program.
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+The [Windows workflow](.github/workflows/package-windows.yml) builds the installer from a version tag on GitHub-hosted runners. The signing request covers only the [Babelforge setup executable](.github/signpath/windows-installer.xml). It excludes user-generated translation installers and individual third-party binaries. Every signing request needs manual approval. Before publication, the workflow verifies the publisher, Authenticode signature, timestamp and product version, then computes the SHA-256 checksum. Manual test builds remain unsigned.
+
+- Committer and reviewer — [Rafael Santos (@rfsants001)](https://github.com/rfsants001) reviews contributions from other authors.
+- Release approver — [Rafael Santos (@rfsants001)](https://github.com/rfsants001) reviews signing requests. The project requires multi-factor authentication on GitHub and SignPath.
+- [Privacy policy](#privacy-policy)
+
+To verify a signed download, open the file’s **Properties → Digital Signatures**, select **SignPath Foundation** and check that Windows reports a valid signature.
+
+## Privacy policy
+
+Babelforge keeps your library, translation projects, progress and logs on your computer. It has no analytics service. Review exported files and diagnostics before sharing them, as they can contain game text or local paths.
+
+When you start a translation, Babelforge sends batches of text and relevant context, such as glossary entries, to the provider you select. Provider checks and sign-in may also contact that service. For remote processing, review the policies of [OpenAI](https://openai.com/policies/privacy-policy/), [Anthropic](https://www.anthropic.com/legal/privacy), [Ollama](https://ollama.com/privacy) or your chosen server operator. For local processing, use a local endpoint with a model that runs on your computer.
 
 ## License
 
