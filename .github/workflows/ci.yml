@@ -49,11 +49,17 @@ jobs:
       - name: cargo test
         working-directory: sidecars
         run: cargo test --workspace
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          manifest-path: sidecars/Cargo.toml
-          command: check licenses
-          arguments: --config sidecars/deny.toml
+      - name: Check Rust licenses
+        working-directory: sidecars
+        run: |
+          # Use the upstream release directly so Docker Hub availability cannot block CI.
+          package=cargo-deny-0.22.2-x86_64-unknown-linux-musl
+          archive="$RUNNER_TEMP/$package.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.2/$package.tar.gz" -o "$archive"
+          echo "9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" "$package/cargo-deny"
+          "$RUNNER_TEMP/$package/cargo-deny" --config deny.toml check licenses
 
       - name: smoke E2E do desktop (Electron + Playwright)
         run: |
