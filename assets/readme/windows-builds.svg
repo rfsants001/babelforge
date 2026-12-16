@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="68" viewBox="0 -4 220 68" role="img" aria-label="Windows builds — GitHub Actions">
+  <g shape-rendering="crispEdges">
+    <path fill="#612b1c" transform="translate(0 2)" d="M8 0H212V4H216V8H220V50H216V54H212V58H8V54H4V50H0V8H4V4H8Z"/>
+    <path fill="#ed903e" d="M8 0H212V4H216V8H220V50H216V54H212V58H8V54H4V50H0V8H4V4H8Z"/>
+    <path fill="#25131c" d="M8 2H212V6H214V8H218V48H214V52H212V56H8V52H6V48H2V8H6V6H8Z"/>
+    <path fill="#5c2e23" d="M8 2h204v2H8z"/>
+    <path fill="#401d1a" d="M8 52h204v4H8z"/>
+    <path fill="#ffae52" transform="translate(16 16)" d="M0 1h6v6H0zM10 3h14v3H10zM0 9h6v6H0zM10 11h14v3H10zM0 17h6v6H0zM10 19h14v3H10z"/>
+    <path fill="#ffae52" transform="translate(188 18)" d="M3 2h13v13h-3V8h-2v2H9v2H7v2H5v2H2v-3h2v-2h2V9h2V7h2V5H3z"/>
+  </g>
+  <text x="53" y="25" fill="#fff1ce" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700">Windows builds</text>
+  <text x="53" y="43" fill="#ffba69" font-family="Consolas, monospace" font-size="13" font-weight="700">GitHub Actions</text>
+</svg>

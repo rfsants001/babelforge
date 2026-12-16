@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="278" height="68" viewBox="0 -4 278 68" role="img" aria-label="Download for Windows — 10 / 11 • x64 • ZIP">
+  <g shape-rendering="crispEdges">
+    <path fill="#8c3e15" transform="translate(0 2)" d="M8 0H270V4H274V8H278V50H274V54H270V58H8V54H4V50H0V8H4V4H8Z"/>
+    <path fill="#ffbc59" d="M8 0H270V4H274V8H278V50H274V54H270V58H8V54H4V50H0V8H4V4H8Z"/>
+    <path fill="#ffab4c" d="M8 2H270V6H272V8H276V48H272V52H270V56H8V52H6V48H2V8H6V6H8Z"/>
+    <path fill="#ffdf90" d="M8 2h262v2H8z"/>
+    <path fill="#d76a1c" d="M8 52h262v4H8z"/>
+    <path fill="#291406" transform="translate(16 16)" d="M0 0h11v11H0zM13 0h11v11H13zM0 13h11v11H0zM13 13h11v11H13z"/>
+    <path fill="#361808" transform="translate(246 18)" d="M7 0h4v8h3V6h3v4h-3v2h-3v3H7v-3H4v-2H1V6h3v2h3zM0 16h18v3H0z"/>
+  </g>
+  <text x="53" y="25" fill="#251006" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700">Download for Windows</text>
+  <text x="53" y="43" fill="#512607" font-family="Consolas, monospace" font-size="13" font-weight="700">10 / 11 • x64 • ZIP</text>
+</svg>

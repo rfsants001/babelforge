@@ -2,17 +2,37 @@
 
 <img src="assets/readme/amber-horizon.png" width="100%" alt="Babelforge — Your games. Your language. An amber cartridge above a mountain valley at sunset." />
 
+<p align="center">
+  <a href="https://nightly.link/rfsants001/babelforge/actions/runs/49705415531/babelforge-windows-setup.zip"><img src="assets/readme/download-windows.svg" width="278" height="68" alt="Download for Windows 10 and 11 (x64, ZIP)" /></a>
+  <a href="https://github.com/rfsants001/babelforge/actions/workflows/package-windows.yml"><img src="assets/readme/windows-builds.svg" width="220" height="68" alt="Browse Windows builds on GitHub Actions" /></a>
+</p>
+
 **Translate game text on Windows, review each line, and share a patch.** Babelforge checks the files it can read before you start. For supported PC games, it builds an offline Windows installer. For supported console games, it exports a patch and a separate copy to open in an emulator.
 
 [Install on Windows](#install-on-windows) · [Translate a PC game](#how-to-use) · [Console games](#console-games) · [Game coverage](#game-coverage) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
 ## Install on Windows
 
-Babelforge is in early development and targets **Windows 10 and 11, x64**. Use a maintainer-provided setup or sign in to GitHub and download `babelforge-windows-setup` from a successful [Windows packaging run](https://github.com/rfsants001/babelforge/actions/workflows/package-windows.yml). GitHub Actions artifacts expire after 30 days. You can also [build from source](#build-from-source).
+Babelforge runs on **Windows 10 and 11 (x64)**. The button above downloads an unsigned preview via nightly.link. The [download on GitHub Actions](https://github.com/rfsants001/babelforge/actions/runs/49705415531) expires on January 15, 2027 at 02:57 UTC.
 
-1. Extract the downloaded archive if needed.
+1. Extract `babelforge-windows-setup.zip`.
 2. Run the **Babelforge Setup** `.exe`.
 3. Open **Babelforge** from the Windows Start menu.
+
+To find a newer preview, sign in to GitHub, open the latest successful [Windows build](https://github.com/rfsants001/babelforge/actions/workflows/package-windows.yml) and download `babelforge-windows-setup` under **Artifacts**. You can also [build from source](#build-from-source).
+
+<details>
+  <summary>Verify the preview ZIP with SHA-256</summary>
+
+In PowerShell, run this command in the folder containing the ZIP.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\babelforge-windows-setup.zip
+```
+
+For the preview linked above, the hash should match `83E852CA6B18BBB2B3764FB1A0ABCA6AFF5D4E1562A09A4BEA23FED8035F87AB`.
+
+</details>
 
 **Babelforge Setup** installs the app. **Export installer** creates a separate `.exe` that applies a translation to a matching version of the game. The player can run that installer offline.
 
