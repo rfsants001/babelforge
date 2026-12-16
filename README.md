@@ -3,7 +3,7 @@
 <img src="assets/readme/amber-horizon.png" width="100%" alt="Babelforge — Your games. Your language. An amber cartridge above a mountain valley at sunset." />
 
 <p align="center">
-  <a href="https://nightly.link/rfsants001/babelforge/actions/runs/49705415531/babelforge-windows-setup.zip"><img src="assets/readme/download-windows.svg" width="278" height="68" alt="Download for Windows 10 and 11 (x64, ZIP)" /></a>
+  <a href="https://nightly.link/rfsants001/babelforge/actions/runs/49717061558/babelforge-windows-setup.zip"><img src="assets/readme/download-windows.svg" width="278" height="68" alt="Download for Windows 10 and 11 (x64, ZIP)" /></a>
   <a href="https://github.com/rfsants001/babelforge/actions/workflows/package-windows.yml"><img src="assets/readme/windows-builds.svg" width="220" height="68" alt="Browse Windows builds on GitHub Actions" /></a>
 </p>
 
@@ -11,9 +11,20 @@
 
 [Install on Windows](#install-on-windows) · [Translate a PC game](#how-to-use) · [Console games](#console-games) · [Game coverage](#game-coverage) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
+<details>
+  <summary><strong>▶ Watch Babelforge on Windows</strong> · 34 seconds</summary>
+
+Follow a sample game from the library to a compatibility check, AI translation and side-by-side review. The recording uses the Portuguese interface, fictional games and a simulated translation.
+
+<img src="assets/readme/babelforge-windows-demo.webp" width="100%" alt="The Windows app compares original and translated dialogue, switches between PC and retro games, translates a sample project and opens the editor." />
+
+[Open the full-resolution video (MP4, 4 MB)](https://raw.githubusercontent.com/rfsants001/babelforge/main/assets/readme/babelforge-windows-demo.mp4)
+
+</details>
+
 ## Install on Windows
 
-Babelforge runs on **Windows 10 and 11 (x64)**. The button above downloads an unsigned preview via nightly.link. The [download on GitHub Actions](https://github.com/rfsants001/babelforge/actions/runs/49705415531) expires on January 15, 2027 at 02:57 UTC.
+Babelforge runs on **Windows 10 and 11 (x64)**. The button above downloads an unsigned preview via nightly.link. The [download on GitHub Actions](https://github.com/rfsants001/babelforge/actions/runs/49717061558) expires on January 15, 2027 at 04:21 UTC.
 
 1. Extract `babelforge-windows-setup.zip`.
 2. Run the **Babelforge Setup** `.exe`.
@@ -30,7 +41,7 @@ In PowerShell, run this command in the folder containing the ZIP.
 Get-FileHash -Algorithm SHA256 .\babelforge-windows-setup.zip
 ```
 
-For the preview linked above, the hash should match `83E852CA6B18BBB2B3764FB1A0ABCA6AFF5D4E1562A09A4BEA23FED8035F87AB`.
+For the preview linked above, the hash should match `2F6B3E6FB8AB3EF931FBCF4503E337E0365E4C8F25396981290CB7EE20E76CDA`.
 
 </details>
 
