@@ -40,6 +40,8 @@ win:
   target:
     - nsis
 nsis:
+  # The README links to this asset by name through releases/latest/download.
+  artifactName: Babelforge-Setup-Windows-${arch}.${ext}
   installerIcon: renderer/public/brand/babelforge.ico
   uninstallerIcon: renderer/public/brand/babelforge.ico
   oneClick: false

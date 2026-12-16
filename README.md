@@ -3,45 +3,40 @@
 <img src="assets/readme/amber-horizon.png" width="100%" alt="Babelforge — Your games. Your language. An amber cartridge above a mountain valley at sunset." />
 
 <p align="center">
-  <a href="https://nightly.link/rfsants001/babelforge/actions/runs/49717061558/babelforge-windows-setup.zip"><img src="assets/readme/download-windows.svg" width="278" height="68" alt="Download for Windows 10 and 11 (x64, ZIP)" /></a>
-  <a href="https://github.com/rfsants001/babelforge/actions/workflows/package-windows.yml"><img src="assets/readme/windows-builds.svg" width="220" height="68" alt="Browse Windows builds on GitHub Actions" /></a>
+  <a href="https://github.com/rfsants001/babelforge/releases/latest/download/Babelforge-Setup-Windows-x64.exe"><img src="assets/readme/download-windows.svg" width="278" height="68" alt="Download for Windows 10 and 11 (x64, EXE)" /></a>
+  <a href="https://github.com/rfsants001/babelforge/releases/latest"><img src="assets/readme/windows-builds.svg" width="220" height="68" alt="Read the latest release notes on GitHub" /></a>
 </p>
 
 **Translate game text on Windows, review each line, and share a patch.** Babelforge checks the files it can read before you start. For supported PC games, it builds an offline Windows installer. For supported console games, it exports a patch and a separate copy to open in an emulator.
 
-[Install on Windows](#install-on-windows) · [Translate a PC game](#how-to-use) · [Console games](#console-games) · [Game coverage](#game-coverage) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+[Windows demo](#windows-demo) · [Install on Windows](#install-on-windows) · [Translate a PC game](#how-to-use) · [Console games](#console-games) · [Game coverage](#game-coverage) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
-<details>
-  <summary><strong>▶ Watch Babelforge on Windows</strong> · 34 seconds</summary>
+## Windows demo
 
-Follow a sample game from the library to a compatibility check, AI translation and side-by-side review. The recording uses the Portuguese interface, fictional games and a simulated translation.
+See the library, translation progress and side-by-side editor in this 34-second recording. It uses the Portuguese interface, fictional games and a simulated translation.
 
-<img src="assets/readme/babelforge-windows-demo.webp" width="100%" alt="The Windows app compares original and translated dialogue, switches between PC and retro games, translates a sample project and opens the editor." />
+https://github.com/user-attachments/assets/0364edda-a234-4756-a7dd-e2ddbf460821
 
-[Open the full-resolution video (MP4, 4 MB)](https://raw.githubusercontent.com/rfsants001/babelforge/main/assets/readme/babelforge-windows-demo.mp4)
-
-</details>
+[Download the video (MP4, 4 MB)](https://github.com/rfsants001/babelforge/releases/download/windows-2026.12.16/babelforge-windows-demo.mp4)
 
 ## Install on Windows
 
-Babelforge runs on **Windows 10 and 11 (x64)**. The button above downloads an unsigned preview via nightly.link. The [download on GitHub Actions](https://github.com/rfsants001/babelforge/actions/runs/49717061558) expires on January 15, 2027 at 04:21 UTC.
+Babelforge supports **Windows 10 and 11 (x64)**. The download button points to the latest Windows installer on GitHub Releases. Check the [release notes](https://github.com/rfsants001/babelforge/releases/latest) for signing information. Early builds are unsigned.
 
-1. Extract `babelforge-windows-setup.zip`.
-2. Run the **Babelforge Setup** `.exe`.
+1. [Download Babelforge-Setup-Windows-x64.exe](https://github.com/rfsants001/babelforge/releases/latest/download/Babelforge-Setup-Windows-x64.exe).
+2. Run the installer.
 3. Open **Babelforge** from the Windows Start menu.
 
-To find a newer preview, sign in to GitHub, open the latest successful [Windows build](https://github.com/rfsants001/babelforge/actions/workflows/package-windows.yml) and download `babelforge-windows-setup` under **Artifacts**. You can also [build from source](#build-from-source).
-
 <details>
-  <summary>Verify the preview ZIP with SHA-256</summary>
+  <summary>Verify the installer with SHA-256</summary>
 
-In PowerShell, run this command in the folder containing the ZIP.
+Open PowerShell in the folder containing the installer and run the following command.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\babelforge-windows-setup.zip
+Get-FileHash -Algorithm SHA256 .\Babelforge-Setup-Windows-x64.exe
 ```
 
-For the preview linked above, the hash should match `2F6B3E6FB8AB3EF931FBCF4503E337E0365E4C8F25396981290CB7EE20E76CDA`.
+Compare the result with the entry for the installer in [SHA256SUMS.txt](https://github.com/rfsants001/babelforge/releases/latest/download/SHA256SUMS.txt). For an older build, use the checksum file from [the same release](https://github.com/rfsants001/babelforge/releases).
 
 </details>
 
@@ -187,7 +182,7 @@ Copy-Item -LiteralPath (Join-Path $nsis 'Bin\zlib1.dll') -Destination (Join-Path
 pnpm --filter '@babelforge/desktop' run pack:win --publish never
 ```
 
-Run the generated **Babelforge Setup** `.exe` in `apps/desktop/release/`.
+Run `apps/desktop/release/Babelforge-Setup-Windows-x64.exe`.
 
 ### Run checks on Windows
 
