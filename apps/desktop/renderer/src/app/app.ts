@@ -24,6 +24,7 @@ export class App {
   private readonly collapsed = signal(false);
   private readonly expanded = signal(false);
   protected readonly compact = computed(() => this.width() <= 960 ? !this.expanded() : this.collapsed());
+  protected readonly menuHidden = computed(() => this.width() <= 640 && !this.expanded());
   protected readonly drawer = computed(() => this.width() <= 640 && this.expanded());
 
   protected resize(): void {

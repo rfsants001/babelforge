@@ -1,3 +1,5 @@
+@import './motion.css';
+
 @font-face {
   font-family: 'Silkscreen';
   src: url('/fonts/Silkscreen.ttf') format('truetype');
@@ -158,7 +160,7 @@ summary:hover { color: var(--bf-highlight); }
 .btn:hover:not(:disabled, [aria-disabled='true']), .icon-btn:hover { border-color: var(--bf-accent); background: #3c3226; }
 .btn.primary { background: var(--bf-accent); color: var(--bf-accent-contrast); border-color: var(--bf-accent); box-shadow: 0 3px #8d4c1b; font-weight: 700; }
 .btn.primary:hover:not(:disabled, [aria-disabled='true']) { background: var(--bf-accent-hot); }
-.btn.primary:active:not(:disabled, [aria-disabled='true']) { box-shadow: none; transform: translateY(2px); }
+.btn.primary:active:not(:disabled, [aria-disabled='true']) { box-shadow: none; }
 .btn.danger { color: var(--bf-danger); }
 .btn.danger:hover:not(:disabled) { background: #462726; border-color: var(--bf-danger); }
 .btn:is(:disabled, [aria-disabled='true']), .input:disabled {
@@ -246,6 +248,8 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; flex: none;
   mask-image: repeating-linear-gradient(90deg, #000 0 calc(var(--segment) - 2px), transparent calc(var(--segment) - 2px) var(--segment));
   transition: width .25s ease-out;
 }
+.heat.scanning { position: relative; }
+.heat.scanning[aria-valuenow="0"]::after,
 .heat.scanning .heat-fill::after {
   content: "";
   position: absolute;
@@ -253,6 +257,10 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; flex: none;
   background: linear-gradient(90deg, transparent, #fff2c29c, transparent);
   width: 38%;
   animation: bf-scan 2.7s linear infinite;
+}
+.heat.scanning[aria-valuenow="0"]::after {
+  inset-block: 3px;
+  background: linear-gradient(90deg, transparent, #ffae4d52, transparent);
 }
 @keyframes bf-scan { from { transform: translateX(-100%); } to { transform: translateX(275%); } }
 .heat-meta { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
@@ -335,7 +343,7 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; flex: none;
 @media (prefers-reduced-motion: reduce) {
   .heat-fill { transition: none; }
   .glyph { animation: none; }
-  .heat.scanning .heat-fill::after { display: none; }
+  .heat.scanning::after, .heat.scanning .heat-fill::after { display: none; }
 }
 @media (forced-colors: active) {
   :root {

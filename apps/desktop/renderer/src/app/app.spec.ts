@@ -32,6 +32,9 @@ describe('App shell', () => {
     button('Continuar').click();
     await fixture.whenStable();
     expect(host.querySelector('main h1')?.textContent).toContain('A mesma cena');
+    const comparison = host.querySelector('.stage')!;
+    expect(comparison.classList.contains('backwards')).toBe(false);
+    expect(document.activeElement).toBe(host.querySelector('#welcome-title'));
     const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
     slider.value = '80';
     slider.dispatchEvent(new Event('input'));
@@ -41,6 +44,9 @@ describe('App shell', () => {
     button('Voltar').click();
     await fixture.whenStable();
     expect(host.querySelector('main h1')?.textContent).toContain('Seu próximo jogo');
+    expect(comparison.isConnected).toBe(false);
+    expect(host.querySelector('.stage.backwards')).not.toBeNull();
+    expect(document.activeElement).toBe(host.querySelector('#welcome-title'));
     host.querySelector<HTMLButtonElement>('button[aria-label^="Slide 3 de 3"]')!.click();
     await fixture.whenStable();
     expect(host.querySelectorAll('.workflow li').length).toBe(3);
@@ -113,16 +119,21 @@ describe('App shell', () => {
       window.dispatchEvent(new Event('resize'));
       await fixture.whenStable();
     };
+    const sidebar = root.querySelector<HTMLElement>('#sidebar')!;
     await resize(480);
+    expect(sidebar.inert).toBe(true);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     toggle.click();
     await fixture.whenStable();
+    expect(sidebar.inert).toBe(false);
     expect(root.querySelector('main')!.inert).toBe(true);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await fixture.whenStable();
+    expect(sidebar.inert).toBe(true);
     expect(root.querySelector('main')!.inert).toBe(false);
     expect(document.activeElement).toBe(toggle);
     await resize(1280);
+    expect(sidebar.inert).toBe(false);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 

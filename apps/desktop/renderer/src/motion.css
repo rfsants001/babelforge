@@ -1,0 +1,146 @@
+/* Shared timing for the shell, routed screens and native controls. */
+:root {
+  --bf-tap: 100ms;
+  --bf-shift: 180ms;
+  --bf-enter: 260ms;
+  --bf-out: cubic-bezier(.2, .8, .25, 1);
+  --bf-snap: cubic-bezier(.22, 1.4, .45, 1);
+  --bf-colors: color var(--bf-tap), background-color var(--bf-tap),
+    border-color var(--bf-tap), box-shadow var(--bf-shift) var(--bf-out);
+}
+
+@keyframes bf-rise {
+  from { opacity: .35; translate: 0 7px; }
+}
+@keyframes bf-reveal {
+  from { opacity: .35; }
+}
+@keyframes bf-trace {
+  from { scale: 0 1; }
+  55% { opacity: 1; }
+  to { scale: 1 1; opacity: 0; }
+}
+@keyframes bf-confirm {
+  from { box-shadow: inset 0 0 0 2px var(--bf-ok), 0 0 16px #7de2bc30; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Enter once per view. Keep focus, scrolling and live lists independent of animation. */
+  .page-head { position: relative; }
+  bf-home-intro .copy, .page-head > :first-child { animation: bf-rise var(--bf-enter) var(--bf-out); }
+  .page-head::after {
+    content: "";
+    position: absolute;
+    inset: auto var(--bf-page-inset) -1px;
+    height: 2px;
+    pointer-events: none;
+    background: linear-gradient(90deg, var(--bf-accent), var(--bf-highlight) 60%, transparent);
+    transform-origin: left;
+    opacity: 0;
+    animation: bf-trace 460ms var(--bf-out);
+  }
+
+  .content :where(.panel:not(dialog), .log, .seg-head, .editor-review-tools, .collection, .quick-panel),
+  .state, .sub-fields, .retro-filename, .retro-artifacts, .library-status:not(:empty),
+  .reason[role="alert"], .review-note, .input.edit, .reported-image {
+    animation: bf-reveal var(--bf-shift) var(--bf-out);
+  }
+  .work-area > section.panel, .project-column > section.panel, .retro-grid > .retro-panel,
+  bf-welcome .workflow li, .library-folder, .home-job, .content form.panel, .cards > .card:nth-child(-n+6) {
+    animation: bf-rise var(--bf-enter) var(--bf-out) backwards;
+  }
+  :is(.cards, .workflow, .retro-grid) > :is(.card, li, .retro-panel):nth-child(2) { animation-delay: 35ms; }
+  :is(.cards, .workflow, .retro-grid) > :is(.card, li, .retro-panel):nth-child(3) { animation-delay: 70ms; }
+  .cards > :nth-child(n+4):nth-child(-n+6) { animation-delay: 95ms; }
+
+  /* No transition on focus outlines, disabled actions or drag positions. */
+  .btn, .icon-btn, .cell-btn, .input, .lang select, summary, .choice, .quick-option,
+  .state-pill, .provider-status, .retro-segment, .seg-row, .library-tabs a,
+  .sidebar a, .card, .card-remove, dialog fieldset label, .skip-intro {
+    transition: var(--bf-colors);
+  }
+  :is(.btn, .icon-btn):not(.skip, :disabled, [aria-disabled="true"]) {
+    transition: var(--bf-colors), transform var(--bf-tap) var(--bf-out);
+  }
+  :is(.btn, .icon-btn):not(.skip, :disabled, [aria-disabled="true"]):active {
+    transform: translateY(2px);
+    transition-duration: 60ms;
+  }
+  .btn.primary:not(:disabled, [aria-disabled="true"], :active):is(:hover, :focus-visible) {
+    box-shadow: 0 3px #8d4c1b, 0 0 16px #ffae4d36;
+  }
+  .input:enabled:focus { box-shadow: 0 0 0 3px #ffae4d22; }
+  .btn .pixel-icon, .card-remove .pixel-icon, .retro-link .pixel-icon, .lang .chevron {
+    transition: transform var(--bf-shift) var(--bf-out);
+  }
+  .btn[aria-expanded="true"] .pixel-icon:has(use[href$="#i-plus"]) { transform: rotate(45deg); }
+  .lang:has(select:open) .chevron { transform: rotate(180deg); }
+  .card-remove:hover .pixel-icon { transform: rotate(90deg); }
+  .retro-link:is(:hover, :focus-visible) .pixel-icon { transform: rotate(-10deg); }
+  .quick-option:focus-within { border-color: var(--bf-accent); }
+
+  details::details-content {
+    opacity: 0;
+    transition: opacity var(--bf-shift) var(--bf-out), content-visibility var(--bf-tap) allow-discrete;
+  }
+  details[open]::details-content { opacity: 1; }
+
+  /* The browser still owns focus, Escape and the top layer. */
+  dialog, dialog::backdrop {
+    opacity: 0;
+    transition: opacity var(--bf-tap), display var(--bf-tap) allow-discrete,
+      overlay var(--bf-tap) allow-discrete, transform var(--bf-shift) var(--bf-out);
+  }
+  dialog { transform: translateY(8px) scale(.985); }
+  dialog[open], dialog[open]::backdrop { opacity: 1; }
+  dialog[open] { transform: none; }
+  dialog:not([open]), dialog:not([open])::backdrop { pointer-events: none; }
+  @starting-style {
+    dialog[open], dialog[open]::backdrop { opacity: 0; }
+    dialog[open] { transform: translateY(8px) scale(.985); }
+  }
+
+  .meter span { transform-origin: left; animation: bf-meter 360ms var(--bf-out); }
+  .project-job { transition: border-color var(--bf-shift); }
+  .job-finished, .panel.ok, .provider-status.provider-ready {
+    animation: bf-confirm 580ms var(--bf-out);
+  }
+}
+
+@keyframes bf-meter { from { scale: 0 1; } }
+
+@keyframes bf-select {
+  from { transform: scale(.75); }
+  60% { transform: scale(1.12); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand-mark { transition: transform var(--bf-shift) var(--bf-snap); }
+  .brand:is(:hover, :focus-visible) .brand-mark { transform: translateY(-2px) rotate(-6deg); }
+  .top-start > .icon-btn .pixel-icon { transition: rotate var(--bf-shift) var(--bf-out); }
+  .top-start > .icon-btn[aria-expanded="false"] .pixel-icon { rotate: 180deg; }
+  .sidebar a.active .pixel-icon, .library-tabs a.active .pixel-icon { animation: bf-select var(--bf-enter) var(--bf-out); }
+  .sidebar a .pixel-icon { transition: translate var(--bf-shift) var(--bf-out); }
+  .sidebar a:not(.active):is(:hover, :focus-visible) .pixel-icon { translate: 2px; }
+}
+
+@media (prefers-reduced-motion: no-preference) and (min-width: 641px) {
+  .shell { transition: grid-template-columns var(--bf-shift) var(--bf-out); }
+  .sidebar { overflow-x: hidden; }
+  .sidebar a span { white-space: nowrap; animation: bf-reveal var(--bf-shift) var(--bf-out); }
+  .nav-caption {
+    transition: height var(--bf-shift) var(--bf-out), margin-bottom var(--bf-shift) var(--bf-out),
+      opacity var(--bf-tap), visibility var(--bf-shift);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 640px) {
+  .sidebar, .scrim {
+    transition: translate var(--bf-shift) var(--bf-out), opacity var(--bf-shift),
+      display var(--bf-shift) allow-discrete;
+  }
+  .compact .sidebar { translate: -100%; }
+  .scrim[hidden] { opacity: 0; pointer-events: none; }
+  @starting-style {
+    .sidebar { translate: -100%; }
+    .scrim { opacity: 0; }
+  }
+}

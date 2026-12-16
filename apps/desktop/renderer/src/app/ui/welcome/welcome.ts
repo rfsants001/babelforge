@@ -15,21 +15,16 @@ export class Welcome {
   protected readonly steps = ['add', 'translate', 'export'] as const;
   protected readonly slide = signal(0);
   private readonly injector = inject(Injector);
-  private readonly stageContent = viewChild.required<ElementRef<HTMLElement>>('stageContent');
+  protected readonly backwards = signal(false);
   private readonly title = viewChild.required<ElementRef<HTMLHeadingElement>>('title');
   readonly dismiss = output<void>();
 
   protected goTo(index: number): void {
     if (index === this.slide()) return;
+    this.backwards.set(index < this.slide());
     this.slide.set(index);
     afterNextRender(() => {
       this.title().nativeElement.focus();
-      if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-        this.stageContent().nativeElement.animate?.(
-          [{ opacity: 0.45, transform: 'translateX(8px)' }, { opacity: 1, transform: 'none' }],
-          { duration: 260, easing: 'ease-out' },
-        );
-      }
     }, { injector: this.injector });
   }
 

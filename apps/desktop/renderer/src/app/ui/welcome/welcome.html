@@ -5,30 +5,33 @@
   </header>
 
   <div class="body">
-    @let stage = stages[slide()];
-    <div #stageContent class="stage" [class.intro]="stage === 'intro'">
-      <div class="copy">
-        <h1 id="welcome-title" #title tabindex="-1" aria-describedby="welcome-description">{{ i18n.t('welcome.' + stage + '.title') }}
-          @if (stage === 'intro') { <span>{{ i18n.t('welcome.intro.accent') }}</span> }
-        </h1>
-        <p id="welcome-description">{{ i18n.t('welcome.' + stage + '.description') }}</p>
-      </div>
+    @for (stage of stages; track stage; let index = $index) {
+      @if (slide() === index) {
+        <div class="stage" [class.intro]="stage === 'intro'" [class.backwards]="backwards()">
+          <div class="copy">
+            <h1 id="welcome-title" #title tabindex="-1" aria-describedby="welcome-description">{{ i18n.t('welcome.' + stage + '.title') }}
+              @if (stage === 'intro') { <span>{{ i18n.t('welcome.intro.accent') }}</span> }
+            </h1>
+            <p id="welcome-description">{{ i18n.t('welcome.' + stage + '.description') }}</p>
+          </div>
 
-      @switch (stage) {
-        @case ('intro') { <bf-welcome-cartridge /> }
-        @case ('compare') { <bf-welcome-comparison /> }
-        @case ('workflow') {
-          <ol class="workflow">
-            @for (step of steps; track step; let index = $index) {
-              <li>
-                <span class="step-index" aria-hidden="true">0{{ index + 1 }}</span>
-                <div><h2>{{ i18n.t('welcome.' + step + '.title') }}</h2><p>{{ i18n.t('welcome.' + step + '.description') }}</p></div>
-              </li>
+          @switch (stage) {
+            @case ('intro') { <bf-welcome-cartridge /> }
+            @case ('compare') { <bf-welcome-comparison /> }
+            @case ('workflow') {
+              <ol class="workflow">
+                @for (step of steps; track step; let stepIndex = $index) {
+                  <li>
+                    <span class="step-index" aria-hidden="true">0{{ stepIndex + 1 }}</span>
+                    <div><h2>{{ i18n.t('welcome.' + step + '.title') }}</h2><p>{{ i18n.t('welcome.' + step + '.description') }}</p></div>
+                  </li>
+                }
+              </ol>
             }
-          </ol>
-        }
+          }
+        </div>
       }
-    </div>
+    }
 
     <footer class="controls">
       <nav class="markers" [attr.aria-label]="i18n.t('welcome.navigation')">

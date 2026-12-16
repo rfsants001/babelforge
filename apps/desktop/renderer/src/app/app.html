@@ -22,10 +22,8 @@
         <svg class="pixel-icon chevron" aria-hidden="true"><use href="brand/pixel-icons.svg#i-chevron-down" /></svg>
       </label>
     </header>
-    @if (drawer()) {
-      <div class="scrim" aria-hidden="true" (pointerdown)="closeMenu()"></div>
-    }
-    <nav id="sidebar" class="sidebar" [attr.aria-label]="i18n.t('shell.menu')">
+    <div class="scrim" [hidden]="!drawer()" aria-hidden="true" (pointerdown)="closeMenu()"></div>
+    <nav id="sidebar" class="sidebar" [inert]="menuHidden()" [attr.aria-label]="i18n.t('shell.menu')">
       <div class="nav-group">
         <p class="nav-caption">{{ i18n.t('shell.games') }}</p>
         @for (item of primary; track item.id) {

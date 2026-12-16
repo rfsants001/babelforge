@@ -63,3 +63,9 @@ input::-moz-range-thumb { width: 44px; height: 44px; border: 0; }
   .comparison { min-height: 270px; }
 }
 figcaption { margin-block-start: 7px; color: var(--bf-text-dim); font-size: 12px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .divider b { transition: scale var(--bf-shift) var(--bf-snap), box-shadow var(--bf-shift); }
+  .comparison:is(:hover, :focus-within) .divider b { box-shadow: 0 0 0 5px #ffae4d30; }
+  .comparison:active .divider b { scale: .9; }
+}

@@ -39,3 +39,32 @@ h1 span { color: var(--bf-accent); text-shadow: 2px 2px #85471d; }
   .copy p { margin: 12px 0 16px; }
   h1 { font-size: clamp(24px, 8.5cqi, 40px); }
 }
+
+@keyframes cartridge-in {
+  from { opacity: 0; transform: translateY(-14px) scale(.94); }
+  65% { opacity: 1; transform: translateY(4px); }
+}
+@keyframes glint {
+  0%, 100% { opacity: 0; scale: .5; }
+  40% { opacity: 1; scale: 1.2; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .art img {
+    animation: cartridge-in 520ms var(--bf-out) backwards;
+    transition: translate var(--bf-enter) var(--bf-out);
+  }
+  .art:hover img { translate: 0 -5px; }
+  .art::after {
+    content: "";
+    position: absolute;
+    inset: 24% 20% auto auto;
+    width: 22px;
+    height: 22px;
+    background: var(--bf-highlight);
+    clip-path: polygon(41% 0,59% 0,59% 32%,68% 32%,68% 41%,100% 41%,100% 59%,68% 59%,68% 68%,59% 68%,59% 100%,41% 100%,41% 68%,32% 68%,32% 59%,0 59%,0 41%,32% 41%,32% 32%,41% 32%);
+    opacity: 0;
+    animation: glint 720ms steps(6) 350ms;
+    pointer-events: none;
+  }
+}

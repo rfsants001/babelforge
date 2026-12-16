@@ -51,3 +51,8 @@
   .library-folder { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .library-folder button { justify-self: start; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .game-art span { transition: translate var(--bf-shift) var(--bf-out), box-shadow var(--bf-shift); }
+  .game:is(:hover, :focus-within) .game-art span { translate: 0 -3px; box-shadow: 0 3px currentColor; }
+}
