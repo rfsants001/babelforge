@@ -21,11 +21,11 @@ https://github.com/user-attachments/assets/0364edda-a234-4756-a7dd-e2ddbf460821
 
 ## Install on Windows
 
-Babelforge supports **Windows 10 and 11 (x64)**. The download button points to the latest Windows installer on GitHub Releases. Check the [release notes](https://github.com/rfsants001/babelforge/releases/latest) for signing information. Early builds are unsigned. See the [Code signing policy](#code-signing-policy) before installing.
+The **Windows 10 and 11 (x64)** installer is available directly from [GitHub Releases](https://github.com/rfsants001/babelforge/releases/latest). You can install it without a GitHub account, the Microsoft Store or a development environment.
 
-1. [Download Babelforge-Setup-Windows-x64.exe](https://github.com/rfsants001/babelforge/releases/latest/download/Babelforge-Setup-Windows-x64.exe).
-2. Run the installer.
-3. Open **Babelforge** from the Windows Start menu.
+1. [Download Babelforge-Setup-Windows-x64.exe](https://github.com/rfsants001/babelforge/releases/latest/download/Babelforge-Setup-Windows-x64.exe). Choose the `.exe` under **Assets** if you are on the release page.
+2. Check the release notes and the SHA-256 checksum below. The current installer is **unsigned**, so Windows may show a SmartScreen or unknown publisher warning.
+3. Run the installer, choose the installation folder and open **Babelforge** from the Start menu.
 
 <details>
   <summary>Verify the installer with SHA-256</summary>
@@ -36,7 +36,7 @@ Open PowerShell in the folder containing the installer and run the following com
 Get-FileHash -Algorithm SHA256 .\Babelforge-Setup-Windows-x64.exe
 ```
 
-Compare the result with the entry for the installer in [SHA256SUMS.txt](https://github.com/rfsants001/babelforge/releases/latest/download/SHA256SUMS.txt). For an older build, use the checksum file from [the same release](https://github.com/rfsants001/babelforge/releases).
+Compare the result with the entry for the installer in [SHA256SUMS.txt](https://github.com/rfsants001/babelforge/releases/latest/download/SHA256SUMS.txt). For an older build, use the checksum file from [the same release](https://github.com/rfsants001/babelforge/releases). If the values differ, do not run the installer.
 
 </details>
 
@@ -201,17 +201,15 @@ The final command uses a disposable copy of the fixture to check patch installat
 
 ## Code signing policy
 
-The [December 16, 2026 build](https://github.com/rfsants001/babelforge/releases/tag/windows-2026.12.16) is **unsigned**. Check each release for its signing status. The following credit applies only to future releases approved and signed through the Foundation program.
+Babelforge distributes standalone Windows installers through [GitHub Releases](https://github.com/rfsants001/babelforge/releases). The release notes identify the signing status of each build.
 
-> Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+The [Windows workflow](.github/workflows/package-windows.yml) checks the product name, version and signing status before publication. For releases built with this workflow, GitHub also records which commit produced the installer. You can verify it with the [GitHub CLI](https://cli.github.com/) from the download folder.
 
-The [Windows workflow](.github/workflows/package-windows.yml) builds the installer from a version tag on GitHub-hosted runners. The signing request covers only the [Babelforge setup executable](.github/signpath/windows-installer.xml). It excludes user-generated translation installers and individual third-party binaries. Every signing request needs manual approval. Before publication, the workflow verifies the publisher, Authenticode signature, timestamp and product version, then computes the SHA-256 checksum. Manual test builds remain unsigned.
+```powershell
+gh attestation verify .\Babelforge-Setup-Windows-x64.exe --repo rfsants001/babelforge
+```
 
-- Committer and reviewer — [Rafael Santos (@rfsants001)](https://github.com/rfsants001) reviews contributions from other authors.
-- Release approver — [Rafael Santos (@rfsants001)](https://github.com/rfsants001) reviews signing requests. The project requires multi-factor authentication on GitHub and SignPath.
-- [Privacy policy](#privacy-policy)
-
-To verify a signed download, open the file’s **Properties → Digital Signatures**, select **SignPath Foundation** and check that Windows reports a valid signature.
+This optional check identifies the repository and workflow that built the file. Windows checks the publisher separately. The [December 16 build](https://github.com/rfsants001/babelforge/releases/tag/windows-2026.12.16) predates these attestations. Use its SHA-256 checksum.
 
 ## Privacy policy
 
