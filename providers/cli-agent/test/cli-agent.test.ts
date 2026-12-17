@@ -1,4 +1,5 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import type { SpawnOptions } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TranslationRequest } from '@babelforge/contracts';
@@ -10,12 +11,25 @@ vi.mock('node:fs/promises', async (load) => {
   return { ...fs, rm: vi.fn(fs.rm) };
 });
 
+// Start only the test scripts through Node. Windows cannot directly spawn a
+// shebang file without a shell. Keep the real pipes, cwd, timeout and exit code.
+vi.mock('node:child_process', async (load) => {
+  const cp = await load<typeof import('node:child_process')>();
+  return {
+    ...cp,
+    spawn(bin: string, args: string[], options: SpawnOptions) {
+      return bin.endsWith('.fixture.cjs')
+        ? cp.spawn(process.execPath, [bin, ...args], options)
+        : cp.spawn(bin, args, options);
+    },
+  };
+});
+
 let dir: string;
-const fake = (name: string) => join(dir, name);
+const fake = (name: string) => join(dir, name + '.fixture.cjs');
 
 /** Binários falsos: registram argv/cwd/stdin e respondem como o CLI real. */
-const PRELUDE = `#!/usr/bin/env node
-const fs = require('node:fs');
+const PRELUDE = `const fs = require('node:fs');
 const argv = process.argv.slice(2);
 let stdin = '';
 process.stdin.on('data', (d) => (stdin += d));
@@ -74,7 +88,6 @@ beforeAll(async () => {
   };
   for (const [name, body] of Object.entries(scripts)) {
     await writeFile(fake(name), PRELUDE + body);
-    await chmod(fake(name), 0o755);
   }
 });
 
@@ -84,11 +97,7 @@ afterAll(async () => {
 
 const log = async () => JSON.parse(await readFile(join(dir, 'log.json'), 'utf8')) as { argv: string[]; cwd: string; files: string[]; stdin: string; instructions?: string };
 
-// Os falsos binários abaixo são scripts (#!); o Windows não executa script sem shell, e o código chama sem shell de propósito.
-// A lógica é a mesma nas duas plataformas e roda no job Linux; no Windows, o caminho real é coberto pelo e2e:windows.
-const posixOnly = process.platform === 'win32';
-
-describe.skipIf(posixOnly)('cli-agent: claude-code', () => {
+describe('cli-agent: claude-code', () => {
   it('runs headless with no tools in an empty temp dir and parses the result', async () => {
     const p = createCliAgentProvider({ profile: 'claude-code', bin: fake('claude'), model: 'sonnet', timeoutMs: 10_000 });
     const res = await p.translate(req);
@@ -126,7 +135,7 @@ describe.skipIf(posixOnly)('cli-agent: claude-code', () => {
   });
 });
 
-describe.skipIf(posixOnly)('cli-agent: codex', () => {
+describe('cli-agent: codex', () => {
   it('uses a read-only sandbox, output schema and last-message file', async () => {
     const p = createCliAgentProvider({ profile: 'codex', bin: fake('codex'), model: 'gpt-x', timeoutMs: 10_000 });
     const res = await p.translate(req);
@@ -174,7 +183,7 @@ describe.skipIf(posixOnly)('cli-agent: codex', () => {
   });
 });
 
-describe.skipIf(posixOnly)('cli-agent: review', () => {
+describe('cli-agent: review', () => {
   it('reviews as data with the review prompt and drops empty strict-schema fields', async () => {
     const p = createCliAgentProvider({ profile: 'codex', bin: fake('codex-review'), timeoutMs: 10_000 });
     const res = await p.review!({
@@ -208,7 +217,7 @@ describe('cli-agent: process control', () => {
     expect(res).toMatchObject({ ok: false, error: { code: 'PROVIDER_UNAVAILABLE', hint: 'instale o CLI e faça login nele uma vez' } });
   });
 
-  it.skipIf(posixOnly)('kills on timeout and on cancel', async () => {
+  it('kills on timeout and on cancel', async () => {
     const p = createCliAgentProvider({ profile: 'claude-code', bin: fake('slow'), timeoutMs: 300 });
     expect(await p.translate(req)).toMatchObject({ ok: false, error: { code: 'PROVIDER_TIMEOUT', message: 'timeout após 300ms' } });
     const ac = new AbortController();
@@ -225,7 +234,7 @@ it('uses short local ids for Unreal and restores the ids of every result', async
   })) };
   const provider = createCliAgentProvider({ profile: 'codex', bin: fake('codex'), timeoutMs: 10_000 });
   const res = await provider.translate(input);
-  expect(res.ok && res.value.items.map(s => s.id)).toEqual(input.segments.map(s => s.id));
+  expect(res).toMatchObject({ ok: true, value: { items: input.segments.map(s => ({ id: s.id, target: 'PT:' + s.source })) } });
   const raw = (await log()).stdin;
   expect(raw).not.toContain('Private/');
   expect(JSON.parse(raw).segments[0]).toMatchObject({ id: '1', context: { scene: 'Menu', key: 'Label' } });
