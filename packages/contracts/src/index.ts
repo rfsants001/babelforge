@@ -3,6 +3,7 @@ export const CONTRACTS_VERSION = 1;
 export * from './base.js';
 export * from './game.js';
 export * from './engine.js';
+export * from './unreal.js';
 export * from './adapter.js';
 export * from './segment.js';
 export * from './project.js';

@@ -89,12 +89,14 @@ export async function planTranslation(deps: PipelineDeps, projectDir: string, sc
   const ids = new Set(chosen.map((segment) => segment.id));
   const withMemory = reuseApproved(merged, ids, withAdapterValidation({ project, glossary, characters }, adapter));
   const selected = pendingSelection(withMemory, scope).filter((segment) => ids.has(segment.id));
+  const legacyCli = adapter.manifest.id === 'unreal-legacy' && provider?.info.kind === 'cli-agent';
   const batches = planBatches(selected, {
+    groupRepeated: legacyCli,
     batchSize: project.translation.batchSize,
     sourceLang: project.languages.source, targetLang: project.languages.target,
     glossary, characters,
     ...(project.translation.styleGuide ? { styleGuide: project.translation.styleGuide } : {}),
-    ...(live.length >= 1_000 || provider?.info.kind === 'cli-agent' ? { maxBatchChars: 5_000 } : {}),
+    ...(live.length >= 1_000 || provider?.info.kind === 'cli-agent' ? { maxBatchChars: legacyCli ? 10_000 : 5_000 } : {}),
   });
   const estimatedInput = batches.reduce((sum, batch) =>
     sum + (provider?.estimateTokens?.(batch.request) ?? Math.ceil(JSON.stringify(batch.request).length / 4)), 0);
@@ -109,4 +111,37 @@ export async function planTranslation(deps: PipelineDeps, projectDir: string, sc
     pending: pendingSelection(merged).length, selected: chosen.length,
     estimatedInput, estimatedOutput, categories: [...new Set(live.map(segmentCategory))],
   };
+}
+
+/** An explicit edition-to-edition import. Never silently mix project memory,
+ * infer review status, or match just because the English string is the same. */
+export async function reuseEdition(
+  from: string, segments: Segment[], ids: ReadonlySet<string>, ctx: ValidationContext, providerId: string,
+): Promise<Segment[]> {
+  const donor = await readManifest(from);
+  const project = ctx.project;
+  if (donor.id === project.id || donor.adapterId !== project.adapterId || project.adapterId !== 'unreal-legacy'
+      || donor.languages.source !== project.languages.source || donor.languages.target !== project.languages.target
+      || donor.translation.styleGuide !== project.translation.styleGuide) {
+    throw failure('WORKSPACE_MISSING', 'A edição de referência precisa usar outro projeto com o mesmo adaptador, idiomas e estilo.');
+  }
+  const memory = new Map<string, Segment | null>();
+  const key = (s: Segment) => JSON.stringify([
+    s.tokenProfile, s.context.category, s.context.speaker, s.context.scene?.toLowerCase(),
+    s.context.key?.toLowerCase(), s.source, s.protectedTokens,
+  ]);
+  for (const s of await loadSegments(from)) {
+    if (s.status !== 'translated' || !s.target || !s.context.key || !s.context.scene
+      || !s.translatedBy?.startsWith(providerId + '/') || s.aiReview?.verdict === 'fix') continue;
+    const k = key(s);
+    if (!memory.has(k)) memory.set(k, s);
+    else if (memory.get(k)?.target !== s.target) memory.set(k, null);
+  }
+  return segments.map(s => {
+    if (s.status !== 'untranslated' || !ids.has(s.id) || s.target) return s;
+    const other = memory.get(key(s));
+    if (!other?.translatedBy || other.sourceHash !== s.sourceHash) return s;
+    const candidate: Segment = { ...s, translatedBy: other.translatedBy, target: other.target, status: 'translated', issues: [] };
+    return validateSegments([candidate], ctx).some(i => i.severity === 'error') ? s : candidate;
+  });
 }

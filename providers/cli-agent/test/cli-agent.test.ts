@@ -217,3 +217,16 @@ describe('cli-agent: process control', () => {
     expect(await pending).toMatchObject({ ok: false, error: { code: 'CANCELLED' } });
   });
 });
+
+it('uses short local ids for Unreal and restores the ids of every result', async () => {
+  const input = { ...req, segments: req.segments.map((s, i) => ({
+    ...s, id: 'unreal:' + i + 'a'.repeat(31),
+    context: { file: 'Private/Bundle.int', key: 'Private/Level/Label#0', scene: 'Menu' },
+  })) };
+  const provider = createCliAgentProvider({ profile: 'codex', bin: fake('codex'), timeoutMs: 10_000 });
+  const res = await provider.translate(input);
+  expect(res.ok && res.value.items.map(s => s.id)).toEqual(input.segments.map(s => s.id));
+  const raw = (await log()).stdin;
+  expect(raw).not.toContain('Private/');
+  expect(JSON.parse(raw).segments[0]).toMatchObject({ id: '1', context: { scene: 'Menu', key: 'Label' } });
+});

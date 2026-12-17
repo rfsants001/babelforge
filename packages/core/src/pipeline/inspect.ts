@@ -18,13 +18,15 @@ export interface ManifestInput {
   adapter: Adapter;
   languages: { source: LangTag; target: LangTag };
   provider: string;
-  batchSize: number;
+  batchSize?: number;
   maxRetries: number;
   authors: string[];
   now: string;
 }
 
 export function buildManifest(i: ManifestInput): ProjectManifest {
+  const defaults = i.adapter.translationDefaults;
+  const cliBatchSize = i.provider === 'codex' || i.provider === 'claude-code' ? defaults?.cliBatchSize : undefined;
   return ProjectManifestSchema.parse({
     schemaVersion: 1,
     id: i.id,
@@ -35,7 +37,10 @@ export function buildManifest(i: ManifestInput): ProjectManifest {
     adapterVersion: i.adapter.manifest.version,
     languages: i.languages,
     baseline: { ...(i.game.storeBuildId !== undefined ? { storeBuildId: i.game.storeBuildId } : {}), files: {} },
-    translation: { providerChain: [i.provider], batchSize: i.batchSize, maxRetries: i.maxRetries },
+    translation: {
+      providerChain: [i.provider], batchSize: i.batchSize ?? cliBatchSize ?? 40, maxRetries: i.maxRetries,
+      ...(defaults?.styleGuide ? { styleGuide: defaults.styleGuide } : {}),
+    },
     credits: { authors: i.authors, translationLicense: 'CC-BY-4.0' },
     createdAt: i.now,
     updatedAt: i.now,
@@ -107,7 +112,6 @@ export async function inspectGame(
     adapter,
     languages: opts.languages ?? DEFAULT_LANGUAGES,
     provider: opts.provider ?? 'mock',
-    batchSize: 40,
     maxRetries: 2,
     authors: [],
     now: (deps.now?.() ?? new Date()).toISOString(),

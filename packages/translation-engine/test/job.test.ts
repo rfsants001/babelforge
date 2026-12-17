@@ -340,3 +340,27 @@ describe('storage adapter', () => {
     }
   });
 });
+
+describe('repeated localization lines', () => {
+  it('translates once for the same role, preserving ids, checkpoints, scope and constraints', async () => {
+    const stores = memoryStores();
+    const events: JobEvent[] = [];
+    const segments = segs(7).map((s, i) => ({ ...s, source: 'Hello {x}', context: {
+      ...s.context, key: 'Menu' + i + (i === 3 ? '/Other#0' : '/Label#0'),
+      scene: i === 4 ? 'Different' : 'Shared',
+      speaker: i === 5 ? 'Another' : 'One',
+    } }));
+    const { provider, calls } = counted(createMockProvider());
+    const settings = { ...opts, jobId: 'repeats', groupRepeated: true, segments, stores, provider, ids: segments.slice(0, 6).map(s => s.id) };
+    const result = await runTranslationJob({ ...settings, onEvent: e => events.push(e) });
+    expect(calls()).toBe(2);
+    expect(result.segments.map(s => s.id)).toEqual(segments.map(s => s.id));
+    expect(result.segments.slice(0, 6).every(s => s.status === 'translated')).toBe(true);
+    expect(result.segments.map(s => s.context)).toEqual(segments.map(s => s.context));
+    expect(result.segments.at(-1)?.status).toBe('untranslated');
+    expect(events.filter(e => e.type === 'translation.progress').at(-1)).toMatchObject({ ready: 6, total: 7 });
+    const resumed = await runTranslationJob(settings);
+    expect(resumed.segments).toEqual(result.segments);
+    expect(calls()).toBe(2);
+  });
+});

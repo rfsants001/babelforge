@@ -3,13 +3,13 @@
 <img src="assets/readme/amber-horizon.png" width="100%" alt="Babelforge — Your games. Your language. An amber cartridge above a mountain valley at sunset." />
 
 <p align="center">
-  <a href="https://github.com/rfsants001/babelforge/releases/latest/download/Babelforge-Setup-Windows-x64.exe"><img src="assets/readme/download-windows.svg" width="278" height="68" alt="Download for Windows 10 and 11 (x64, EXE)" /></a>
+  <a href="https://github.com/rfsants001/babelforge/releases/latest/download/Babelforge-Setup-Windows-x64.exe"><img src="assets/readme/download-windows.svg" width="278" height="68" alt="Download the latest Babelforge installer for Windows 10 or 11 (x64 EXE)" /></a>
   <a href="https://github.com/rfsants001/babelforge/releases/latest"><img src="assets/readme/windows-builds.svg" width="220" height="68" alt="Read the latest release notes on GitHub" /></a>
 </p>
 
 **Translate game text on Windows, review each line, and share a patch.** Babelforge checks the files it can read before you start. For supported PC games, it builds an offline Windows installer. For supported console games, it exports a patch and a separate copy to open in an emulator.
 
-[Windows demo](#windows-demo) · [Install on Windows](#install-on-windows) · [Translate a PC game](#how-to-use) · [Console games](#console-games) · [Game coverage](#game-coverage) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+[Windows demo](#windows-demo) · [Install on Windows](#install-on-windows) · [Translate a PC game](#how-to-use) · [Console games](#console-games) · [Compatibility by engine](#game-coverage) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
 ## Windows demo
 
@@ -76,17 +76,7 @@ The Retro workflow recognizes supported formats for NES, Super Nintendo, Mega Dr
 - **Codex or Claude Code.** Choose the provider under **Translation AI**. Babelforge checks the Windows CLI and its sign-in status. Follow the setup prompts if the CLI or sign-in is missing. Enter a model name to override the CLI default.
 - **Local or OpenAI-compatible server.** Enter the server URL and model under **Translation AI**. For a local Ollama setup, use `http://localhost:11434/v1` and the exact model name shown by `ollama list`. Add an API key if your server requires one.
 
-## Game coverage
-
-The project percentage measures the segments Babelforge detected. A complete project can still leave text in unsupported files or images untranslated. Check the compatibility report for the formats the adapter can read and the types of content outside its coverage.
-
-| Adapter | Text it can extract and export |
-| --- | --- |
-| **Skyrim Classic** | Official English `.STRINGS`, `.DLSTRINGS`, and `.ILSTRINGS` tables, plus the separate menu dictionary when present. The adapter handles Windows-1252 game tables and the UTF-16 menu table. Mods that override descriptions, text embedded in Flash UI, scripts, images, and voices are outside this adapter's coverage. |
-| **Unity Mono and IL2CPP** | English text in supported localization catalogs and CSV TextAssets. Compatibility depends on the assets used by the game. |
-| **RPG Maker MV / MZ** | Supported database and event text in readable JSON files. Experimental. |
-| **Ren'Py** | Generated translation entries in supported UTF-8 `.rpy` scripts. Experimental. |
-| **Fixture JSON** | The synthetic Fixture Quest game bundled with the source for local testing. |
+### Update a PC translation
 
 Close the game and run a newly generated translation installer to update a translation from the same Babelforge project. Select the same game folder. The installer verifies the original backups and the installed files, then replaces the previous translation automatically. If the update fails, it restores the previous translation. If it is interrupted, run the installer again to recover and retry. Windows **Installed apps** can still remove the translation and restore the original game files.
 
@@ -220,3 +210,21 @@ When you start a translation, Babelforge sends batches of text and relevant cont
 ## License
 
 [MIT](LICENSE). Babelforge ships with a synthetic fixture and does not include commercial game content.
+
+## Game coverage
+
+In **Library → PC games**, select **View report** before starting a translation. The report checks the files in your installation, including any supported DLC it finds. **100%** means every detected segment has been translated. Text baked into images, audio and unsupported archives can still be in the original language.
+
+These PC adapters are experimental. Games built on the same engine can store their text in different formats. For consoles, open **Library → Retro** and use a text profile that matches your exact game revision.
+
+| Engine or platform | What Babelforge can translate | What to check |
+| --- | --- | --- |
+| **Unreal Engine 2 and 2.5** | Loose `.int` text, supported `.lbf` and `.ibf` bundles, subtitles and selected menu or map labels | Bundled labels need a compatible localization archive. Keep the game set to the original language after applying the patch. |
+| **Unreal Engine 3** | Readable `.int` files and `.srt` subtitles in the base game and installed DLC | Look for a `Localization/INT` folder. Text stored only in cooked packages is outside coverage. |
+| **Unity Mono and IL2CPP** | Supported localization catalogs and CSV TextAssets | Check which assets contain English text. Custom or encrypted formats may be unreadable. |
+| **Creation Engine** | Official English `.STRINGS`, `.DLSTRINGS` and `.ILSTRINGS` tables and the separate menu dictionary | Limited to the Skyrim Classic layout. Mods can override translated tables. |
+| **RPG Maker MV and MZ** | Database entries and event dialogue in readable JSON files | Custom plugin text and scripts are outside coverage. |
+| **Ren'Py** | Generated translation entries in UTF-8 `.rpy` scripts | The generated translation files must be present and readable. |
+| **NES, SNES, Mega Drive / Genesis, Nintendo 64, Game Boy, GB Color and GBA** | Profile-defined text fields in supported cartridge dumps | Each field has a byte limit and encoding. Export a BPS patch and a playable copy. |
+| **PlayStation and PS2** | Profile-defined text in supported disc images | Check the disc layout and revision before exporting an xdelta patch. |
+| **PS3** | Profile-defined text in supported images or readable disc folders | Folder exports include patches for the changed files. Test the playable copy in your emulator. |

@@ -25,6 +25,8 @@
           "enum": [
             "unity-mono",
             "unity-il2cpp",
+            "unreal-2",
+            "unreal-3",
             "unreal-4",
             "unreal-5",
             "godot",
@@ -250,6 +252,78 @@
       "minimum": 0,
       "maximum": 9007199254740991
     },
+    "textCoverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "game-text",
+              "menu",
+              "mods",
+              "scripts",
+              "audio",
+              "images"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "included",
+              "missing",
+              "unsupported"
+            ]
+          },
+          "segments": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "kind",
+          "status"
+        ]
+      }
+    },
+    "formatCoverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "unity-catalog",
+              "unity-textasset",
+              "unity-i2",
+              "unreal-int",
+              "unreal-lbf",
+              "unreal-ibf",
+              "unreal-srt",
+              "unreal-bsm",
+              "unreal-u",
+              "unreal-swf"
+            ]
+          },
+          "segments": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "const": "unsupported"
+          }
+        },
+        "required": [
+          "format",
+          "segments"
+        ]
+      }
+    },
     "blockers": {
       "type": "array",
       "items": {
@@ -268,6 +342,7 @@
               "WORKSPACE_MISSING",
               "VALIDATION_FAILED",
               "PROVIDER_UNAVAILABLE",
+              "PROVIDER_TIMEOUT",
               "PROVIDER_RATE_LIMIT",
               "BUDGET_EXCEEDED",
               "BUILD_FAILED",
@@ -276,9 +351,14 @@
               "INSTALLER_FAILED",
               "SIDECAR_FAILED",
               "CANCELLED",
+              "PATCH_CONFLICT",
+              "PATCH_RECOVERY_REQUIRED",
+              "GAME_FOLDER_WRITE_FAILED",
               "PROVIDER_BAD_RESPONSE",
+              "TRANSLATION_INCOMPLETE",
               "JOB_ALREADY_RUNNING",
-              "PATH_NOT_APPROVED"
+              "PATH_NOT_APPROVED",
+              "TEMP_WORKSPACE_UNAVAILABLE"
             ]
           },
           "message": {

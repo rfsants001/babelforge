@@ -151,3 +151,43 @@ describe('RPG Maker detector', () => {
     expect(await createDefaultRegistry().detectAll(game())).toMatchObject([{ engine, confidence: 1 }]);
   });
 });
+
+describe('Legacy Unreal campaign discovery', () => {
+  it.each([
+    ['Builds/Release/Bioshock.exe', 'Content', 'unreal-2'],
+    ['SP/Builds/Binaries/Bioshock2.exe', 'SP/Content', 'unreal-2'],
+    ['Build/Final/BioshockHD.exe', 'ContentBaked/PC', 'unreal-2'],
+    ['Build/Final/BIOSHOCK2HD.EXE', 'ContentBaked/pc', 'unreal-2'],
+    ['Binaries/Win32/BioShockInfinite.exe','XGame/Localization', 'unreal-3'],
+    ['Binaries/Win64/Other.exe','Engine/Localization', 'unreal-3'],
+    ['Binaries\\Win64\\Aurora.exe', 'AuroraGame/LocALIzation/INT', 'unreal-3'],
+  ])('requires both executable layout and content for %s', async (exe, path, engine) => {
+    const install = { ...game(), executables: [exe] };
+    const registry = createDefaultRegistry();
+    expect(await registry.detectAll(install)).toEqual([]);
+    await mkdir(join(dir, path), { recursive: true });
+    expect((await registry.detectAll(install))[0]?.engine).toBe(engine);
+  });
+
+  it('requires both archive markers for unknown campaign executables', async () => {
+    const install = { ...game(), executables: ['Builds/Release/Harbour.exe'] };
+    const registry = createDefaultRegistry();
+    await mkdir(join(dir, 'Content'));
+    await writeFile(join(dir, 'Content/LocalizedINT.LBF'), '');
+    expect(await registry.detectAll(install)).toEqual([]);
+    await writeFile(join(dir, 'Content/ConfigINI.ibf'), '');
+    expect((await registry.detectAll(install))[0]?.engine).toBe('unreal-2');
+  });
+
+  it('rejects multiplayer-only installs and incomplete System folders', async () => {
+    const registry = createDefaultRegistry();
+    await mkdir(join(dir, 'MP/Content'), { recursive: true });
+    expect(await registry.detectAll({ ...game(), executables: ['MP/Builds/Binaries/Bioshock2.exe'] })).toEqual([]);
+    await mkdir(join(dir, 'System'));
+    const install = { ...game(), executables: ['System/Other.exe'] };
+    await writeFile(join(dir, 'System/Core.int'), '');
+    expect(await registry.detectAll(install)).toEqual([]);
+    await writeFile(join(dir, 'System/ENGINE.INT'), '');
+    expect((await registry.detectAll(install))[0]?.engine).toBe('unreal-2');
+  });
+});

@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fixtureJsonAdapter from '@babelforge/adapter-fixture-json';
 import rpgMakerAdapter from '@babelforge/adapter-rpgmaker';
+import legacyUnrealAdapter from '@babelforge/adapter-unreal-legacy';
 import renpyAdapter from '@babelforge/adapter-renpy';
 import skyrimAdapter from '@babelforge/adapter-skyrim';
 import { createUnityAdapter } from '@babelforge/adapter-unity';
@@ -119,7 +120,7 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   const providers = opts.providerFactory ?? createProviderFactory(opts.providers);
   const tools = resolveTools(opts.tools);
   const unity = tools.unityBin;
-  const adapters = [fixtureJsonAdapter, skyrimAdapter, renpyAdapter, rpgMakerAdapter];
+  const adapters = [fixtureJsonAdapter, skyrimAdapter, renpyAdapter, rpgMakerAdapter, legacyUnrealAdapter];
   if (unity) adapters.push(createUnityAdapter(unity));
   const pipeline = createPipeline({
     adapters: createAdapterRegistry(adapters),

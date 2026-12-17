@@ -78,6 +78,8 @@ export interface PipelineRequest {
   from?: StageName;
   /** Last stage to run. Default `installer`. */
   to?: StageName;
+  /** Explicit sibling edition. Only exact, validated language and context matches are eligible. */
+  reuseFrom?: string;
   batchSize?: number;
   scope?: TranslationScope;
   /** Correction re-prompts per batch (T-025). */

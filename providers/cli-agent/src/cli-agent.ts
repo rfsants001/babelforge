@@ -320,7 +320,25 @@ export function createCliAgentProvider(options: CliAgentOptions): TranslationPro
     },
 
     async translate(req: TranslationRequest, signal?: AbortSignal): Promise<Result<TranslationResponse>> {
-      const reply = await ask(SYSTEM_PROMPT, buildUserMessage(req), RESPONSE_JSON_SCHEMA, signal);
+      // Never transmit long workspace hashes, paths or archive addresses when a
+      // short request-local id suffices. Validate the exact set before restoring ids.
+      const compact = req.segments.every(s => s.id.startsWith('unreal:'));
+      const data = compact ? {
+        ...req, segments: req.segments.map((s, index) => {
+          const { file, key, ...context } = s.context;
+          return { ...s, id: String(index + 1), context: {
+            ...context, file: context.scene ?? file?.split('/').pop() ?? '',
+            ...(key ? { key: key.split('/').pop()!.split('#')[0] } : {}),
+          } };
+        }),
+      } : req;
+      const reply = await ask(SYSTEM_PROMPT, buildUserMessage(data), RESPONSE_JSON_SCHEMA, signal);
+      if (compact && reply.ok) {
+        const result = readTranslation(data, reply.value.text, reply.value.model, reply.value.usage);
+        if (!result.ok) return result;
+        const items = result.value.items.map(item => ({ ...item, id: req.segments[Number(item.id) - 1]!.id }));
+        return { ok: true, value: { ...result.value, items } };
+      }
       return reply.ok ? readTranslation(req, reply.value.text, reply.value.model, reply.value.usage) : reply;
     },
 

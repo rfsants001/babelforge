@@ -20,7 +20,7 @@ Uso: bf <comando> [-p <projeto|jogo>] [opções]   (todos aceitam --json)
   scan      [--path <dir>] [--store manual]      registra/lista jogos
   inspect   <jogo>                               engine, adapter e relatório de compatibilidade
   extract   -p <proj>                            extrai segmentos
-  translate -p <proj> [--provider id] [--batch N] [--resume [--job id]]
+  translate -p <proj> [--provider id] [--batch N] [--reuse-from <projeto>] [--resume [--job id]]
   review    -p <proj> --reviewer id              revisão por IA (outro modelo); vira aviso com sugestão
   validate  -p <proj>                            regras de validação (bloqueantes impedem o apply)
   build     -p <proj>                            apply + build + verify do adapter
@@ -181,6 +181,7 @@ function request(args: Args, target: Target, from: StageName | undefined, to: St
   const reviewer = args.str('reviewer');
   const styleGuide = args.str('style-guide');
   const batch = args.int('batch', 1);
+  const reuseFrom = args.str('reuse-from');
   const retries = args.int('retries', 0);
   const authors = args.list('author');
   const out = args.str('out');
@@ -195,6 +196,7 @@ function request(args: Args, target: Target, from: StageName | undefined, to: St
     ...(styleGuide !== undefined ? { styleGuide } : {}),
     ...(from ? { from } : {}),
     to,
+    ...(reuseFrom ? { reuseFrom: resolve(reuseFrom) } : {}),
     ...(batch !== undefined ? { batchSize: batch } : {}),
     ...(retries !== undefined ? { maxRetries: retries } : {}),
     ...(authors.length > 0 ? { authors } : {}),

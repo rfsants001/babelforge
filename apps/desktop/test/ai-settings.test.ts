@@ -5,6 +5,8 @@ import type { ProviderConfig } from '@babelforge/runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AiSettings, SettingsError, type SecretsLike } from '../src/main/ai-settings.js';
 
+import { findWindowsClaude, findWindowsCodex } from '../src/main/windows-codex.js';
+
 let root: string;
 let n = 0;
 beforeAll(async () => {
@@ -189,4 +191,24 @@ describe('AiSettings', () => {
     const err = setup({ fetch: (async () => new Response('no', { status: 401 })) as typeof fetch });
     await expect(err.ai.listModels('https://x.example/v1')).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
   });
+});
+
+it('finds native subscription CLIs under the current profile without depending on the original PC', async () => {
+  const profile = join(root, 'Outro Perfil ç');
+  const env = { USERPROFILE: profile, LOCALAPPDATA: profile, PATH: '' };
+  const codex = join(profile, 'OpenAI', 'Codex', 'bin');
+  const claude = join(profile, '.local', 'bin');
+  expect(findWindowsClaude(env)).toBeUndefined();
+  expect(findWindowsCodex(env)).toBeUndefined();
+  await mkdir(join(codex, '1.0'), { recursive: true });
+  await mkdir(claude, { recursive: true });
+  await writeFile(join(codex, '1.0', 'codex.exe'), '');
+  await writeFile(join(claude, 'claude.exe'), '');
+  expect(findWindowsCodex(env)).toBe(join(codex, '1.0', 'codex.exe'));
+  expect(findWindowsClaude(env)).toBe(join(claude, 'claude.exe'));
+  await writeFile(join(codex, 'codex.exe'), '');
+  expect(findWindowsCodex(env)).toBe(join(codex, 'codex.exe'));
+  expect(findWindowsCodex({ ...env, PATH: codex })).toBeUndefined();
+  expect(findWindowsClaude({ ...env, PATH: claude })).toBeUndefined();
+  expect(findWindowsClaude({ USERPROFILE: '.' })).toBeUndefined();
 });

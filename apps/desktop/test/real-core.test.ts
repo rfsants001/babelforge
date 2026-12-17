@@ -726,3 +726,32 @@ describe('RealCore provider.status', () => {
     expect(await status('hang')).toEqual({ ok: true, value: { providerId: 'hang', status: 'unreachable' } });
   });
 });
+
+it.each(['codex', 'claude-code'])('creates a portable project with adapter defaults for %s', async provider => {
+  const h = setup('automatic-' + provider);
+  try {
+    const gameDir = join(h.dir, 'Jogos ç', 'Aurora');
+    const bin = join(gameDir, 'Binaries', 'Win64');
+    const loc = join(gameDir, 'AuroraGame', 'Localization', 'INT');
+    await mkdir(bin, { recursive: true });
+    await mkdir(loc, { recursive: true });
+    await writeFile(join(bin, 'Aurora.exe'), 'synthetic');
+    await writeFile(join(loc, 'Menu.int'), '[Main]\nStart=New game');
+    h.folders.push(gameDir);
+    await h.value('dialog.pickFolder');
+    const game = await h.value<GameInstall>('library.addManual', { path: gameDir });
+    const report = await h.value<CompatibilityReport>('project.inspect', { gameId: game.id });
+    expect(report).toMatchObject({ adapterId: 'unreal-legacy', estimatedSegments: 1 });
+    const request = {
+      gameId: game.id, adapterId: report.adapterId, name: 'Aurora', sourceLang: 'en', targetLang: 'es',
+      providerChain: [provider],
+    };
+    const project = await h.value<ProjectManifest>('project.create', request);
+    expect(project.translation).toMatchObject({ providerChain: [provider], batchSize: 80 });
+    expect(project.translation.styleGuide).toContain('placeholders');
+    expect(project.translation.styleGuide).not.toMatch(/bioshock|pt-BR|Aurora/i);
+    expect((await h.value<ProjectManifest>('project.create', request)).id).toBe(project.id);
+  } finally {
+    await h.core.dispose();
+  }
+});

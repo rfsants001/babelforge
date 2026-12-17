@@ -35,6 +35,14 @@ export function registerTokenProfile(def: TokenProfileDef): void {
 
 registerTokenProfile({ name: 'default', rules: DEFAULT_RULES });
 registerTokenProfile({
+  name: 'unreal',
+  rules: [
+    { name: 'unreal-escape', pattern: /\\[nrtNRT"\\]/g },
+    { name: 'unreal-macro', pattern: /%[A-Za-z_]\w*%?|%\d+(?![\d$A-Za-z])|\$\([^()\r\n]+\)|\|[A-Za-z_]\w*\|/g },
+    ...DEFAULT_RULES,
+  ],
+});
+registerTokenProfile({
   name: 'rpgmaker',
   rules: [
     { name: 'rpg-code', pattern: /\\(?:[A-Za-z]+\[[^\]\r\n]*\]|[A-Za-z]+|[\\$.|!><^{}])/g },

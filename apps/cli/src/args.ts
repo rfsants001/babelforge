@@ -17,6 +17,7 @@ export const OPTIONS = {
   target: { type: 'string' },
   provider: { type: 'string' },
   reviewer: { type: 'string' },
+  'reuse-from': { type: 'string' },
   'style-guide': { type: 'string' },
   term: { type: 'string', multiple: true },
   all: { type: 'boolean' },

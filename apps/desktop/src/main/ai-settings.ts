@@ -5,7 +5,7 @@ import { CliModelsSchema, ProviderIdSchema, type AiSettingsView, type IpcRequest
 import { DEFAULT_BASE_URL, isLocalBaseUrl } from '@babelforge/provider-openai-compatible';
 import { CLI_AGENT_TIMEOUT_MS, type ProviderConfig } from '@babelforge/runtime';
 import { z } from 'zod';
-import { findWindowsCodex } from './windows-codex.js';
+import { findWindowsClaude, findWindowsCodex } from './windows-codex.js';
 
 /** Id de provider que aponta para o servidor OpenAI-compatível configurado. */
 export const ENDPOINT_PROVIDER_ID = 'openai-compatible';
@@ -178,7 +178,9 @@ export class AiSettings {
   /** Config do runtime: servidor + key do cofre (se houver). */
   async providerConfig(): Promise<ProviderConfig> {
     const s = await this.load();
-    const codex = process.platform === 'win32' && findWindowsCodex(this.o.env ?? process.env);
+    const env = this.o.env ?? process.env;
+    const codex = process.platform === 'win32' && findWindowsCodex(env);
+    const claude = process.platform === 'win32' && findWindowsClaude(env);
     const scratchRoot = join(this.o.dataDir, 'agent-temp');
     const agent = (id: (typeof CLI_AGENT_IDS)[number]) => {
       const model = s.cliModels?.[id];
@@ -187,7 +189,7 @@ export class AiSettings {
     const cli: ProviderConfig = {
       cliAgents: {
         codex: { ...agent('codex'), ...(codex ? { bin: codex } : {}) },
-        'claude-code': agent('claude-code'),
+        'claude-code': { ...agent('claude-code'), ...(claude ? { bin: claude } : {}) },
       },
     };
     if (!s.endpoint) return cli;

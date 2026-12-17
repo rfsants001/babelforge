@@ -88,6 +88,7 @@
                   {{ i18n.t(preview.phase === 'ready' && preview.data.hasProject ? 'compat.existingProject' : 'flow.compatReady') }}
                 </h2>
                 @switch (report.adapterId) {
+                  @case ('unreal-legacy') { <p>{{ i18n.t('compat.coverage.legacy') }}</p> }
                   @case ('skyrim-classic') { <p>{{ i18n.t('compat.coverage.skyrim') }}</p> }
                   @case ('unity-localization') { <p>{{ i18n.t('compat.coverage.unity') }}</p> }
                   @default { @if (preview.phase !== 'ready' || !preview.data.hasProject) { <p>{{ i18n.t('compat.nextAction') }}</p> } }

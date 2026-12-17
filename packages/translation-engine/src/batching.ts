@@ -13,6 +13,8 @@ export interface RequestContext {
 }
 
 export interface PlanOptions extends RequestContext {
+  /** Share one request for repeated lines with the same translation constraints. */
+  groupRepeated?: boolean;
   /** Default 40 (SECURITY T4: only the batch goes to the provider). */
   batchSize?: number;
   /** Source and placeholder budget. An oversized segment is isolated for fragment translation. */
@@ -73,13 +75,38 @@ function batchIdFor(index: number, segments: readonly Segment[]): string {
 }
 
 /** Splits pending segments (untranslated, stale or blocked) into batches. */
-export function planBatches(segments: readonly Segment[], options: PlanOptions): PlannedBatch[] {
+export function planBatches(segments: readonly Segment[], options: PlanOptions, repeated?: Map<string, Segment[]>): PlannedBatch[] {
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
   if (!Number.isInteger(batchSize) || batchSize < 1) throw new RangeError('batchSize deve ser inteiro >= 1');
   const wanted = options.ids ? new Set(options.ids) : undefined;
-  const pending = segments.filter((s) =>
+  let pending = segments.filter((s) =>
     wanted ? wanted.has(s.id) : s.status === 'untranslated' || s.status === 'stale' || s.status === 'blocked',
   );
+  if (options.groupRepeated) {
+    const leaders = new Map<string, string>();
+    pending = pending.filter(segment => {
+      const { key, ...context } = segment.context;
+      // Key includes the physical occurrence. Preserve the field role for short,
+      // potentially ambiguous labels, as well as the speaker and encoding.
+      const field = key?.split('/').pop()?.split('#')[0];
+      const shared = segment.tokenProfile === 'unreal' && /\.int$/i.test(context.file)
+        && /^(?:Speaker|ItemName|ItemCategory|ItemDescription|(?:Search|Use|Loot|NotLootable|FailedUse)DisplayString)$/i.test(field ?? '');
+      const role = shared || segment.source.length < 20 ? field : undefined;
+      const group = shared ? { ...context, file: '', scene: '' } : context;
+      const k = JSON.stringify([segment.source, segment.tokenProfile, group, role, segment.protectedTokens]);
+      const leader = leaders.get(k);
+      if (leader === undefined) {
+        leaders.set(k, segment.id);
+        return true;
+      }
+      if (repeated) {
+        const other = repeated.get(leader) ?? [];
+        other.push(segment);
+        repeated.set(leader, other);
+      }
+      return false;
+    });
+  }
   const batches: PlannedBatch[] = [];
   const budget = options.maxBatchChars ?? Infinity;
   let chunk: Segment[] = [];

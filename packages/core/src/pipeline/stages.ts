@@ -23,7 +23,7 @@ import {
   saveSegments,
   writeJson,
 } from './project-files.js';
-import { pendingSelection, reuseApproved } from './translation-plan.js';
+import { pendingSelection, reuseApproved, reuseEdition } from './translation-plan.js';
 import { newUlid } from './ulid.js';
 import type { PipelineDeps, PipelineRequest, PipelineResult, StageName } from './types.js';
 
@@ -109,7 +109,7 @@ const project: Stage = async (env) => {
       adapter,
       languages: env.req.languages ?? DEFAULT_LANGUAGES,
       provider: env.req.provider ?? 'mock',
-      batchSize: env.req.batchSize ?? 40,
+      ...(env.req.batchSize !== undefined ? { batchSize: env.req.batchSize } : {}),
       maxRetries: env.req.maxRetries ?? 2,
       authors: env.req.authors ?? [],
       now: nowIso(env.deps),
@@ -174,8 +174,13 @@ const translate: Stage = async (env) => {
   }
   const context = withAdapterValidation({ project: manifest, glossary, characters }, adapter);
   const requested = new Set(selectedIds ?? pendingSelection(segments).map((segment) => segment.id));
-  const prepared = reuseApproved(segments, requested, context);
+  let prepared = reuseApproved(segments, requested, context);
+  if (env.req.reuseFrom) {
+    prepared = await reuseEdition(env.req.reuseFrom, prepared, requested, context, providerId);
+    await saveSegments(env.projectDir, prepared);
+  }
   if (selectedIds) selectedIds = pendingSelection(prepared).filter((segment) => requested.has(segment.id)).map((segment) => segment.id);
+  const legacyCli = adapter.manifest.id === 'unreal-legacy' && provider.info.kind === 'cli-agent';
   const outcome = await runTranslationJob({
     jobId: env.jobId,
     segments: prepared,
@@ -189,9 +194,10 @@ const translate: Stage = async (env) => {
     characters,
     ...(manifest.translation.styleGuide !== undefined ? { styleGuide: manifest.translation.styleGuide } : {}),
     batchSize: env.req.batchSize ?? manifest.translation.batchSize,
-    ...(large || provider.info.kind === 'cli-agent' ? { maxBatchChars: 5_000 } : {}),
+    groupRepeated: legacyCli,
+    ...(large || provider.info.kind === 'cli-agent' ? { maxBatchChars: legacyCli ? 10_000 : 5_000 } : {}),
     resilient: large,
-    concurrency: large && provider.info.kind === 'cli-agent' ? 2 : 1,
+    concurrency: large && provider.info.kind === 'cli-agent' ? (legacyCli ? 4 : 2) : 1,
     persistProgress: async (partial) => { await saveSegments(env.projectDir, partial); },
     validation: {
       context,

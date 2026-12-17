@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  GameInstallSchema,
+  GameInstallSchema, legacyUnrealLayout,
   type BfError,
   type GameInstall,
   type Result,
@@ -10,7 +10,7 @@ import {
 } from '@babelforge/contracts';
 
 /** Executables are searched in the install dir and up to this many subfolder levels below it. */
-export const MAX_EXECUTABLE_DEPTH = 2;
+export const MAX_EXECUTABLE_DEPTH = 3;
 
 export interface ManualScannerOptions {
   /** Clock used for `detectedAt`; injectable for tests. */
@@ -48,7 +48,10 @@ async function findExecutables(root: string): Promise<string[]> {
     }
   };
   await walk(root, 0);
-  return found.sort();
+  found.sort();
+  // Patch identity must be tied to the campaign, never to a launcher or multiplayer.
+  const layout = legacyUnrealLayout(found);
+  return layout?.title ? [layout.executable, ...found.filter(path => path !== layout.executable)] : found;
 }
 
 export function createManualScanner(options: ManualScannerOptions = {}): ManualScanner {

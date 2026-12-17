@@ -35,6 +35,24 @@
               "key": {
                 "type": "string"
               },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "menu",
+                  "dialogue",
+                  "description",
+                  "other"
+                ]
+              },
+              "targetEncoding": {
+                "type": "string",
+                "enum": [
+                  "utf-8",
+                  "utf-16le",
+                  "windows-1252",
+                  "iso-8859-1"
+                ]
+              },
               "speaker": {
                 "type": "string"
               },

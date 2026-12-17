@@ -54,19 +54,21 @@ describe('ManualScanner.add', () => {
     expect(a.ok && b.ok && a.value.id === b.value.id).toBe(true);
   });
 
-  it('lists .exe files relative to the install dir, case-insensitively, sorted', async () => {
+  it('lists .exe files relative to the install dir, case-insensitively, campaign first and the rest sorted', async () => {
     const dir = path.join(root, 'game');
     await touch(path.join(dir, 'Game.EXE'));
+    await touch(path.join(dir, 'SP', 'Builds', 'Binaries', 'BioShock2.exe'));
     await touch(path.join(dir, 'launcher.exe'));
     await touch(path.join(dir, 'bin', 'x64', 'deep.exe'));
     await touch(path.join(dir, 'bin', 'tool.exe'));
     await touch(path.join(dir, 'readme.txt'));
-    await touch(path.join(dir, 'a', 'b', 'c', 'too-deep.exe'));
+    await touch(path.join(dir, 'a', 'b', 'c', 'd', 'too-deep.exe'));
 
     const res = await createManualScanner().add(dir);
 
-    // root files and up to 2 subfolder levels; a/b/c (3 levels) is excluded
+    // root files and up to 3 subfolder levels; a/b/c/d (4 levels) is excluded
     expect(res.ok && res.value.executables).toEqual([
+      'SP/Builds/Binaries/BioShock2.exe',
       'Game.EXE',
       'bin/tool.exe',
       'bin/x64/deep.exe',

@@ -139,7 +139,9 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
     }
     return segment;
   });
-  const batches = planBatches(opts.segments, opts);
+  const repeated = new Map<string, Segment[]>();
+  const inputs = opts.groupRepeated ? opts.segments.filter(s => !translatedById.has(s.id)) : opts.segments;
+  const batches = planBatches(inputs, opts, repeated);
   const concurrency = opts.concurrency ?? 1;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 4) {
     throw new RangeError('concurrency must be an integer between 1 and 4');
@@ -293,9 +295,20 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
 
     }
 
-    const applied = applyTargets(batch.segments, items, `${provider.info.id}/${model}`).map((s) => {
-      const issues = issuesById?.get(s.id);
-      const blocked = blockedIds.has(s.id);
+    const originals = [...batch.segments];
+    const expanded = [...items];
+    const leader = new Map<string, string>();
+    for (const item of items) {
+      for (const other of repeated.get(item.id) ?? []) {
+        originals.push(other);
+        expanded.push({ id: other.id, target: item.target });
+        leader.set(other.id, item.id);
+      }
+    }
+    const applied = applyTargets(originals, expanded, `${provider.info.id}/${model}`).map((s) => {
+      const representative = leader.get(s.id) ?? s.id;
+      const issues = issuesById?.get(representative)?.map(issue => ({ ...issue, segmentId: s.id }));
+      const blocked = blockedIds.has(representative);
       if (blocked) stats.blocked += 1;
       return {
         ...s,
@@ -313,7 +326,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
     if (stores.transaction) stores.transaction(commit);
     else commit();
     for (const [i, s] of applied.entries()) {
-      ready += Number(isReady(s)) - Number(isReady(batch.segments[i]!));
+      ready += Number(isReady(s)) - Number(isReady(originals[i]!));
       translatedById.set(s.id, s);
     }
     onEvent?.({
@@ -350,7 +363,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
         if (fatal) return fatal;
       }
     } else {
-      stats.deferredSegments += batch.segments.length;
+      stats.deferredSegments += batch.segments.reduce((n, s) => n + 1 + (repeated.get(s.id)?.length ?? 0), 0);
       lastDeferred = error;
     }
     return undefined;

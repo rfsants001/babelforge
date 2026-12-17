@@ -3,7 +3,7 @@ import { EvidenceSchema } from './base.js';
 import type { GameInstall } from './game.js';
 
 export const EngineKindSchema = z.enum([
-  'unity-mono', 'unity-il2cpp', 'unreal-4', 'unreal-5', 'godot',
+  'unity-mono', 'unity-il2cpp', 'unreal-2', 'unreal-3', 'unreal-4', 'unreal-5', 'godot',
   'rpgmaker-mv', 'rpgmaker-mz', 'renpy', 'creation', 're-engine',
   'gamemaker', 'fixture-json', 'unknown',
 ]);

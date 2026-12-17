@@ -24,6 +24,7 @@
     "@babelforge/adapter-rpgmaker": "workspace:*",
     "@babelforge/adapter-renpy": "workspace:*",
     "@babelforge/adapter-skyrim": "workspace:*",
+    "@babelforge/adapter-unreal-legacy": "workspace:*",
     "@babelforge/adapter-unity": "workspace:*",
     "@babelforge/contracts": "workspace:*",
     "@babelforge/core": "workspace:*",

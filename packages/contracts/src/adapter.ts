@@ -42,7 +42,7 @@ export const CompatibilityReportSchema = z.object({
   estimatedChars: z.number().int().nonnegative().optional(),
   textCoverage: z.array(TextCoverageSchema).optional(),
   formatCoverage: z.array(z.object({
-    format: z.enum(['unity-catalog', 'unity-textasset', 'unity-i2']),
+    format: z.enum(['unity-catalog', 'unity-textasset', 'unity-i2', 'unreal-int', 'unreal-lbf', 'unreal-ibf', 'unreal-srt', 'unreal-bsm', 'unreal-u', 'unreal-swf']),
     segments: z.number().int().nonnegative(), status: z.literal('unsupported').optional(),
   })).optional(),
   blockers: z.array(z.object({ code: BfErrorCodeSchema, message: z.string() })),
@@ -87,6 +87,8 @@ export interface AdapterContext {
 
 export interface Adapter {
   readonly manifest: AdapterManifest;
+  /** Advisory defaults for a new project. Never replace a user's saved settings. */
+  readonly translationDefaults?: { styleGuide?: string; cliBatchSize?: number };
   /** Affinity with the game (0..1), used to pick an adapter. */
   detect(ctx: Pick<AdapterContext, 'game' | 'log'>): Promise<number>;
   /** What can be done, strategy, blockers. Writes nothing. */
