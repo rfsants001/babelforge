@@ -203,6 +203,9 @@ describe('Relatório de compatibilidade', () => {
 
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ sourceLang: 'en', targetLang: language }));
     expect(wb.project().data?.languages).toEqual({ source: 'en', target: language });
+    const direction = el().querySelector('dd.mono');
+    expect(direction?.querySelector('.sr-only')?.textContent).toBe('para');
+    expect(direction?.querySelector('[aria-hidden="true"]')?.textContent).toBe('→');
   });
 
   it('lets RPG Maker projects use a Japanese source language', async () => {

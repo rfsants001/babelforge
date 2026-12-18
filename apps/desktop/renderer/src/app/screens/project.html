@@ -174,7 +174,7 @@
             <dt>{{ i18n.t('project.game') }}</dt>
             <dd>{{ p.gameTitle }}</dd>
             <dt>{{ i18n.t('project.languages') }}</dt>
-            <dd class="mono">{{ p.languages.source }} <span aria-label="{{ i18n.t('project.to') }}">&rarr;</span> {{ p.languages.target }}</dd>
+            <dd class="mono">{{ p.languages.source }} <span aria-hidden="true">&rarr;</span><span class="sr-only">{{ i18n.t('project.to') }}</span> {{ p.languages.target }}</dd>
           </dl>
           <div class="cta-row">
             <a class="btn" routerLink="/glossary">{{ i18n.t('glossary.title') }}</a>

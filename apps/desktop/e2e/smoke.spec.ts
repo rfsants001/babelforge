@@ -166,13 +166,29 @@ test('fluxo completo: adicionar jogo, relatório, projeto, tradução, editor e 
   await input.press('Enter');
   await expect(cell).toBeFocused();
   await expect(cell).toContainText(prior + '!');
+  // A missing target must not reach the folder picker. Follow the alert back to the same row.
+  const segmentId = await table.locator('[data-segment]').first().getAttribute('data-segment');
+  expect(segmentId).toBeTruthy();
   await cell.press('Enter');
+  await input.fill('');
+  await input.press('Enter');
+  await expect(cell).toBeFocused();
+  const exportLink = page.getByRole('link', { name: 'Exportar instalador', exact: true });
+  await exportLink.press('Enter');
+  await page.getByRole('button', { name: 'Gerar instalador' }).press('Enter');
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  await expect(page.getByTestId('installer-path')).toHaveCount(0);
+  await page.locator('a[href*="focus="]').first().press('Enter');
+  await expect(cell).toBeFocused();
+  await expect(table.locator('[data-segment]').first()).toHaveAttribute('data-segment', segmentId!);
+  await page.keyboard.press('Enter');
+  await expect(input).toBeFocused();
   await input.fill(prior);
   await input.press('Enter');
   await expect(cell).toBeFocused();
 
   // Instalador: a pasta de saída vem do diálogo (2ª resposta do stub).
-  await page.getByRole('link', { name: 'Exportar instalador', exact: true }).click();
+  await exportLink.press('Enter');
   await checkWidths();
   await page.getByRole('button', { name: 'Gerar instalador' }).press('Enter');
   const installerPath = page.getByTestId('installer-path');
