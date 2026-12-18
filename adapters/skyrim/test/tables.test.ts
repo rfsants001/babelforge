@@ -1,8 +1,10 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { expect, it } from 'vitest';
+import { runAdapterConformance } from '@babelforge/adapter-kit';
+import adapter from '../src/index.js';
 import { readBsaTables } from '../src/bsa.js';
 import { parseTable, prepareTableTarget, writeTable } from '../src/strings.js';
 
@@ -48,4 +50,22 @@ it('reads a compressed Skyrim Classic localization entry without copying the arc
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it('round trips all three string table layouts and the UTF-16 menu', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'bf-table-contract-'));
+  try {
+    const fixtureDir = join(root, 'fixture');
+    const data = join(fixtureDir, 'Data');
+    await mkdir(join(data, 'Strings'), { recursive: true });
+    await mkdir(join(data, 'Interface'));
+    await writeFile(join(fixtureDir, 'TESV.exe'), '');
+    await writeFile(join(data, 'Skyrim.esm'), '');
+    for (const ext of ['STRINGS', 'DLSTRINGS', 'ILSTRINGS']) {
+      await writeFile(join(data, 'Strings', 'Skyrim_English.' + ext), writeTable(new Map([[1, 'Start']]), ext !== 'STRINGS'));
+    }
+    await writeFile(join(data, 'Interface/Translate_ENGLISH.txt'), '\uFEFF$PLAY\tPlay\r\n', 'utf16le');
+    expect(await runAdapterConformance(adapter, { fixtureDir, workDir: join(root, 'work') }))
+      .toEqual({ level: 'L2', failures: [] });
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -9,11 +9,13 @@ import { QuickAiSetup } from '../ui/quick-ai-setup';
 import { ProjectExchange } from './project-exchange';
 import { TranslationPlanning } from './translation-planning';
 import { ReviewSettings } from './review-settings';
+import { QualityReport } from '../ui/quality-report';
+import { ProjectUsagePanel } from '../ui/project-usage';
 import { StateView } from '../ui/state-view';
 
 @Component({
   selector: 'bf-project',
-  imports: [StateView, RouterLink, ReviewSettings, QuickAiSetup, TranslationPlanning, ProjectExchange],
+  imports: [StateView, QualityReport, ProjectUsagePanel, RouterLink, ReviewSettings, QuickAiSetup, TranslationPlanning, ProjectExchange],
   templateUrl: './project.html',
   styleUrl: './project.css',
 })
@@ -61,7 +63,9 @@ export class Project {
     return id === 'openai-compatible' && m ? `${base} (${m})` : base;
   });
   protected readonly model = computed(() => this.provider.hasValue() ? this.provider.value().model : undefined);
+  protected readonly cliUnchecked = computed(() => this.provider.hasValue() && this.provider.value().session === 'unverified');
   protected readonly providerHint = computed(() => {
+    if (this.cliUnchecked()) return 'meter.unverified';
     const state = this.readiness();
     if (state === 'error' && this.tempPermission()) return 'error.TEMP_WORKSPACE_UNAVAILABLE';
     if (state === 'unconfigured' && this.switchOptions().some((id) => id !== this.currentId())) return 'provider.unconfigured.switch';
@@ -121,7 +125,7 @@ export class Project {
     const project = this.wb.project().data;
     return report && project?.gameId === report.gameId ? report.estimatedSegments : undefined;
   });
-  protected readonly totalCount = computed(() => this.wb.segments().length - this.wb.counts().orphaned);
+  protected readonly totalCount = computed(() => this.wb.totalSegments() - this.wb.counts().orphaned);
   protected readonly pct = computed(() => jobPercent(this.wb.job()));
   protected readonly active = computed(() => {
     const s = this.wb.job()?.state;

@@ -145,6 +145,9 @@ export class MockCoreService extends CoreService {
   async exportProject() { return { path: '/demo/export' }; }
   async importProject() { return { applicable: 0, conflicts: 0, skipped: 0, glossaryAdded: 0 }; }
   async suggestSegment() { return {}; }
+  async projectUsage() {
+    return { calls: 0, inputTokens: 0, outputTokens: 0, costUsd: null, reserved: 0, unmeasured: 0, uncertain: 0, limit: null, remaining: null };
+  }
   async planProject(): Promise<TranslationPlan> { return { detected: 0, reused: 0, new: 0, changed: 0, removed: 0, pending: 0, selected: 0, estimatedInput: 0, estimatedOutput: 0, categories: [] }; }
   async refreshProject(): Promise<TranslationPlan> { return this.planProject(); }
 

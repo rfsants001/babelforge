@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -68,7 +69,7 @@ function setup(name: string, provider: MockProviderOptions = {}): Harness {
   const mock = createMockProvider(provider);
   const { runtime, tools: resolved } = openAppRuntime({
     dataDir: dir,
-    dbPath: ':memory:',
+    dbPath: name === 'privacy-regression' ? join(dir, 'test.db') : ':memory:',
     tools,
     providerFactory: (id) => (id === 'mock' ? mock : undefined),
   });
@@ -123,6 +124,148 @@ async function openProject(h: Harness, gameDir = GAME): Promise<{ game: GameInst
   });
   return { game, project };
 }
+
+describe('stabilization regressions', () => {
+  async function prepare(h: Harness, partial = false, gameDir = GAME) {
+    const { game, project } = await openProject(h, gameDir);
+    const projectId = project.id;
+    const { jobId } = await h.value<{ jobId: string }>('job.start', {
+      projectId, kind: 'translate', ...(partial ? { scope: { sampleSize: 1 } } : {}),
+    });
+    expect(await h.finished(jobId)).toMatchObject({ ok: true });
+    const page = () => h.value<{ segments: SegmentView[] }>('segments.list', { projectId, limit: 3 });
+    return { game, projectId, page };
+  }
+
+  it('persists both confirmed edits of concurrent requests', async () => {
+    const h = setup('concurrent');
+    try {
+      const { projectId, page } = await prepare(h);
+      const { segments } = await page();
+      for (let i = 0; i < 100; i++) {
+        const batch = segments.slice(0, 2).map((s, id) => ({ projectId, segmentId: s.id, target: 'change ' + i + '/' + id }));
+        await Promise.all(batch.map(req => h.value('segments.update', req)));
+        expect((await page()).segments.slice(0, 2).map(s => s.target)).toEqual(batch.map(s => s.target));
+      }
+    } finally { await h.core.dispose(); }
+  }, 60_000);
+
+  it('meters only an explicitly requested alternative and never replaces a manual target', async () => {
+    const h = setup('manual-alternative');
+    try {
+      const { projectId, page } = await prepare(h);
+      const s = (await page()).segments[0]!;
+      const req = { projectId, segmentId: s.id };
+      const callCount = async () => (await h.value<{ calls: number }>('project.usage', { projectId })).calls;
+      const initial = await callCount();
+      await h.value('segments.update', { ...req, target: s.source });
+      const before = await page();
+      expect(await h.value('validation.list', { projectId })).toMatchObject({
+        inventory: { estimatedSegments: expect.any(Number) },
+        groups: expect.arrayContaining([expect.objectContaining({ approvedCopies: 1, possibleCopies: 0 })]),
+      });
+      await h.value('segments.suggest', req);
+      expect(await callCount()).toBe(initial);
+      expect(await h.value('segments.suggest', { ...req, aiPreview: s.sourceHash })).toHaveProperty('target');
+      expect(await callCount()).toBe(initial + 1);
+      expect(await page()).toEqual(before);
+      await h.value('project.usage', { projectId, limit: 1 });
+      expect(await h.call('segments.suggest', { ...req, aiPreview: s.sourceHash }))
+        .toMatchObject({ error: { code: 'BUDGET_EXCEEDED' } });
+      expect(await callCount()).toBe(initial + 1);
+    } finally { await h.core.dispose(); }
+  });
+
+  it('rejects simultaneous and stale edits to the same line', async () => {
+    const h = setup('revisions');
+    try {
+      const { projectId, page } = await prepare(h);
+      const seg = (await page()).segments[0]!;
+      const req = { projectId, segmentId: seg.id, expectedTarget: seg.target, target: 'New caption' };
+      const results = await Promise.all([h.call('segments.update', req), h.call('segments.update', { ...req, target: 'Alternate' })]);
+      expect(results.filter(r => r.ok)).toHaveLength(1);
+      expect(results.find(r => !r.ok)).toMatchObject({ error: { code: 'EDIT_CONFLICT' } });
+      expect(await h.call('segments.update', req)).toMatchObject({ error: { code: 'EDIT_CONFLICT' } });
+      expect(await h.call('segments.update', { ...req, expectedTarget: undefined, expectedSourceHash: 'f'.repeat(64) }))
+        .toMatchObject({ error: { code: 'EDIT_CONFLICT' } });
+    } finally { await h.core.dispose(); }
+  });
+
+  it('recovers from the verified mirror or a matching manifest while keeping damaged originals', async () => {
+    const h = setup('recover-library');
+    try {
+      const { game, page } = await prepare(h);
+      const before = await page();
+      const file = join(h.dir, 'games.json');
+      await writeFile(file, 'truncated');
+      expect(await h.value('library.scan')).toMatchObject({ games: [game] });
+      const damaged = (await readdir(h.dir)).find(file => file.endsWith('.damaged'))!;
+      expect(await readFile(join(h.dir, damaged), 'utf8')).toBe('truncated');
+      await writeFile(file, '{}');
+      await rm(file + '.bak');
+      expect(await h.value('library.scan', { recover: true })).toMatchObject({ games: [{ id: game.id, installDir: game.installDir }], recovery: { recovered: 1, unresolved: 0 } });
+      expect(await page()).toEqual(before);
+    } finally { await h.core.dispose(); }
+  });
+
+  it('denies a normal installer after a sample', async () => {
+    const h = setup('partial');
+    try {
+      const { projectId } = await prepare(h, true);
+      h.folders.push(h.dir);
+      await h.value('dialog.pickFolder');
+      expect(await h.call('installer.build', { projectId, outputDir: h.dir, title: 'Test', authors: ['QA'], license: 'CC-BY-4.0' }))
+        .toMatchObject({ ok: false, error: { code: 'TRANSLATION_INCOMPLETE' } });
+    } finally { await h.core.dispose(); }
+  });
+
+  it('never replaces a damaged library with an empty first run', async () => {
+    const h = setup('corrupted');
+    try {
+      await mkdir(h.dir, { recursive: true });
+      const file = join(h.dir, 'games.json');
+      await writeFile(file, '[{"id":');
+      expect(await h.call('library.scan')).toMatchObject({ ok: false });
+      h.folders.push(GAME);
+      await h.value('dialog.pickFolder');
+      expect(await h.call('library.addManual', { path: GAME })).toMatchObject({ ok: false });
+      expect(await readFile(file, 'utf8')).toBe('[{"id":');
+    } finally { await h.core.dispose(); }
+  });
+
+  it('removes project-owned text including checkpoints and response cache', async () => {
+    const h = setup('privacy-regression');
+    try {
+      const { game } = await prepare(h);
+      await h.value('library.remove', { gameId: game.id, deleteProject: true });
+    } finally { await h.core.dispose(); }
+    const db = new DatabaseSync(join(h.dir, 'test.db'), { readOnly: true });
+    try {
+      for (const name of ['jobs', 'usage', 'cache', 'checkpoints']) {
+        expect(db.prepare('SELECT COUNT(*) AS n FROM ' + name).get()?.['n'], name).toBe(0);
+      }
+    } finally { db.close(); }
+  });
+
+  it.each([
+    ['EasyAntiCheat', 'PROTECTED_ANTICHEAT'],
+    ['main.pak.sig', 'PROTECTED_SIGNED'],
+    ['dialogue.int.enc', 'PROTECTED_ENCRYPTED'],
+  ])('rechecks %s added after inspection before apply', async (marker, code) => {
+    const h = setup('protection-' + code);
+    const path = join(root, 'synthetic-protected-' + code);
+    try {
+      await cp(GAME, path, { recursive: true });
+      const { projectId } = await prepare(h, false, path);
+      const nested = join(path, 'Game', 'Content', 'DLC', 'Campaign', 'Resources');
+      await mkdir(nested, { recursive: true });
+      if (marker === 'EasyAntiCheat') await mkdir(join(nested, marker));
+      else await writeFile(join(nested, marker), 'opaque');
+      const { jobId } = await h.value<{ jobId: string }>('job.start', { projectId, kind: 'apply' });
+      expect(await h.finished(jobId)).toMatchObject({ ok: false, error: { code } });
+    } finally { await h.core.dispose(); }
+  });
+});
 
 describe('translation planning and portable backup', () => {
   it('expands Japanese text without changing RPG Maker substitutions', () => {
@@ -349,7 +492,7 @@ describe('router + RealCore: fixture -> installer .exe (mock provider)', () => {
         segmentId: first.id,
         target: '',
       });
-      expect(edited.segment.status).toBe('reviewed');
+      expect(edited.segment.status).toBe('draft');
       expect(edited.issues.some((i) => i.rule === 'empty-target')).toBe(true);
       const fixed = await h.value<{ segment: SegmentView; issues: ValidationIssue[] }>('segments.update', {
         projectId: project.id,
@@ -384,6 +527,7 @@ describe('router + RealCore: fixture -> installer .exe (mock provider)', () => {
       expect(built.sha256).toMatch(/^[a-f0-9]{64}$/);
       const attachment = await readFile(built.releasePath, 'utf8');
       const metadata = JSON.parse(await readFile(built.metadataPath, 'utf8'));
+      expect(metadata.generator).toMatchObject({ name: 'babelforge', version: expect.stringMatching(/^0\.2\.0/) });
       expect(attachment).toContain('SHA-256 ' + built.sha256);
       expect(metadata).toMatchObject({
         patchId: project.id, language: { source: 'en', target: 'pt-BR' }, installer: { sha256: built.sha256 },

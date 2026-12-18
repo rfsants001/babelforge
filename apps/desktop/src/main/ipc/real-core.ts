@@ -1,10 +1,12 @@
+import { SegmentPages } from './segment-pages.js';
 import { RetroWorkspace, retroFailure, type RetroFileKind } from './retro-workspace.js';
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   CharacterSchema,
+  CompatibilityReportSchema,
   GameInstallSchema,
   GlossaryEntrySchema,
   ProjectManifestSchema,
@@ -21,13 +23,13 @@ import {
   type SegmentView,
   type ValidationContext,
 } from '@babelforge/contracts';
-import { saveWorkspaceSegments, segmentCategory, similarApproved, toBfError, type PipelineTools, type StageName } from '@babelforge/core';
+import { ensureCapacity, qualityGroups, readiness, withProjectWrite, saveWorkspaceSegments, segmentCategory, similarApproved, toBfError, type PipelineTools, type StageName } from '@babelforge/core';
 import { PathGuard } from '@babelforge/game-library';
 import { buildInstaller } from '@babelforge/installer-builder';
 import { readPatchPackage, verifyPatchOnCopy } from '@babelforge/patch-builder';
 import { createRuntime, type Runtime } from '@babelforge/runtime';
 import { validateSegments } from '@babelforge/validation';
-import { installedPatchBaseline, readAllSegments, writeSegments } from '@babelforge/workspace';
+import { atomicReplace, installedPatchBaseline, readAllSegments, writeSegments } from '@babelforge/workspace';
 import { z } from 'zod';
 import { SettingsError, type AiSettings } from '../ai-settings.js';
 import type { EmitEvent } from './mock-core.js';
@@ -104,10 +106,7 @@ async function writeJson(file: string, data: unknown): Promise<void> {
 }
 
 async function writeArtifact(file: string, content: string): Promise<void> {
-  const temp = file + '.' + randomUUID() + '.tmp';
-  await writeFile(temp, content, { flag: 'wx', encoding: 'utf8' });
-  try { await rename(temp, file); }
-  finally { await rm(temp, { force: true }); }
+  await atomicReplace(file, content);
 }
 
 async function readJson(file: string): Promise<unknown> {
@@ -115,6 +114,7 @@ async function readJson(file: string): Promise<unknown> {
     return JSON.parse(await readFile(file, 'utf8')) as unknown;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    if (!(e instanceof SyntaxError)) throw e;
     throw new CoreError('WORKSPACE_MISSING', `unreadable file: ${file}`);
   }
 }
@@ -133,8 +133,10 @@ export class RealCore {
   private readonly projectDirs = new Map<string, string>();
   private readonly creatingProjects = new Set<string>();
   private readonly installActions = new Map<string, Promise<void>>();
+  private readonly pages = new SegmentPages();
+  private readonly editing = new Set<string>();
+  private readonly writes = new Set<Promise<unknown>>();
   private readonly segCache = new Map<string, SegmentIndex>();
-  private games: Map<string, GameInstall> | undefined;
   /** Jogos removidos nesta sessão sem apagar o projeto: permitem o "desfazer" (`library.restore`). */
   private readonly removed = new Map<string, GameInstall>();
   /** Pastas escolhidas pelo usuário no diálogo nativo; só dentro delas o main lê ou grava. */
@@ -189,9 +191,10 @@ export class RealCore {
     'library.scan': (req) =>
       this.guard('GAME_NOT_FOUND', async () => {
         // Só o scanner manual existe hoje; as lojas entram quando o runtime injetar scanners.
+        const recovery = req.recover ? await this.recoverGames() : undefined;
         const all = [...(await this.loadGames()).values()];
         const wanted: readonly string[] | undefined = req.stores;
-        return { games: wanted ? all.filter((g) => wanted.includes(g.store)) : all };
+        return { ...(recovery ? { recovery } : {}), games: wanted ? all.filter((g) => wanted.includes(g.store)) : all };
       }),
 
     'library.addManual': (req) =>
@@ -201,9 +204,7 @@ export class RealCore {
         if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
         const game = r.value[0];
         if (!game) throw new CoreError('GAME_NOT_FOUND', 'no game registered');
-        const games = await this.loadGames();
-        games.set(game.id, game);
-        await this.saveGames();
+        await this.changeGames((games) => { games.set(game.id, game); });
         return game;
       }),
 
@@ -222,6 +223,7 @@ export class RealCore {
           if (await realpath(inspected.installDir) !== root) {
             throw new CoreError('PATCH_CONFLICT', 'project belongs to another installation');
           }
+          await ensureCapacity([{ dir: root, bytes: 0 }, { dir: tmpdir(), bytes: 0 }]);
           const scratch = await mkdtemp(join(tmpdir(), 'bf-library-patch-'));
           try {
             const built = await this.pipeline.run({ projectDir, from: 'validate', to: 'patch' });
@@ -230,6 +232,8 @@ export class RealCore {
             if (!patchFile || !(await PathGuard.isInside(join(projectDir, 'out'), patchFile))) {
               throw new CoreError('BUILD_FAILED', 'patch package missing');
             }
+            const bytes = (await stat(patchFile)).size;
+            await ensureCapacity([{ dir: root, bytes: bytes * 2 }, { dir: scratch, bytes }]);
             const snapshot = join(scratch, 'update.bfpatch');
             await copyFile(patchFile, snapshot);
             await applyVerifiedUpdate(bin, root, req.patchId, snapshot);
@@ -285,31 +289,44 @@ export class RealCore {
           throw new CoreError('JOB_ALREADY_RUNNING', 'a job is running for this game', 'wait for it to finish or cancel it');
         }
         const projectDir = this.projectDirOfGame(game);
-        let projectDeleted = false;
-        if (req.deleteProject && info.hasProject) {
-          if (!(await PathGuard.isInside(this.projectsRoot, projectDir))) {
-            throw new CoreError('PATH_NOT_APPROVED', 'project workspace is outside the app data folder');
+        return withProjectWrite(projectDir, async () => {
+          this.assertIdle(projectDir);
+          const data = this.runtime.projectData;
+          const pending = !!data?.pending().includes(projectDir);
+          if (!req.deleteProject && pending) throw new CoreError('WORKSPACE_MISSING', 'Complete the interrupted removal first');
+          const projectDeleted = req.deleteProject && (pending || info.hasProject);
+          if (projectDeleted) {
+            if (!data) throw new CoreError('WORKSPACE_MISSING', 'Cannot clear project state');
+            const exists = await stat(projectDir).then(() => true, (error: NodeJS.ErrnoException) => {
+              if (error.code !== 'ENOENT') throw error;
+              return false;
+            });
+            if (exists && !(await PathGuard.isInside(this.projectsRoot, projectDir))) {
+              throw new CoreError('PATH_NOT_APPROVED', 'Project outside app data');
+            }
+            if (!pending && (await this.readManifest(projectDir)).id !== info.projectId) {
+              throw new CoreError('EDIT_CONFLICT', 'Project changed during removal');
+            }
+            data.erase(projectDir, req.clearLegacyCache === true);
+            if (exists) await rm(projectDir, { recursive: true, force: true });
+            this.pages.clear();
           }
-          await rm(projectDir, { recursive: true, force: true });
-          projectDeleted = true;
-        }
-        this.segCache.delete(projectDir);
-        for (const [id, dir] of this.projectDirs) if (dir === projectDir) this.projectDirs.delete(id);
-        const games = await this.loadGames();
-        games.delete(game.id);
-        await this.saveGames();
-        if (projectDeleted) this.removed.delete(game.id);
-        else this.removed.set(game.id, game);
-        return { projectDeleted, canRestore: !projectDeleted };
+          this.segCache.delete(projectDir);
+          for (const [id, dir] of this.projectDirs) if (dir === projectDir) this.projectDirs.delete(id);
+          await this.changeGames((games) => { games.delete(game.id); });
+          if (projectDeleted) {
+            data!.finish(projectDir);
+            this.removed.delete(game.id);
+          } else this.removed.set(game.id, game);
+          return { projectDeleted, canRestore: !projectDeleted };
+        });
       }),
 
     'library.restore': (req) =>
       this.guard('GAME_NOT_FOUND', async () => {
         const game = this.removed.get(req.gameId);
         if (!game) throw new CoreError('GAME_NOT_FOUND', `nothing to restore for ${req.gameId}`);
-        const games = await this.loadGames();
-        games.set(game.id, game);
-        await this.saveGames();
+        await this.changeGames((games) => { games.set(game.id, game); });
         this.removed.delete(game.id);
         return game;
       }),
@@ -327,45 +344,51 @@ export class RealCore {
         const game = await this.gameById(req.gameId);
         const projectDir = this.projectDirOfGame(game);
         this.assertIdle(projectDir);
-        this.creatingProjects.add(projectDir);
-        try {
-          const saved = await readJson(join(projectDir, 'babelforge.project.json'));
-          if (saved !== undefined) {
-            const manifest = ProjectManifestSchema.parse(saved);
-            if (manifest.adapterId !== req.adapterId) {
-              throw new CoreError('ADAPTER_UNAVAILABLE', 'the saved project uses a different adapter');
+        return withProjectWrite(projectDir, async () => {
+          this.requireAvailable(projectDir);
+          if (this.projectDirOfGame(await this.gameById(req.gameId)) !== projectDir) {
+            throw new CoreError('GAME_NOT_FOUND', 'Library link changed');
+          }
+          this.creatingProjects.add(projectDir);
+          try {
+            const saved = await readJson(join(projectDir, 'babelforge.project.json'));
+            if (saved !== undefined) {
+              const manifest = ProjectManifestSchema.parse(saved);
+              if (manifest.adapterId !== req.adapterId) {
+                throw new CoreError('ADAPTER_UNAVAILABLE', 'the saved project uses a different adapter');
+              }
+              if (manifest.languages.source !== req.sourceLang || manifest.languages.target !== req.targetLang) {
+                throw new CoreError('VALIDATION_FAILED', 'the saved project uses different languages');
+              }
+              this.projectDirs.set(manifest.id, projectDir);
+              return manifest;
             }
-            if (manifest.languages.source !== req.sourceLang || manifest.languages.target !== req.targetLang) {
-              throw new CoreError('VALIDATION_FAILED', 'the saved project uses different languages');
+            const r = await this.pipeline.run({
+              projectDir,
+              gamePath: game.installDir,
+              languages: { source: req.sourceLang, target: req.targetLang },
+              ...(req.providerChain[0] !== undefined ? { provider: req.providerChain[0] } : {}),
+              to: 'project',
+            });
+            if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
+            const current = await this.readManifest(projectDir);
+            if (current.adapterId !== req.adapterId) {
+              throw new CoreError('ADAPTER_UNAVAILABLE', `adapter ${req.adapterId} does not match the detected one`);
             }
+            const manifest = ProjectManifestSchema.parse({
+              ...current,
+              name: req.name,
+              languages: { ...current.languages, source: req.sourceLang, target: req.targetLang },
+              translation: { ...current.translation, providerChain: req.providerChain },
+              updatedAt: new Date().toISOString(),
+            });
+            await writeJson(join(projectDir, 'babelforge.project.json'), manifest);
             this.projectDirs.set(manifest.id, projectDir);
             return manifest;
+          } finally {
+            this.creatingProjects.delete(projectDir);
           }
-          const r = await this.pipeline.run({
-            projectDir,
-            gamePath: game.installDir,
-            languages: { source: req.sourceLang, target: req.targetLang },
-            ...(req.providerChain[0] !== undefined ? { provider: req.providerChain[0] } : {}),
-            to: 'project',
-          });
-          if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
-          const current = await this.readManifest(projectDir);
-          if (current.adapterId !== req.adapterId) {
-            throw new CoreError('ADAPTER_UNAVAILABLE', `adapter ${req.adapterId} does not match the detected one`);
-          }
-          const manifest = ProjectManifestSchema.parse({
-            ...current,
-            name: req.name,
-            languages: { ...current.languages, source: req.sourceLang, target: req.targetLang },
-            translation: { ...current.translation, providerChain: req.providerChain },
-            updatedAt: new Date().toISOString(),
-          });
-          await writeJson(join(projectDir, 'babelforge.project.json'), manifest);
-          this.projectDirs.set(manifest.id, projectDir);
-          return manifest;
-        } finally {
-          this.creatingProjects.delete(projectDir);
-        }
+        });
       }),
 
     'project.open': (req) =>
@@ -375,45 +398,64 @@ export class RealCore {
       this.guard('VALIDATION_FAILED', async () => {
         const projectDir = await this.projectDirOf(req.projectId);
         this.assertIdle(projectDir);
-        const output = resolve(req.outputDir);
-        if (!isAbsolute(req.outputDir) || !this.approved.includes(output) || !(await PathGuard.isInside(output, output))) {
-          throw new CoreError('PATH_NOT_APPROVED', 'choose an export folder');
-        }
-        const ctx = await this.validationContext(projectDir);
-        const { segments } = await this.segmentIndex(projectDir);
-        return { path: await exportProject(projectDir, output, req.format, ctx.project, segments, ctx.glossary) };
+        return withProjectWrite(projectDir, async () => {
+          const output = resolve(req.outputDir);
+          if (!isAbsolute(req.outputDir) || !this.approved.includes(output) || !(await PathGuard.isInside(output, output))) {
+            throw new CoreError('PATH_NOT_APPROVED', 'choose an export folder');
+          }
+          const ctx = await this.validationContext(projectDir);
+          const { segments } = await this.segmentIndex(projectDir);
+          return { path: await exportProject(projectDir, output, req.format, ctx.project, segments, ctx.glossary) };
+        });
       }),
 
     'project.import': (req) =>
       this.guard('VALIDATION_FAILED', async () => {
         const dir = await this.projectDirOf(req.projectId);
         this.assertIdle(dir);
-        this.creatingProjects.add(dir);
-        try {
-          const { segments, fileOf } = await this.segmentIndex(dir);
-          let baseline = segments;
-          if (!baseline.length) {
-            const fresh = await this.pipeline.previewSegments(dir);
-            if (!fresh.ok) throw new CoreError(fresh.error.code, fresh.error.message);
-            baseline = fresh.value;
-          }
-          const merged = await mergeExchange(dir, req.document, await this.validationContext(dir), baseline);
-          if (!req.apply) return merged.summary;
-          if (!segments.length && merged.summary.applicable) {
-            await saveWorkspaceSegments(dir, merged.segments);
-          } else if (segments.length) {
-            const changed = new Set(merged.segments.filter((segment, i) => segment !== baseline[i]).map((segment) => fileOf.get(segment.id)));
-            for (const file of changed) {
-              if (!file) throw new CoreError('WORKSPACE_MISSING', 'missing segment file');
-              await writeSegments(file, merged.segments.filter((segment) => fileOf.get(segment.id) === file));
+        return withProjectWrite(dir, async () => {
+          this.creatingProjects.add(dir);
+          try {
+            const { segments, fileOf } = await this.segmentIndex(dir);
+            let baseline = segments;
+            if (!baseline.length) {
+              const fresh = await this.pipeline.previewSegments(dir);
+              if (!fresh.ok) throw new CoreError(fresh.error.code, fresh.error.message);
+              baseline = fresh.value;
             }
+            const merged = await mergeExchange(dir, req.document, await this.validationContext(dir), baseline);
+            if (!req.apply) return merged.summary;
+            if (!segments.length && merged.summary.applicable) {
+              await saveWorkspaceSegments(dir, merged.segments);
+            } else if (segments.length) {
+              const changed = new Set(merged.segments.filter((segment, i) => segment !== baseline[i]).map((segment) => fileOf.get(segment.id)));
+              for (const file of changed) {
+                if (!file) throw new CoreError('WORKSPACE_MISSING', 'missing segment file');
+                await writeSegments(file, merged.segments.filter((segment) => fileOf.get(segment.id) === file));
+              }
+            }
+            if (merged.summary.glossaryAdded) await writeJson(join(dir, 'glossary.json'), merged.glossary);
+            return merged.summary;
+          } finally {
+            this.segCache.delete(dir);
+            this.creatingProjects.delete(dir);
           }
-          if (merged.summary.glossaryAdded) await writeJson(join(dir, 'glossary.json'), merged.glossary);
-          return merged.summary;
-        } finally {
-          this.segCache.delete(dir);
-          this.creatingProjects.delete(dir);
+        });
+      }),
+
+    'project.usage': (req) =>
+      this.guard('WORKSPACE_MISSING', async () => {
+        const dir = await this.projectDirOf(req.projectId);
+        const meter = this.runtime.meter;
+        if (!meter) throw new CoreError('WORKSPACE_MISSING', 'Usage store unavailable');
+        if (req.limit !== undefined || req.acknowledge) {
+          this.assertIdle(dir);
+          await withProjectWrite(dir, async () => {
+            if (req.limit !== undefined) meter.setLimit(dir, req.limit);
+            if (req.acknowledge) meter.acknowledge(dir);
+          });
         }
+        return meter.summary(dir);
       }),
 
     'project.plan': (req) =>
@@ -489,18 +531,30 @@ export class RealCore {
 
     'segments.list': (req) =>
       this.guard('WORKSPACE_MISSING', async () => {
-        const index = await this.segmentIndex(await this.projectDirOf(req.projectId));
+        const projectDir = await this.projectDirOf(req.projectId);
+        const ctx = await this.validationContext(projectDir);
+        if (!req.category && !req.search?.trim() && !req.blockingOnly && !req.exact && !req.file && !req.review) {
+          const page = await this.pages.page(projectDir, req.offset, req.limit, req.status);
+          return { ...page, offset: req.offset, segments: page.segments.map(s => toView({ ...s, issues: validateSegments([s], ctx) })) };
+        }
+        const index = await this.segmentIndex(projectDir);
         const counts: Partial<Record<SegmentStatus, number>> = {};
         for (const s of index.segments) counts[s.status] = (counts[s.status] ?? 0) + 1;
         const q = req.search?.trim().toLowerCase();
-        const ctx = await this.validationContext(await this.projectDirOf(req.projectId));
-        const hits = index.segments.filter(
-          (s) =>
-            (req.status === undefined || s.status === req.status) &&
-            (req.category === undefined || segmentCategory(s) === req.category) &&
-            (!req.blockingOnly || validateSegments([s], ctx).some((issue) => issue.severity === 'error')) &&
-            (!q || s.id.toLowerCase().includes(q) || s.source.toLowerCase().includes(q) || s.target.toLowerCase().includes(q)),
-        );
+        const hits = index.segments.filter(s => {
+          if ((req.exact && s.id !== req.exact) || (req.file && s.context.file !== req.file)
+            || (req.status && s.status !== req.status) || (req.category && segmentCategory(s) !== req.category)) return false;
+          if (q && ![s.id, s.source, s.target, s.context.file, s.context.scene, s.context.speaker].some(v => v?.toLowerCase().includes(q))) return false;
+          if (!req.review && !req.blockingOnly) return true;
+          const issues = validateSegments([s], ctx);
+          const invalid = s.status === 'blocked' || issues.some(i => i.severity === 'error');
+          if (req.blockingOnly && !invalid) return false;
+          if (req.review === 'pending') return s.status !== 'orphaned' && (!s.target.trim() || invalid || !['translated','reviewed'].includes(s.status));
+          if (req.review === 'needs-review') return !invalid && !!s.target.trim() && ['translated','draft'].includes(s.status);
+          if (req.review === 'possible-copy') return s.status !== 'reviewed' && issues.some(i => i.rule === 'untranslated-copy');
+          if (req.review === 'ai-review') return issues.some(i => i.rule === 'ai-review');
+          return true;
+        });
         // Avisos atuais da página (glossário, revisão por IA com sugestão...), como no segments.update.
         const page = hits.slice(req.offset, req.offset + req.limit).map((s) => toView({ ...s, issues: validateSegments([s], ctx) }));
         return { total: hits.length, offset: req.offset, segments: page, counts };
@@ -508,7 +562,18 @@ export class RealCore {
 
     'segments.suggest': (req) =>
       this.guard('WORKSPACE_MISSING', async () => {
-        const { segments } = await this.segmentIndex(await this.projectDirOf(req.projectId));
+        const dir = await this.projectDirOf(req.projectId);
+        if (req.aiPreview) {
+          this.assertIdle(dir);
+          const pending = this.pipeline.previewTarget(dir, req.segmentId, req.aiPreview, AbortSignal.timeout(180_000));
+          this.writes.add(pending);
+          try {
+            const result = await pending;
+            if (!result.ok) throw new CoreError(result.error.code, result.error.message);
+            return { target: result.value };
+          } finally { this.writes.delete(pending); }
+        }
+        const { segments } = await this.segmentIndex(dir);
         const wanted = segments.find((segment) => segment.id === req.segmentId);
         if (!wanted) throw new CoreError('WORKSPACE_MISSING', 'segment not found');
         const target = similarApproved(segments, wanted);
@@ -519,26 +584,35 @@ export class RealCore {
       this.guard('WORKSPACE_MISSING', async () => {
         const projectDir = await this.projectDirOf(req.projectId);
         this.assertIdle(projectDir);
-        const index = await this.segmentIndex(projectDir);
-        const seg = index.segments.find((s) => s.id === req.segmentId);
-        const file = index.fileOf.get(req.segmentId);
-        if (!seg || !file) throw new CoreError('WORKSPACE_MISSING', `segment not found: ${req.segmentId}`);
-        const issues = validateSegments([{ ...seg, target: req.target, status: 'reviewed' }], await this.validationContext(projectDir));
-        const { issues: _old, ...rest } = seg;
-        void _old;
-        const next: Segment = {
-          ...rest,
-          target: req.target,
-          status: 'reviewed',
-          reviewedBy: 'user',
-          ...(seg.target && seg.target !== req.target
-            ? { history: [{ target: seg.target, at: new Date().toISOString() }, ...(seg.history ?? [])].slice(0, 10) }
-            : {}),
-          ...(issues.length > 0 ? { issues } : {}),
-        };
-        await writeSegments(file, index.segments.filter((s) => index.fileOf.get(s.id) === file).map((s) => (s.id === seg.id ? next : s)));
-        this.segCache.delete(projectDir);
-        return { segment: toView(next), issues };
+        const key = JSON.stringify([projectDir, req.segmentId]);
+        if (this.editing.has(key)) throw new CoreError('EDIT_CONFLICT', 'Concurrent edit');
+        this.editing.add(key);
+        const write = withProjectWrite(projectDir, async () => {
+          this.assertIdle(projectDir);
+          const ctx = await this.validationContext(projectDir);
+          const next = await this.pages.edit(projectDir, req.segmentId, (seg) => {
+            if ((req.expectedTarget !== undefined && seg.target !== req.expectedTarget)
+              || (req.expectedSourceHash !== undefined && seg.sourceHash !== req.expectedSourceHash)) {
+              throw new CoreError('EDIT_CONFLICT', 'Reload the segment');
+            }
+            const issues = validateSegments([{ ...seg, target: req.target, status: 'reviewed' }], ctx);
+            const { issues: _old, ...rest } = seg;
+            void _old;
+            return {
+              ...rest, target: req.target, status: issues.some(i => i.severity === 'error') ? 'draft' : 'reviewed',
+              reviewedBy: 'user',
+              ...(seg.target && seg.target !== req.target
+                ? { history: [{ target: seg.target, at: new Date().toISOString() }, ...(seg.history ?? [])].slice(0, 10) }
+                : {}),
+              ...(issues.length > 0 ? { issues } : {}),
+            };
+          });
+          this.segCache.delete(projectDir);
+          return { segment: toView(next), issues: next.issues ?? [] };
+        }, true);
+        this.writes.add(write);
+        try { return await write; }
+        finally { this.writes.delete(write); this.editing.delete(key); }
       }),
 
     'dialog.pickFolder': (req) =>
@@ -552,29 +626,38 @@ export class RealCore {
       this.guard('WORKSPACE_MISSING', async () => {
         const projectDir = await this.projectDirOf(req.projectId);
         const index = await this.segmentIndex(projectDir);
-        return { issues: validateSegments(index.segments, await this.validationContext(projectDir)) };
+        const active = index.segments.filter(s => s.status !== 'orphaned');
+        const issues = validateSegments(active, await this.validationContext(projectDir));
+        const inspection = z.object({ report: CompatibilityReportSchema })
+          .safeParse(await readJson(join(projectDir, '.babelforge', 'inspect.json')));
+        return {
+          issues, coverage: readiness(active, issues), groups: qualityGroups(active, issues),
+          ...(inspection.success ? { inventory: inspection.data.report } : {}),
+        };
       }),
 
     'project.updateSettings': (req) =>
       this.guard('WORKSPACE_MISSING', async () => {
         const projectDir = await this.projectDirOf(req.projectId);
         this.assertIdle(projectDir);
-        const current = await this.readManifest(projectDir);
-        const { reviewer: _old, ...translation } = current.translation;
-        void _old;
-        const reviewer = req.reviewer === undefined ? current.translation.reviewer : (req.reviewer ?? undefined);
-        const manifest = ProjectManifestSchema.parse({
-          ...current,
-          translation: {
-            ...translation,
-            ...(req.translator !== undefined ? { providerChain: [req.translator] } : {}),
-            ...(reviewer !== undefined ? { reviewer } : {}),
-            ...(req.styleGuide !== undefined ? { styleGuide: req.styleGuide } : {}),
-          },
-          updatedAt: new Date().toISOString(),
+        return withProjectWrite(projectDir, async () => {
+          const current = await this.readManifest(projectDir);
+          const { reviewer: _old, ...translation } = current.translation;
+          void _old;
+          const reviewer = req.reviewer === undefined ? current.translation.reviewer : (req.reviewer ?? undefined);
+          const manifest = ProjectManifestSchema.parse({
+            ...current,
+            translation: {
+              ...translation,
+              ...(req.translator !== undefined ? { providerChain: [req.translator] } : {}),
+              ...(reviewer !== undefined ? { reviewer } : {}),
+              ...(req.styleGuide !== undefined ? { styleGuide: req.styleGuide } : {}),
+            },
+            updatedAt: new Date().toISOString(),
+          });
+          await writeJson(join(projectDir, 'babelforge.project.json'), manifest);
+          return manifest;
         });
-        await writeJson(join(projectDir, 'babelforge.project.json'), manifest);
-        return manifest;
       }),
 
     'glossary.list': (req) =>
@@ -588,32 +671,38 @@ export class RealCore {
       this.guard('PROVIDER_UNAVAILABLE', async () => {
         const projectDir = await this.projectDirOf(req.projectId);
         this.assertIdle(projectDir);
-        // O glossário vem antes da tradução: extrai os textos se ainda não foram extraídos (incremental).
-        const extracted = await this.pipeline.run({ projectDir, from: 'extract', to: 'extract' });
-        if (!extracted.ok) throw new CoreError(extracted.error.code, extracted.error.message, extracted.error.hint);
-        this.segCache.delete(projectDir);
-        const r = await this.pipeline.glossary.suggest(projectDir, req.providerId);
-        if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
-        return r.value;
+        return withProjectWrite(projectDir, async () => {
+          // O glossário vem antes da tradução: extrai os textos se ainda não foram extraídos (incremental).
+          const extracted = await this.pipeline.run({ projectDir, from: 'extract', to: 'extract' });
+          if (!extracted.ok) throw new CoreError(extracted.error.code, extracted.error.message, extracted.error.hint);
+          this.segCache.delete(projectDir);
+          const r = await this.pipeline.glossary.suggest(projectDir, req.providerId);
+          if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
+          return r.value;
+        });
       }),
 
     'glossary.accept': (req) =>
       this.guard('WORKSPACE_MISSING', async () => {
         const projectDir = await this.projectDirOf(req.projectId);
         this.assertIdle(projectDir);
-        const r = await this.pipeline.glossary.accept(projectDir, req.terms);
-        if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
-        this.segCache.delete(projectDir);
-        return r.value;
+        return withProjectWrite(projectDir, async () => {
+          const r = await this.pipeline.glossary.accept(projectDir, req.terms);
+          if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
+          this.segCache.delete(projectDir);
+          return r.value;
+        });
       }),
 
     'glossary.save': (req) =>
       this.guard('VALIDATION_FAILED', async () => {
         const projectDir = await this.projectDirOf(req.projectId);
         this.assertIdle(projectDir);
-        const r = await this.pipeline.glossary.save(projectDir, req.entries);
-        if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
-        return { glossary: r.value };
+        return withProjectWrite(projectDir, async () => {
+          const r = await this.pipeline.glossary.save(projectDir, req.entries);
+          if (!r.ok) throw new CoreError(r.error.code, r.error.message, r.error.hint);
+          return { glossary: r.value };
+        });
       }),
 
     'provider.status': (req) =>
@@ -629,7 +718,18 @@ export class RealCore {
           return { providerId: req.providerId, status: 'unreachable' as const };
         }
         const { model, modelAvailable } = health.value;
-        return { providerId: req.providerId, model, status: modelAvailable === false ? ('model_missing' as const) : ('ready' as const) };
+        if (req.probe && provider.info.kind === 'cli-agent') {
+          const batchId = randomUUID();
+          const test = await provider.translate({ batchId, sourceLang: 'en', targetLang: 'pt-BR', glossary: [], characters: [],
+            segments: [{ id: 'probe', source: 'Start game', context: { file: 'synthetic.txt' }, protectedTokens: [] }],
+          }, AbortSignal.timeout(60_000));
+          if (!test.ok) throw new CoreError(test.error.code, 'Provider test failed');
+          if (test.value.batchId !== batchId || test.value.items.length !== 1 || test.value.items[0]?.id !== 'probe'
+            || !test.value.items[0].target.trim()) throw new CoreError('PROVIDER_BAD_RESPONSE', 'Invalid probe response');
+          return { providerId: req.providerId, model: test.value.model, status: 'ready' as const, session: 'verified' as const };
+        }
+        return { providerId: req.providerId, model, ...(provider.info.kind === 'cli-agent' ? { session: 'unverified' as const } : {}),
+          status: modelAvailable === false ? ('model_missing' as const) : ('ready' as const) };
       }),
 
     'settings.ai.get': () => this.guard('PROVIDER_UNAVAILABLE', async () => this.aiSettings().view()),
@@ -644,34 +744,36 @@ export class RealCore {
         await this.assertApproved(req.outputDir);
         const projectDir = await this.projectDirOf(req.projectId);
         this.assertIdle(projectDir);
-        const manifest = await this.readManifest(projectDir);
-        const source = await this.pipeline.previewSegments(projectDir);
-        if (!source.ok) throw new CoreError(source.error.code, source.error.message);
-        const candidates = source.value.filter((segment) => segment.status !== 'orphaned'
-          && (!req.category || segmentCategory(segment) === req.category));
-        const chosen = candidates.slice(0, 1000).map((segment): Segment => ({
-          id: segment.id, source: segment.source, sourceHash: segment.sourceHash, protectedTokens: segment.protectedTokens,
-          context: segment.context, tokenProfile: segment.tokenProfile, status: 'translated', target: pseudolocalize(segment),
-        }));
-        if (!chosen.length) throw new CoreError('VALIDATION_FAILED', 'No text matched the test patch selection');
-        const scratch = await mkdtemp(join(tmpdir(), 'bf-synthetic-install-'));
-        const runtime = createRuntime({ dbPath: ':memory:', tools: this.o.tools, providerFactory: () => undefined });
-        try {
-          await mkdir(join(scratch, '.babelforge'));
-          await copyFile(join(projectDir, '.babelforge', 'inspect.json'), join(scratch, '.babelforge', 'inspect.json'));
-          await writeJson(join(scratch, 'babelforge.project.json'), { ...manifest, name: 'TEST — ' + manifest.gameTitle });
-          await saveWorkspaceSegments(scratch, chosen);
-          const output = join(resolve(req.outputDir), 'Babelforge-TEST-' + slug(manifest.gameTitle) + '-' + randomUUID().slice(0, 8) + '.exe');
-          const result = await runtime.pipeline.run({
-            projectDir: scratch, from: 'apply', to: 'installer', installerFile: output, patchTest: true,
-          });
-          if (!result.ok) throw new CoreError(result.error.code, result.error.message);
-          if (!result.value.artifacts.installerFile) throw new CoreError('INSTALLER_FAILED', 'Test installer missing');
-          return { installerPath: result.value.artifacts.installerFile, segments: chosen.length, total: candidates.length };
-        } finally {
-          runtime.close();
-          await rm(scratch, { recursive: true, force: true });
-        }
+        return withProjectWrite(projectDir, async () => {
+          const manifest = await this.readManifest(projectDir);
+          const source = await this.pipeline.previewSegments(projectDir);
+          if (!source.ok) throw new CoreError(source.error.code, source.error.message);
+          const candidates = source.value.filter((segment) => segment.status !== 'orphaned'
+            && (!req.category || segmentCategory(segment) === req.category));
+          const chosen = candidates.slice(0, 1000).map((segment): Segment => ({
+            id: segment.id, source: segment.source, sourceHash: segment.sourceHash, protectedTokens: segment.protectedTokens,
+            context: segment.context, tokenProfile: segment.tokenProfile, status: 'translated', target: pseudolocalize(segment),
+          }));
+          if (!chosen.length) throw new CoreError('VALIDATION_FAILED', 'No text matched the test patch selection');
+          const scratch = await mkdtemp(join(tmpdir(), 'bf-synthetic-install-'));
+          const runtime = createRuntime({ dbPath: ':memory:', tools: this.o.tools, providerFactory: () => undefined });
+          try {
+            await mkdir(join(scratch, '.babelforge'));
+            await copyFile(join(projectDir, '.babelforge', 'inspect.json'), join(scratch, '.babelforge', 'inspect.json'));
+            await writeJson(join(scratch, 'babelforge.project.json'), { ...manifest, name: 'TEST — ' + manifest.gameTitle });
+            await saveWorkspaceSegments(scratch, chosen);
+            const output = join(resolve(req.outputDir), 'Babelforge-TEST-' + slug(manifest.gameTitle) + '-' + randomUUID().slice(0, 8) + '.exe');
+            const result = await runtime.pipeline.run({
+              projectDir: scratch, from: 'apply', to: 'installer', installerFile: output, patchTest: true,
+            });
+            if (!result.ok) throw new CoreError(result.error.code, result.error.message);
+            if (!result.value.artifacts.installerFile) throw new CoreError('INSTALLER_FAILED', 'Test installer missing');
+            return { installerPath: result.value.artifacts.installerFile, segments: chosen.length, total: candidates.length };
+          } finally {
+            runtime.close();
+            await rm(scratch, { recursive: true, force: true });
+          }
+        });
       }),
 
     'installer.build': (req) =>
@@ -679,53 +781,58 @@ export class RealCore {
         await this.assertApproved(req.outputDir);
         const projectDir = await this.projectDirOf(req.projectId);
         this.assertIdle(projectDir);
-        this.creatingProjects.add(projectDir);
-        try {
-          const manifest = await this.readManifest(projectDir);
-          const game = InspectFileSchema.parse(await readJson(join(projectDir, '.babelforge', 'inspect.json'))).game;
+        return withProjectWrite(projectDir, async () => {
+          this.creatingProjects.add(projectDir);
+          try {
+            await ensureCapacity([{ dir: req.outputDir, bytes: 2_000_000 }, { dir: tmpdir(), bytes: 0 }]);
+            const manifest = await this.readManifest(projectDir);
+            const game = InspectFileSchema.parse(await readJson(join(projectDir, '.babelforge', 'inspect.json'))).game;
 
-          // Autores e licença entram no manifesto do projeto; o patch é regerado com eles.
-          await writeJson(
-            join(projectDir, 'babelforge.project.json'),
-            ProjectManifestSchema.parse({
-              ...manifest,
-              credits: { authors: req.authors, translationLicense: req.license },
-              updatedAt: new Date().toISOString(),
-            }),
-          );
-          // O patch revalida o workspace, que pode ter sido editado desde a tradução.
-          const patched = await this.pipeline.run({ projectDir, from: 'validate', to: 'patch' });
-          if (!patched.ok) throw new CoreError(patched.error.code, patched.error.message, patched.error.hint);
-          const { patchFile } = PatchInfoSchema.parse(await readJson(join(projectDir, '.babelforge', 'patch.json')));
+            // Autores e licença entram no manifesto do projeto; o patch é regerado com eles.
+            await writeJson(
+              join(projectDir, 'babelforge.project.json'),
+              ProjectManifestSchema.parse({
+                ...manifest,
+                credits: { authors: req.authors, translationLicense: req.license },
+                updatedAt: new Date().toISOString(),
+              }),
+            );
+            // O patch revalida o workspace, que pode ter sido editado desde a tradução.
+            const patched = await this.pipeline.run({ projectDir, from: 'validate', to: 'patch' });
+            if (!patched.ok) throw new CoreError(patched.error.code, patched.error.message, patched.error.hint);
+            const { patchFile } = PatchInfoSchema.parse(await readJson(join(projectDir, '.babelforge', 'patch.json')));
 
-          const originalFile = await installedPatchBaseline(game.installDir, manifest.id);
-          const verification = await verifyPatchOnCopy({
-            installDir: game.installDir,
-            patchFile,
-            patcherBin: this.o.tools.patcherBin ?? this.o.tools.patcherExe,
-            ...(originalFile ? { originalFile } : {}),
-          });
-          const built = await buildInstaller({
-            patchFile,
-            patcherExe: this.o.tools.patcherExe,
-            outFile: join(resolve(req.outputDir), `Babelforge-${slug(game.title)}-${manifest.languages.target}-setup.exe`),
-            meta: { title: req.title, authors: req.authors },
-            verification,
-            ...(this.o.tools.makensis ? { makensis: this.o.tools.makensis } : {}),
-          });
-          const previousPath = join(projectDir, '.babelforge', 'last-release.json');
-          const previous = PatchManifestSchema.safeParse(await readJson(previousPath).catch(() => undefined));
-          const patch = (await readPatchPackage(patchFile)).manifest;
-          const releasePath = built.outFile.replace(/\.exe$/i, '.release.txt');
-          const metadataPath = built.outFile.replace(/\.exe$/i, '.release.json');
-          const sheet = releaseSheet(patch, built.outFile, built.sha256, previous.success ? previous.data : undefined);
-          await writeArtifact(releasePath, releaseNotes(sheet));
-          await writeJson(metadataPath, sheet);
-          await writeJson(previousPath, patch);
-          return { installerPath: built.outFile, sha256: built.sha256, releasePath, metadataPath };
-        } finally {
-          this.creatingProjects.delete(projectDir);
-        }
+            const patchSize = (await stat(patchFile)).size;
+            await ensureCapacity([{ dir: req.outputDir, bytes: patchSize + 2_000_000 }, { dir: tmpdir(), bytes: patchSize * 2 }]);
+            const originalFile = await installedPatchBaseline(game.installDir, manifest.id);
+            const verification = await verifyPatchOnCopy({
+              installDir: game.installDir,
+              patchFile,
+              patcherBin: this.o.tools.patcherBin ?? this.o.tools.patcherExe,
+              ...(originalFile ? { originalFile } : {}),
+            });
+            const built = await buildInstaller({
+              patchFile,
+              patcherExe: this.o.tools.patcherExe,
+              outFile: join(resolve(req.outputDir), `Babelforge-${slug(game.title)}-${manifest.languages.target}-setup.exe`),
+              meta: { title: req.title, authors: req.authors },
+              verification,
+              ...(this.o.tools.makensis ? { makensis: this.o.tools.makensis } : {}),
+            });
+            const previousPath = join(projectDir, '.babelforge', 'last-release.json');
+            const previous = PatchManifestSchema.safeParse(await readJson(previousPath).catch(() => undefined));
+            const patch = (await readPatchPackage(patchFile)).manifest;
+            const releasePath = built.outFile.replace(/\.exe$/i, '.release.txt');
+            const metadataPath = built.outFile.replace(/\.exe$/i, '.release.json');
+            const sheet = releaseSheet(patch, built.outFile, built.sha256, previous.success ? previous.data : undefined);
+            await writeArtifact(releasePath, releaseNotes(sheet));
+            await writeJson(metadataPath, sheet);
+            await writeJson(previousPath, patch);
+            return { installerPath: built.outFile, sha256: built.sha256, releasePath, metadataPath };
+          } finally {
+            this.creatingProjects.delete(projectDir);
+          }
+        });
       }),
   };
 
@@ -733,6 +840,8 @@ export class RealCore {
   async dispose(): Promise<void> {
     for (const job of this.running.values()) job.ac.abort();
     await Promise.allSettled([...this.running.values()].map((j) => j.done).concat([...this.installActions.values()]));
+    await Promise.allSettled(this.writes);
+    this.pages.clear();
     await this.retro.dispose();
     this.runtime.close();
   }
@@ -781,15 +890,88 @@ export class RealCore {
   // --- jogos e projetos ---------------------------------------------------
 
   private async loadGames(): Promise<Map<string, GameInstall>> {
-    if (this.games) return this.games;
-    const raw = await readJson(join(this.o.dataDir, 'games.json')).catch(() => undefined);
-    const parsed = z.array(GameInstallSchema).safeParse(raw);
-    this.games = new Map((parsed.success ? parsed.data : []).map((g) => [g.id, g]));
-    return this.games;
+    return withProjectWrite(this.o.dataDir, async () => {
+      const file = join(this.o.dataDir, 'games.json');
+      const schema = z.array(GameInstallSchema).refine(rows => new Set(rows.map(g => g.id)).size === rows.length);
+      const read = async (path: string) => {
+        try {
+          const raw = await readJson(path);
+          return raw === undefined ? undefined : schema.parse(raw);
+        } catch (e) {
+          if (!(e instanceof CoreError || e instanceof z.ZodError)) throw e;
+          return null;
+        }
+      };
+      let games = await read(file);
+      if (!games) {
+        const backup = await read(file + '.bak');
+        if (backup) {
+          if (games === null) await copyFile(file, file + '.' + randomUUID() + '.damaged');
+          await writeJson(file, backup);
+          games = backup;
+        } else {
+          if (games === null || backup === null || (await this.projectFolders()).length || (await readJson(file + '.count')) !== undefined) {
+            throw new CoreError('LIBRARY_DAMAGED', 'Cannot load the library safely');
+          }
+          games = [];
+        }
+      }
+      return new Map(games.map(g => [g.id, g]));
+    }, true);
   }
 
-  private async saveGames(): Promise<void> {
-    await writeJson(join(this.o.dataDir, 'games.json'), [...(await this.loadGames()).values()]);
+  private async projectFolders() {
+    return readdir(this.projectsRoot, { withFileTypes: true }).then(entries => entries.filter(e => e.isDirectory()),
+      (e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e; return []; });
+  }
+
+  private async recoverGames() {
+    return withProjectWrite(this.o.dataDir, async () => {
+      const file = join(this.o.dataDir, 'games.json');
+      const known = z.number().int().nonnegative().safeParse(await readJson(file + '.count').catch(() => undefined));
+      const games = new Map<string, GameInstall>();
+      for (const path of [file, file + '.bak']) {
+        let rows: GameInstall[] | undefined;
+        try {
+          const raw = await readJson(path);
+          if (raw !== undefined) rows = z.array(GameInstallSchema).parse(raw);
+        } catch (e) {
+          if (!(e instanceof CoreError || e instanceof z.ZodError)) throw e;
+          await copyFile(path, path + '.' + randomUUID() + '.damaged');
+        }
+        if (rows && !games.size) for (const game of rows) games.set(game.id, game);
+      }
+      const pending = new Set(this.runtime.projectData?.pending());
+      let skipped = 0;
+      for (const entry of await this.projectFolders()) {
+        const dir = join(this.projectsRoot, entry.name);
+        if (pending.has(dir)) continue;
+        const manifest = await this.readManifest(dir).catch(() => undefined);
+        const report = InspectFileSchema.safeParse(await readJson(join(dir, '.babelforge', 'inspect.json')).catch(() => undefined));
+        if (manifest && report.success && manifest.gameId === report.data.game.id && dir === this.projectDirOfGame(report.data.game)) {
+          games.set(report.data.game.id, report.data.game);
+        } else skipped++;
+      }
+      for (const [id, game] of games) if (pending.has(this.projectDirOfGame(game))) games.delete(id);
+      if (!games.size && !known.success) throw new CoreError('LIBRARY_DAMAGED', 'No recoverable project links');
+      await writeJson(file, [...games.values()]);
+      await writeJson(file + '.bak', [...games.values()]);
+      await writeJson(file + '.count', games.size);
+      return { recovered: games.size, unresolved: known.success ? Math.max(skipped, known.data - games.size) : null };
+    });
+  }
+
+  private async changeGames(change: (games: Map<string, GameInstall>) => void): Promise<void> {
+    await withProjectWrite(this.o.dataDir, async () => {
+      const games = await this.loadGames();
+      change(games);
+      const file = join(this.o.dataDir, 'games.json');
+      const snapshot = [...games.values()];
+      await writeJson(file, snapshot);
+      const verified = z.array(GameInstallSchema).parse(await readJson(file));
+      await writeJson(file + '.bak', verified);
+      await writeJson(file + '.count', verified.length);
+    }, true);
   }
 
   private aiSettings(): AiSettings {
@@ -840,14 +1022,14 @@ export class RealCore {
     if (this.installActions.has(key)) throw new CoreError('JOB_ALREADY_RUNNING', 'install operation already running');
     const bin = this.patcherBin();
     this.creatingProjects.add(projectDir);
-    const pending = (async () => {
+    const pending = withProjectWrite(projectDir, async () => {
       const current = await readInstalledTranslations(bin, root);
       if (current.recoveryRequired) throw new CoreError('PATCH_RECOVERY_REQUIRED', 'interrupted install found');
       if (!current.installed.some((item) => item.patchId === patchId)) {
         throw new CoreError('PATCH_CONFLICT', 'installed translation changed');
       }
       await operation(projectDir, root, bin);
-    })();
+    });
     this.installActions.set(key, pending);
     try {
       await pending;
@@ -873,7 +1055,7 @@ export class RealCore {
     return {
       gameId: game.id,
       title: game.title,
-      hasProject: manifest !== undefined,
+      hasProject: manifest !== undefined || !!this.runtime.projectData?.pending().includes(projectDir),
       ...(manifest ? { projectName: manifest.name, projectId: manifest.id } : {}),
       patchInstalled,
       jobRunning: this.creatingProjects.has(projectDir) || [...this.running.values()].some((j) => j.projectDir === projectDir),
@@ -886,9 +1068,14 @@ export class RealCore {
     return game;
   }
 
+  private requireAvailable(dir: string): string {
+    if (this.runtime.projectData?.pending().includes(dir)) throw new CoreError('WORKSPACE_MISSING', 'Complete the interrupted removal in the Library');
+    return dir;
+  }
+
   private async projectDirOf(projectId: string): Promise<string> {
     const hit = this.projectDirs.get(projectId);
-    if (hit) return hit;
+    if (hit) return this.requireAvailable(hit);
     const names = await readdir(this.projectsRoot).catch(() => [] as string[]);
     for (const name of names) {
       const dir = join(this.projectsRoot, name);
@@ -897,7 +1084,7 @@ export class RealCore {
     }
     const found = this.projectDirs.get(projectId);
     if (!found) throw new CoreError('WORKSPACE_MISSING', `project not found: ${projectId}`);
-    return found;
+    return this.requireAvailable(found);
   }
 
   private async readManifest(projectDir: string): Promise<ProjectManifest> {
@@ -938,9 +1125,12 @@ export class RealCore {
   /** Lê `translations/*.jsonl`; o cache é invalidado por mtime/tamanho dos arquivos. */
   private async segmentIndex(projectDir: string): Promise<SegmentIndex> {
     const dir = join(projectDir, 'translations');
-    const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => n.endsWith('.jsonl')).sort();
-    const stats = await Promise.all(names.map((n) => stat(join(dir, n))));
-    const signature = names.map((n, i) => `${n}:${stats[i]?.mtimeMs}:${stats[i]?.size}`).join('|');
+    const names = (await readdir(dir).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== 'ENOENT') throw err;
+      return [] as string[];
+    })).filter((n) => n.endsWith('.jsonl')).sort();
+    const stats = await Promise.all(names.map((n) => stat(join(dir, n), { bigint: true })));
+    const signature = names.map((n, i) => `${n}:${stats[i]?.ctimeNs}:${stats[i]?.size}`).join('|');
     const cached = this.segCache.get(projectDir);
     if (cached?.signature === signature) return cached;
     const segments: Segment[] = [];
@@ -948,11 +1138,13 @@ export class RealCore {
     for (const n of names) {
       const file = join(dir, n);
       for (const s of await readAllSegments(file)) {
+        if (fileOf.has(s.id)) throw new CoreError('VALIDATION_FAILED', 'Duplicate segment ID');
         segments.push(s);
         fileOf.set(s.id, file);
       }
     }
     const index = { signature, segments, fileOf };
+    this.segCache.clear();
     this.segCache.set(projectDir, index);
     return index;
   }

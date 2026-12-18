@@ -1,3 +1,4 @@
+import { checkInstallation, checkProtection } from './protection.js';
 import { createManualScanner } from '@babelforge/game-library';
 import {
   ProjectManifestSchema,
@@ -116,16 +117,13 @@ export async function inspectGame(
     authors: [],
     now: (deps.now?.() ?? new Date()).toISOString(),
   });
+  await checkInstallation(game);
   const analyzed = await adapter.inspect(adapterContext(deps, adapter, game, provisional, opts.workDir, signal));
   const report = analyzed.engine.engine === top.engine && analyzed.engine.evidences.length === 0
     ? { ...analyzed, engine: { ...top, ...analyzed.engine, evidences: top.evidences } }
     : analyzed;
   const blocker = report.blockers[0];
   if (blocker && !opts.reportUnsupported) throw failure(blocker.code, blocker.message);
-  if (report.protection.verdict === 'blocked') {
-    const p = report.protection;
-    const code = p.encrypted.length > 0 ? 'PROTECTED_ENCRYPTED' : p.anticheat.length > 0 ? 'PROTECTED_ANTICHEAT' : 'PROTECTED_SIGNED';
-    throw failure(code, 'jogo protegido: não é possível gerar patch');
-  }
+  checkProtection(report.protection);
   return { game, detections, adapterId: adapter.manifest.id, report, adapter };
 }

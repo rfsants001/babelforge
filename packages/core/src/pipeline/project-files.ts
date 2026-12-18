@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   CharacterSchema,
@@ -15,7 +15,7 @@ import {
   type ProjectManifest,
   type Segment,
 } from '@babelforge/contracts';
-import { readAllSegments, writeSegments } from '@babelforge/workspace';
+import { atomicReplace, readAllSegments, writeSegments } from '@babelforge/workspace';
 import { z } from 'zod';
 import { failure } from './errors.js';
 import type { PipelineRequest } from './types.js';
@@ -43,9 +43,7 @@ export function layout(projectDir: string) {
 
 export async function writeJson(file: string, data: unknown): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-  await rename(tmp, file);
+  await atomicReplace(file, JSON.stringify(data, null, 2) + '\n');
 }
 
 export async function readJson(file: string): Promise<unknown | undefined> {
@@ -112,7 +110,7 @@ export async function loadSegments(projectDir: string): Promise<Segment[]> {
     throw e;
   }
   const out: Segment[] = [];
-  for (const n of names) out.push(...(await readAllSegments(join(dir, n))));
+  for (const n of names) for (const segment of await readAllSegments(join(dir, n))) out.push(segment);
   return out;
 }
 

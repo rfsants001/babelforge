@@ -44,6 +44,82 @@ function counted(provider: TranslationProvider): { provider: TranslationProvider
 
 const opts = { ...baseCtx, batchSize: 2 };
 
+describe('stabilization regressions', () => {
+  it('resumes 760 one-line batches twice without paying again for a completed line', async () => {
+    const stores = memoryStores();
+    const cfg = { ...opts, batchSize: 1, jobId: 'large', segments: segs(760), stores };
+    const ids: string[] = [];
+    for (const stop of [250, 261, undefined]) {
+      const mock = createMockProvider(stop ? { failOnBatch: stop } : {});
+      const provider: TranslationProvider = {
+        ...mock, info: mock.info,
+        translate: async (req, signal) => {
+          const response = await mock.translate(req, signal);
+          if (response.ok) ids.push(req.segments[0]!.id);
+          return response;
+        },
+      };
+      const result = await runTranslationJob({ ...cfg, provider });
+      expect(result.status).toBe(stop ? 'failed' : 'completed');
+    }
+    expect(ids.sort()).toEqual(cfg.segments.map((s) => s.id).sort());
+    const replay = counted(createMockProvider());
+    const final = await runTranslationJob({ ...cfg, provider: replay.provider });
+    expect(final.stats.resumed).toBe(760);
+    expect(replay.calls()).toBe(0);
+  });
+
+  it('does not restore an invalid checkpoint as completed', async () => {
+    const stores = memoryStores();
+    const segments = segs(1);
+    stores.checkpoints.upsert({ jobId: 'again', batchId: 'old', attempts: 1, usage: null, state: 'done',
+      result: [{ ...segments[0]!, target: 'invalid', status: 'blocked' }] });
+    const base = counted(createMockProvider());
+    const res = await runTranslationJob({ ...opts, jobId: 'again', segments, stores, groupRepeated: true, provider: base.provider });
+    expect(res.segments[0]?.status).toBe('translated');
+    expect(base.calls()).toBe(1);
+  });
+
+  it('considers target, style and context before restoring a translated item', async () => {
+    const stores = memoryStores();
+    const base = counted(createMockProvider());
+    const cfg = { ...opts, jobId: 'context', segments: segs(1), stores, provider: base.provider };
+    await runTranslationJob(cfg);
+    await runTranslationJob({ ...cfg, targetLang: 'fr' });
+    expect(base.calls()).toBe(2);
+    await runTranslationJob({ ...cfg, styleGuide: 'Formal' });
+    expect(base.calls()).toBe(3);
+    await runTranslationJob({ ...cfg, segments: [{ ...cfg.segments[0]!, context: { file: 'different' } }] });
+    expect(base.calls()).toBe(4);
+  });
+
+  it('reopens only rows affected by glossary changes and keeps reviewed edits across model switches', async () => {
+    const stores = memoryStores();
+    const base = counted(createMockProvider());
+    const rows = segs(2);
+    const cfg = { ...opts, batchSize: 1, jobId: 'rules', segments: rows, stores, provider: base.provider };
+    const initial = await runTranslationJob(cfg);
+    expect(base.calls()).toBe(2);
+    const next = counted(createMockProvider());
+    const provider = { ...next.provider, info: { ...next.provider.info, models: ['model-b'] } };
+    const glossary = [{ term: 'Line 1', translation: 'Linha 1', kind: 'other' as const, caseSensitive: false }];
+    const retried = await runTranslationJob({ ...cfg, provider, glossary });
+    expect(next.calls()).toBe(1);
+    expect(retried.segments[1]!.target).toBe(initial.segments[1]!.target);
+    const edited = { ...initial.segments[0]!, target: 'Texto revisado {x}', status: 'reviewed' as const };
+    const final = await runTranslationJob({ ...cfg, provider, glossary, segments: [edited, retried.segments[1]!] });
+    expect(final.segments[0]).toEqual(edited);
+    expect(next.calls()).toBe(1);
+  });
+
+  it('distinguishes a full checkpoint store from a provider outage', async () => {
+    const stores = memoryStores();
+    stores.checkpoints.upsert = () => { throw Object.assign(new Error('write'), { code: 'SQLITE_FULL' }); };
+    const out = await runTranslationJob({ ...opts, jobId: 'full', segments: segs(1), stores, provider: createMockProvider() });
+    expect(out.error?.code).toBe('STORAGE_FULL');
+  });
+});
+
 describe('runTranslationJob', () => {
   it('translates everything, writes checkpoints, cache and usage, and emits events', async () => {
     const stores = memoryStores();
@@ -319,6 +395,21 @@ describe('runTranslationJob', () => {
 });
 
 describe('storage adapter', () => {
+  it('does not automatically bisect or retry a paid call without a receipt', async () => {
+    const db = openDatabase(':memory:');
+    try {
+      const stores = createStorageStores(db);
+      const mock = createMockProvider();
+      const base = counted({
+        ...mock, info: { ...mock.info, kind: 'cli-agent' },
+        async translate() { return { ok: false, error: { code: 'PROVIDER_TIMEOUT', message: 'timeout' } }; },
+      });
+      const result = await runTranslationJob({ ...opts, stores, jobId: 'ambiguous', segments: segs(40), resilient: true, provider: base.provider });
+      expect(result.error?.code).toBe('USAGE_UNCERTAIN');
+      expect(base.calls()).toBe(1);
+      expect(db.prepare('SELECT task, state FROM usage_reservations').all()).toEqual([{ task: 'translate', state: 'pending' }]);
+    } finally { db.close(); }
+  });
   it('persists checkpoints, cache and usage in SQLite and resumes from them', async () => {
     const db = openDatabase(':memory:');
     try {

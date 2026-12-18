@@ -1,6 +1,6 @@
 import { RetroIpcChannels } from './retro.js';
 import { z } from 'zod';
-import { GameIdSchema, LangTagSchema, ProviderIdSchema, Sha256Schema, SpdxSchema, resultSchema } from './base.js';
+import { safeAiEndpoint, GameIdSchema, LangTagSchema, ProviderIdSchema, Sha256Schema, SpdxSchema, resultSchema } from './base.js';
 import { CompatibilityReportSchema } from './adapter.js';
 import { GameInstallSchema } from './game.js';
 import { GlossaryEntrySchema, ProjectManifestSchema } from './project.js';
@@ -38,6 +38,14 @@ export const TranslationScopeSchema = z.object({
 });
 export type TranslationScope = z.infer<typeof TranslationScopeSchema>;
 
+export const QualityGroupSchema = z.object({
+  file: z.string(), category: SegmentCategorySchema,
+  total: z.number().int().positive(), pending: z.number().int().nonnegative(),
+  possibleCopies: z.number().int().nonnegative(), reviewed: z.number().int().nonnegative(),
+  errors: z.number().int().nonnegative(), approvedCopies: z.number().int().nonnegative(),
+});
+export type QualityGroup = z.infer<typeof QualityGroupSchema>;
+
 export const TranslationPlanSchema = z.object({
   detected: z.number().int().nonnegative(),
   reused: z.number().int().nonnegative(),
@@ -63,10 +71,23 @@ export const InstallerMetaSchema = z.object({
 });
 export type InstallerMeta = z.infer<typeof InstallerMetaSchema>;
 
+const UsageTask = z.enum(['translate', 'fragment', 'correction', 'review', 'glossary']);
+export const ProjectUsageSchema = z.object({
+  cachedInputTokens: z.number().int().nonnegative().nullable().optional(),
+  breakdown: z.array(z.object({ task: UsageTask, calls: z.number(), inputTokens: z.number(), outputTokens: z.number() })).optional(),
+  unresolved: z.array(z.object({ ref: z.string(), task: UsageTask, estimate: z.number() })).optional(),
+  calls: z.number().int().nonnegative(), inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(),
+  costUsd: z.number().nullable(), reserved: z.number().int().nonnegative(), uncertain: z.number().int().nonnegative(),
+  unmeasured: z.number().int().nonnegative(), limit: z.number().int().positive().nullable(), remaining: z.number().int().nonnegative().nullable(),
+  lastJob: z.object({ inputTokens: z.number(), outputTokens: z.number() }).optional(),
+});
+export type ProjectUsage = z.infer<typeof ProjectUsageSchema>;
+
 /** Readiness of a translation provider, for the UI only: never carries credentials or base URLs. */
 export const ProviderStatusSchema = z.object({
   providerId: z.string().min(1),
   model: z.string().optional(),
+  session: z.enum(['unverified', 'verified']).optional(),
   status: z.enum(['ready', 'unreachable', 'model_missing', 'unconfigured']),
 });
 export type ProviderStatus = z.infer<typeof ProviderStatusSchema>;
@@ -90,7 +111,7 @@ const HttpUrlSchema = z
   .string()
   .max(500)
   .url()
-  .refine((u) => /^https?:\/\//i.test(u), 'only http(s) URLs');
+  .refine(safeAiEndpoint, 'Remote providers require HTTPS');
 
 export const CliModelSchema = z.string().trim().max(120)
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:\[[a-zA-Z0-9]+\])?$/);
@@ -130,8 +151,10 @@ export type AiSettingsView = z.infer<typeof AiSettingsViewSchema>;
 export const IpcChannels = {
   ...RetroIpcChannels,
   'library.scan': {
-    request: z.object({ stores: z.array(z.enum(['steam', 'epic', 'gog', 'xbox'])).optional() }),
-    response: resultSchema(z.object({ games: z.array(GameInstallSchema) })),
+    request: z.object({ recover: z.boolean().optional(), stores: z.array(z.enum(['steam', 'epic', 'gog', 'xbox'])).optional() }),
+    response: resultSchema(z.object({ games: z.array(GameInstallSchema), recovery: z.object({
+      recovered: z.number().int().nonnegative(), unresolved: z.number().int().nonnegative().nullable(),
+    }).optional() })),
   },
   'library.addManual': {
     request: z.object({ path: z.string().min(1) }),
@@ -163,7 +186,7 @@ export const IpcChannels = {
    * the app's own workspace for it (translations) is deleted too, and undo is no longer possible.
    */
   'library.remove': {
-    request: z.object({ gameId: GameIdSchema, deleteProject: z.boolean().default(false) }),
+    request: z.object({ gameId: GameIdSchema, deleteProject: z.boolean().default(false), clearLegacyCache: z.boolean().optional() }),
     response: resultSchema(z.object({ projectDeleted: z.boolean(), canRestore: z.boolean() })),
   },
   /** Undo of a `library.remove` without `deleteProject`, within the same app session. */
@@ -197,6 +220,11 @@ export const IpcChannels = {
   'project.import': {
     request: z.object({ projectId: z.string().min(1), document: ExchangeDocumentSchema, apply: z.boolean().default(false) }),
     response: resultSchema(ExchangeSummarySchema),
+  },
+  'project.usage': {
+    request: z.object({ projectId: z.string().min(1), limit: z.number().int().positive().max(1_000_000_000).nullable().optional(),
+      acknowledge: z.boolean().optional() }),
+    response: resultSchema(ProjectUsageSchema),
   },
   'project.plan': {
     request: z.object({ projectId: z.string().min(1), scope: TranslationScopeSchema.optional() }),
@@ -235,6 +263,9 @@ export const IpcChannels = {
       category: SegmentCategorySchema.optional(),
       blockingOnly: z.boolean().optional(),
       search: z.string().max(200).optional(),
+      file: z.string().max(4000).optional(),
+      exact: z.string().max(4000).optional(),
+      review: z.enum(['ai-review', 'needs-review', 'possible-copy', 'pending']).optional(),
     }),
     response: resultSchema(
       z.object({
@@ -242,13 +273,14 @@ export const IpcChannels = {
         total: z.number().int().nonnegative(),
         offset: z.number().int().nonnegative(),
         segments: z.array(SegmentViewSchema),
+        files: z.array(z.string()).optional(),
         /** Whole project, ignoring filters. */
         counts: z.partialRecord(SegmentStatusSchema, z.number().int().nonnegative()),
       }),
     ),
   },
   'segments.suggest': {
-    request: z.object({ projectId: z.string().min(1), segmentId: z.string().min(1) }),
+    request: z.object({ projectId: z.string().min(1), segmentId: z.string().min(1), aiPreview: Sha256Schema.optional() }),
     response: resultSchema(z.object({ target: z.string().optional() })),
   },
   'segments.update': {
@@ -256,6 +288,8 @@ export const IpcChannels = {
       projectId: z.string().min(1),
       segmentId: z.string().min(1),
       target: z.string().max(SEGMENT_TARGET_MAX),
+      expectedTarget: z.string().max(SEGMENT_TARGET_MAX).optional(),
+      expectedSourceHash: z.string().optional(),
     }),
     response: resultSchema(z.object({ segment: SegmentViewSchema, issues: z.array(ValidationIssueSchema) })),
   },
@@ -265,7 +299,12 @@ export const IpcChannels = {
   },
   'validation.list': {
     request: z.object({ projectId: z.string().min(1) }),
-    response: resultSchema(z.object({ issues: z.array(ValidationIssueSchema) })),
+    response: resultSchema(z.object({ issues: z.array(ValidationIssueSchema),
+      groups: z.array(QualityGroupSchema).optional(),
+      inventory: CompatibilityReportSchema.pick({ textCoverage: true, formatCoverage: true, estimatedSegments: true }).optional(),
+      coverage: z.object({ total: z.number().int().nonnegative(), ready: z.number().int().nonnegative(),
+        complete: z.boolean(), firstPending: z.string().optional() }).optional(),
+    })),
   },
   /** Project settings the UI can change: translator AI, AI reviewer (null = no review) and style guide. */
   'project.updateSettings': {
@@ -300,7 +339,7 @@ export const IpcChannels = {
     response: resultSchema(z.object({ glossary: z.array(GlossaryEntrySchema) })),
   },
   'provider.status': {
-    request: z.object({ providerId: z.string().min(1).max(200) }),
+    request: z.object({ providerId: z.string().min(1).max(200), probe: z.literal(true).optional() }),
     response: resultSchema(ProviderStatusSchema),
   },
   'settings.ai.get': {

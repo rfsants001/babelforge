@@ -6,6 +6,7 @@ import { WIRE_EVENT_PREFIX, WIRE_INVOKE } from '../shared/allowlist.js';
 import { MockCoreService } from './ipc/mock-core.js';
 import { RealCore } from './ipc/real-core.js';
 import { createRouter, type HandlerMap } from './ipc/router.js';
+import { offerProfileUpgrade, reportStartupFailure } from './profile-upgrade.js';
 import { createProviderFactory, type ProviderConfig } from '@babelforge/runtime';
 import { AiSettings } from './ai-settings.js';
 import { openAppRuntime } from './real-runtime.js';
@@ -130,7 +131,18 @@ async function createCore(): Promise<{ handlers: HandlerMap; dispose(): void | P
 app.whenReady().then(async () => {
   hardenSession();
 
-  const core = await createCore();
+  let core: Awaited<ReturnType<typeof createCore>>;
+  try {
+    if (!shouldUseMockCore(process.env, app.isPackaged) && !await offerProfileUpgrade(pickFolder)) {
+      app.quit();
+      return;
+    }
+    core = await createCore();
+  } catch (error) {
+    await reportStartupFailure(error);
+    app.quit();
+    return;
+  }
   const dispatch = createRouter(core.handlers);
 
   ipcMain.handle(WIRE_INVOKE, (event, channel: unknown, payload: unknown) => {

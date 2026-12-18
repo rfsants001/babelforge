@@ -11,6 +11,7 @@ export interface CheckpointRecord {
   attempts: number;
   usage: Usage | null;
   result?: Segment[];
+  identities?: Record<string, string>;
 }
 
 export interface CheckpointStore {
@@ -19,11 +20,12 @@ export interface CheckpointStore {
 }
 
 export interface CacheStore {
-  get(key: string): string | undefined;
-  set(key: string, value: string): void;
+  get(key: string, jobId?: string): string | undefined;
+  set(key: string, value: string, jobId?: string): void;
 }
 
 export interface UsageRecord extends Usage {
+  task?: 'translate' | 'correction' | 'fragment' | 'review' | 'glossary';
   jobId: string;
   provider: string;
   model: string;
@@ -32,10 +34,13 @@ export interface UsageRecord extends Usage {
 
 export interface UsageStore {
   add(record: UsageRecord): void;
+  reserve?(jobId: string, estimate: number, task?: UsageRecord['task']): string | null;
+  settle?(jobId: string, id: string, row?: UsageRecord | null): void;
+  summary?(project: string): { uncertain: number };
 }
 
 export interface TranslationStores {
-  /** Commits the batch response, usage and checkpoint together when backed by SQLite. */
+  /** Commits the batch response and checkpoint together when backed by SQLite. */
   transaction?(work: () => void): void;
   checkpoints: CheckpointStore;
   cache: CacheStore;

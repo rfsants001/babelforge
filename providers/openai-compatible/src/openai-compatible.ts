@@ -1,4 +1,5 @@
 import {
+  safeAiEndpoint,
   type GlossarySuggestRequest,
   type GlossarySuggestResponse,
   type HealthCheckResult,
@@ -61,11 +62,13 @@ export function isLocalBaseUrl(baseUrl: string): boolean {
 }
 
 function readUsage(body: unknown): Usage | undefined {
-  const u = (body as { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } } | null)?.usage;
+  const u = (body as { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; prompt_tokens_details?: { cached_tokens?: unknown } } } | null)?.usage;
   if (!u) return undefined;
   const { prompt_tokens: i, completion_tokens: o } = u;
   if (typeof i !== 'number' || typeof o !== 'number' || i < 0 || o < 0) return undefined;
-  return { inputTokens: Math.trunc(i), outputTokens: Math.trunc(o) };
+  const cached = u.prompt_tokens_details?.cached_tokens;
+  return { inputTokens: Math.trunc(i), outputTokens: Math.trunc(o),
+    ...(typeof cached === 'number' && Number.isSafeInteger(cached) && cached >= 0 && cached <= i ? { cachedInputTokens: cached } : {}) };
 }
 
 export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions): TranslationProvider {
@@ -88,6 +91,7 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
 
   /** fetch with timeout; maps network/timeout/abort/HTTP errors to BfError. */
   async function request(path: string, init: RequestInit, signal?: AbortSignal): Promise<Result<unknown>> {
+    if (!safeAiEndpoint(baseUrl)) return fail('VALIDATION_FAILED', 'Remote providers require HTTPS');
     const timeout = AbortSignal.timeout(options.timeoutMs);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let res: Response;

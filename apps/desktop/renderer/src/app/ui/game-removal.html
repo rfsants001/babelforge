@@ -19,7 +19,10 @@
         <legend>{{ i18n.t('remove.options') }}</legend>
         <label><input name="translation" type="radio" [checked]="!deleteProject()" (change)="deleteProject.set(false)" /> {{ i18n.t('remove.keepOption') }}</label>
         <label><input name="translation" type="radio" [checked]="deleteProject()" (change)="deleteProject.set(true)" /> {{ i18n.t('remove.deleteOption') }}</label>
-        @if (deleteProject()) { <p>{{ i18n.t('remove.confirm', { project: details.projectName ?? details.title }) }}</p> }
+        @if (deleteProject()) {
+          <p>{{ i18n.t('remove.storage') }}</p>
+          <label><input type="checkbox" [checked]="clearLegacy()" (change)="clearLegacy.set(!clearLegacy())" /> {{ i18n.t('remove.legacy') }}</label>
+          <p>{{ i18n.t('remove.confirm', { project: details.projectName ?? details.title }) }}</p> }
       </fieldset>
     }
   } @else if (!error()) {

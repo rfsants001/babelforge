@@ -77,6 +77,7 @@ export const PatchManifestSchema = z.object({
   translationLicense: SpdxSchema,
   generator: z.object({
     name: z.literal('babelforge'),
+    commit: z.string().regex(/^[0-9a-f]{40}$/).optional(),
     version: z.string(),
     adapterId: AdapterIdSchema,
     adapterVersion: z.string(),

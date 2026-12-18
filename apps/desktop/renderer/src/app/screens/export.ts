@@ -86,14 +86,23 @@ export const LICENSES = ['CC-BY-4.0', 'CC-BY-SA-4.0', 'CC-BY-NC-4.0', 'CC0-1.0',
           <bf-state kind="loading" title="export.building" />
         }
         @case ('error') {
-          @if (wb.installer().issues; as issues) {
+          @if (wb.installer().pending; as pending) {
+            <section class="panel danger">
+              <h2 role="alert">{{ i18n.t('export.incomplete', { ready: pending.ready, total: pending.total }) }}</h2>
+              <p>{{ i18n.t('export.next') }}</p>
+              @if (pending.firstPending) {
+                <a class="btn" routerLink="/editor" [queryParams]="{ focus: pending.firstPending }">{{ i18n.t('export.openPending') }}</a>
+              }
+              <a class="btn primary" routerLink="/projects">{{ i18n.t('export.continue') }}</a>
+            </section>
+          } @else if (wb.installer().issues; as issues) {
             <section class="panel danger" aria-labelledby="export-issues">
               <h2 id="export-issues" role="alert">{{ i18n.t('export.validationTitle') }}</h2>
               <p>{{ i18n.t('export.validationHelp') }}</p>
               <ul>
                 @for (issue of issues.slice(0, issueLimit()); track $index) {
                   <li>
-                    <a [routerLink]="['/editor']" [queryParams]="{ segment: issue.segmentId }">{{ issue.segmentId }}</a>
+                    <a [routerLink]="['/editor']" [queryParams]="{ segment: issue.segmentId, focus: issue.segmentId }">{{ issue.segmentId }}</a>
                     <p>{{ issue.message }}</p>
                   </li>
                 }

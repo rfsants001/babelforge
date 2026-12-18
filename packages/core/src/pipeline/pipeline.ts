@@ -1,3 +1,4 @@
+import { withProjectWrite } from './lease.js';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -6,7 +7,7 @@ import { PipelineFailure, toBfError } from './errors.js';
 import { DEFAULT_LANGUAGES, inspectGame, registerGame } from './inspect.js';
 import { formatJobState, toJobView, type JobStatus } from './job-state.js';
 import { layout, loadRequest, saveRequest, writeJson } from './project-files.js';
-import { collectArtifacts, STAGE_FALLBACK, STAGE_IMPL, type RunState } from './stages.js';
+import { previewTarget, collectArtifacts, STAGE_FALLBACK, STAGE_IMPL, type RunState } from './stages.js';
 import { acceptSuggestions, readSuggestions, saveGlossary, suggestGlossary } from './glossary.js';
 import { readGlossary } from './project-files.js';
 import { planTranslation, readTranslationSource } from './translation-plan.js';
@@ -35,6 +36,21 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   const jobs = deps.stores.jobs;
 
   async function execute(req: PipelineRequest, jobId: string, opts: RunOptions, resumed: boolean): Promise<Result<PipelineResult>> {
+    let result: Result<PipelineResult>;
+    try {
+      result = await withProjectWrite(req.projectDir, () => executeLocked(req, jobId, opts, resumed));
+    } catch (e) {
+      result = fail(toBfError(e, 'WORKSPACE_MISSING'));
+    }
+    // A listener may immediately start the next job. Release the lease before notifying it.
+    try {
+      opts.onEvent?.(result.ok ? { type: 'job.finished', jobId, ok: true }
+        : { type: 'job.finished', jobId, ok: false, error: result.error });
+    } catch { deps.logger.warn('job.finished listener failed', { jobId }); }
+    return result;
+  }
+
+  async function executeLocked(req: PipelineRequest, jobId: string, opts: RunOptions, resumed: boolean): Promise<Result<PipelineResult>> {
     const signal = opts.signal ?? NEVER;
     const projectDir = resolve(req.projectDir);
     const from = req.from ?? 'inspect';
@@ -75,11 +91,9 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       if (error) {
         const status: JobStatus = error.code === 'CANCELLED' ? 'cancelled' : 'failed';
         setState(status, current, latestProgress, error);
-        emit({ type: 'job.finished', jobId, ok: false, error });
         return fail(error);
       }
       setState('completed', current, 1);
-      emit({ type: 'job.finished', jobId, ok: true });
       return { ok: true, value: { jobId, projectDir, stages: done, artifacts: await collectArtifacts(projectDir), ...state.result } };
     };
 
@@ -136,6 +150,13 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   }
 
   return {
+    async previewTarget(projectDir, id, hash, signal) {
+      try {
+        const jobId = (deps.newId ?? newUlid)();
+        const target = await withProjectWrite(projectDir, () => previewTarget(deps, projectDir, id, hash, jobId, signal));
+        return { ok: true, value: target };
+      } catch (error) { return fail(toBfError(error, 'PROVIDER_UNAVAILABLE')); }
+    },
     async previewSegments(projectDir) {
       try {
         const { merged } = await readTranslationSource(deps, projectDir);
@@ -146,7 +167,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     },
     async plan(projectDir, scope, refresh) {
       try {
-        return { ok: true, value: await planTranslation(deps, projectDir, scope, refresh) };
+        const run = () => planTranslation(deps, projectDir, scope, refresh);
+        return { ok: true, value: await (refresh ? withProjectWrite(projectDir, run) : run()) };
       } catch (e) {
         return fail(toBfError(e, 'WORKSPACE_MISSING'));
       }
@@ -208,21 +230,21 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       },
       async suggest(projectDir, providerId, signal) {
         try {
-          return { ok: true, value: await suggestGlossary(deps, resolve(projectDir), providerId, signal ?? NEVER, now()) };
+          return { ok: true, value: await withProjectWrite(projectDir, () => suggestGlossary(deps, resolve(projectDir), providerId, signal ?? NEVER, now())) };
         } catch (e) {
           return fail(toBfError(e, 'PROVIDER_UNAVAILABLE'));
         }
       },
       async accept(projectDir, terms) {
         try {
-          return { ok: true, value: await acceptSuggestions(resolve(projectDir), terms) };
+          return { ok: true, value: await withProjectWrite(projectDir, () => acceptSuggestions(resolve(projectDir), terms)) };
         } catch (e) {
           return fail(toBfError(e, 'WORKSPACE_MISSING'));
         }
       },
       async save(projectDir, entries) {
         try {
-          return { ok: true, value: await saveGlossary(resolve(projectDir), entries) };
+          return { ok: true, value: await withProjectWrite(projectDir, () => saveGlossary(resolve(projectDir), entries)) };
         } catch (e) {
           return fail(toBfError(e, 'VALIDATION_FAILED'));
         }

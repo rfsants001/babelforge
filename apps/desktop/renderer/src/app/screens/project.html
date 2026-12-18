@@ -83,8 +83,8 @@
           @if (providerId()) {
             <p class="translator-name">{{ providerName() }}</p>
           }
-          <div role="status" id="provider-readiness" class="provider-status panel-copy" [class.provider-ready]="readiness() === 'ready'">
-            <p><strong>{{ i18n.t('provider.' + readiness() + '.title') }}</strong></p>
+          <div role="status" id="provider-readiness" class="provider-status panel-copy" [class.provider-ready]="readiness() === 'ready' && !cliUnchecked()">
+            <p><strong>{{ i18n.t(cliUnchecked() ? 'meter.installed' : 'provider.' + readiness() + '.title') }}</strong></p>
             <p>{{ i18n.t(providerHint(), { model: model() ?? '' }) }}</p>
             @if (readiness() === 'ready' && model(); as configuredModel) {
               <p>{{ i18n.t('provider.model', { model: configuredModel }) }}</p>
@@ -132,6 +132,8 @@
 
       </div>
       <div class="project-column">
+        <bf-project-usage [projectId]="p.id" [busy]="active()" />
+        @if (totalCount()) { <bf-quality-report [projectId]="p.id" [busy]="active()" /> }
         <section class="panel" aria-labelledby="h-counts">
           <h2 id="h-counts">{{ i18n.t('project.texts') }}</h2>
           <p class="dim">{{ i18n.t('coverage.hint') }} <a routerLink="/compatibility">{{ i18n.t('compat.title') }}</a></p>
@@ -142,6 +144,9 @@
           } @else {
             @if (totalCount() > 0) {
               <p class="project-total">{{ i18n.t('project.translatedTotal', { done: i18n.number(translatedCount()), total: i18n.number(totalCount()) }) }}</p>
+              @if (translatedCount() < totalCount()) {
+                <a class="btn" routerLink="/editor" [queryParams]="{ pending: 1 }">{{ i18n.t('editor.pending') }}</a>
+              }
               <details>
                 <summary>{{ i18n.t('project.segmentDetails') }}</summary>
                 <ul class="counters">

@@ -21,6 +21,7 @@ const validRequests: Record<string, unknown> = {
     gameId: 'steam:1', adapterId: 'fixture-json', name: 'n', sourceLang: 'en', targetLang: 'pt-BR', providerChain: ['ollama'],
   },
   'project.open': { projectId: 'p' },
+  'project.usage': { projectId: 'p' },
   'project.plan': { projectId: 'p' },
   'project.refresh': { projectId: 'p' },
   'project.export': { projectId: 'p', outputDir: '/out', format: 'backup' },

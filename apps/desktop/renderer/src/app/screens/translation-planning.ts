@@ -29,6 +29,7 @@ import { I18nService } from '../i18n.service';
           <input class="input" id="plan-sample" type="number" min="1" max="200" [disabled]="working() || busy()" [value]="sample() ?? ''" (input)="sample.set(value($event)); result.set(null)" />
         </div>
         <div class="field">
+          @if (budget() || sample() || category()) { <p class="dim">{{ i18n.t('usage.skipReview') }}</p> }
           <label for="plan-budget">{{ i18n.t("planning.budget") }}</label>
           <input class="input" id="plan-budget" type="number" min="1" max="100000000" [disabled]="working() || busy()" [value]="budget() ?? ''" (input)="budget.set(value($event)); result.set(null)" />
         </div>

@@ -15,7 +15,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node ../../scripts/stamp-core.mjs",
     "test": "vitest run"
   },
   "dependencies": {

@@ -9,6 +9,7 @@
     <RuntimeIdentifiers>linux-x64;win-x64</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="bf-unity-tests" />
     <None Update="licenses/*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="AssetsTools.NET" Version="[3.0.5]" />
     <PackageReference Include="Mono.Cecil" Version="[0.11.6]" />

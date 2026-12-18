@@ -1,5 +1,6 @@
 // Empacota main e preload em CJS single-file (preload com sandbox:true não pode importar módulos locais).
 import { build } from 'esbuild';
+import { buildInfo } from '../../../scripts/build-info.mjs';
 import { cp, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -27,7 +28,10 @@ await build({
   entryPoints: [`${root}src/main/main.ts`],
   outfile: `${root}dist/main/main.cjs`,
   external: ['electron', 'better-sqlite3'],
-  define: { 'import.meta.url': '__bfImportMetaUrl' },
+  define: {
+    'import.meta.url': '__bfImportMetaUrl',
+    __BF_BUILD__: JSON.stringify(buildInfo),
+  },
   banner: { js: "const __bfImportMetaUrl = require('node:url').pathToFileURL(__filename).href;" },
 });
 await build({ ...common, entryPoints: [`${root}src/preload/preload.ts`], outfile: `${root}dist/preload/preload.cjs` });

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { GlossaryEntrySchema, type GlossaryEntry, type Segment } from '@babelforge/contracts';
 import { extractProtectedTokens } from '@babelforge/workspace';
+import { meteredTask, preflightProvider } from './preflight.js';
+import { newUlid } from './ulid.js';
 import { failure } from './errors.js';
 import { layout, loadSegments, readGlossary, readJson, readManifest, writeJson } from './project-files.js';
 import type { PipelineDeps } from './types.js';
@@ -125,20 +127,31 @@ export async function suggestGlossary(
   if (segments.length === 0) throw failure('WORKSPACE_MISSING', 'nenhum segmento: rode extract antes', 'bf extract -p <projeto>');
   const candidates = extractCandidates(segments, await readGlossary(projectDir));
   const suggestions: GlossaryEntry[] = [];
-  for (let i = 0; i < candidates.length; i += SUGGEST_BATCH) {
-    if (signal.aborted) throw failure('CANCELLED', 'sugestão cancelada');
-    const res = await provider.suggestGlossary(
-      {
-        batchId: `glossary-${i / SUGGEST_BATCH}`,
-        sourceLang: manifest.languages.source,
-        targetLang: manifest.languages.target,
-        candidates: candidates.slice(i, i + SUGGEST_BATCH).map(({ term, examples }) => ({ term, examples })),
-        ...(manifest.translation.styleGuide ? { styleGuide: manifest.translation.styleGuide } : {}),
-      },
-      signal,
-    );
-    if (!res.ok) throw failure(res.error.code, res.error.message, res.error.hint);
-    suggestions.push(...res.value.items);
+  if (candidates.length) {
+    await preflightProvider({ deps, projectDir }, segments);
+    const jobId = (deps.newId ?? newUlid)();
+    const jobs = deps.stores.jobs;
+    jobs.create({ id: jobId, projectId: projectDir, kind: 'glossary', state: 'running', startedAt: now });
+    try {
+      for (let i = 0; i < candidates.length; i += SUGGEST_BATCH) {
+        if (signal.aborted) throw failure('CANCELLED', 'sugestão cancelada');
+        const request = {
+          batchId: `glossary-${i / SUGGEST_BATCH}`,
+          sourceLang: manifest.languages.source,
+          targetLang: manifest.languages.target,
+          candidates: candidates.slice(i, i + SUGGEST_BATCH).map(({ term, examples }) => ({ term, examples })),
+          ...(manifest.translation.styleGuide ? { styleGuide: manifest.translation.styleGuide } : {}),
+        };
+        const res = await meteredTask(deps, jobId, 'glossary', provider,
+          Math.ceil(JSON.stringify(request).length / 3) + request.candidates.length * 50, () => provider.suggestGlossary!(request, signal));
+        if (!res.ok) throw failure(res.error.code, res.error.message, res.error.hint);
+        suggestions.push(...res.value.items);
+      }
+      jobs.updateState(jobId, 'completed', { progress: 1, finishedAt: (deps.now?.() ?? new Date()).toISOString() });
+    } catch (error) {
+      jobs.updateState(jobId, 'failed', { finishedAt: (deps.now?.() ?? new Date()).toISOString() });
+      throw error;
+    }
   }
   await writeJson(suggestionsFile(projectDir), { provider: providerId, at: now, items: suggestions } satisfies SuggestionsFile);
   return { candidates: candidates.length, suggestions };

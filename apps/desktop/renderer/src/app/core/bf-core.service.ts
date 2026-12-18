@@ -64,8 +64,10 @@ export class BfCoreService extends CoreService {
     return found;
   }
 
-  async scan() {
-    return (await this.call('library.scan', {})).games;
+  async scan(recover = false, onRecovery?: (info: { recovered: number; unresolved: number | null }) => void) {
+    const response = await this.call('library.scan', recover ? { recover } : {});
+    if (response.recovery) onRecovery?.(response.recovery);
+    return response.games;
   }
   addFolder(path: string) {
     return this.call('library.addManual', { path });
@@ -73,8 +75,8 @@ export class BfCoreService extends CoreService {
   removeGamePreview(gameId: string) {
     return this.call('library.removePreview', { gameId });
   }
-  removeGame(gameId: string, deleteProject = false) {
-    return this.call('library.remove', { gameId, deleteProject });
+  removeGame(gameId: string, deleteProject = false, clearLegacyCache = false) {
+    return this.call('library.remove', { gameId, deleteProject, ...(clearLegacyCache ? { clearLegacyCache } : {}) });
   }
   restoreGame(gameId: string) {
     return this.call('library.restore', { gameId });
@@ -98,8 +100,8 @@ export class BfCoreService extends CoreService {
   async importProject(projectId: string, document: Parameters<CoreService['importProject']>[1], apply: boolean) {
     return this.call('project.import', { projectId, document, apply });
   }
-  async suggestSegment(projectId: string, segmentId: string) {
-    return this.call('segments.suggest', { projectId, segmentId });
+  async suggestSegment(projectId: string, segmentId: string, aiPreview?: string) {
+    return this.call('segments.suggest', { projectId, segmentId, ...(aiPreview ? { aiPreview } : {}) });
   }
   async planProject(projectId: string, scope?: Parameters<CoreService['planProject']>[1]) {
     return this.call('project.plan', { projectId, ...(scope ? { scope } : {}) });
@@ -149,8 +151,14 @@ export class BfCoreService extends CoreService {
   async saveGlossary(projectId: string, entries: GlossaryEntry[]) {
     return (await this.call('glossary.save', { projectId, entries })).glossary;
   }
-  providerStatus(providerId: string) {
-    return this.call('provider.status', { providerId });
+  override projectUsage(projectId: string, limit?: number | null, acknowledge?: boolean) {
+    return this.call('project.usage', { projectId, limit, acknowledge });
+  }
+  providerStatus(providerId: string, probe = false) {
+    return this.call('provider.status', { providerId, ...(probe ? { probe: true } : {}) });
+  }
+  override preflight(projectId: string) {
+    return this.call('validation.list', { projectId });
   }
   async validate(projectId: string) {
     return (await this.call('validation.list', { projectId })).issues;
@@ -179,9 +187,10 @@ export class BfCoreService extends CoreService {
       offset: query.offset ?? 0,
       limit: query.limit ?? 100,
       ...(query.status !== undefined ? { status: query.status } : {}),
-      ...(query.search !== undefined ? { search: query.search } : {}),
+      search: query.search, blockingOnly: query.blockingOnly, category: query.category,
+      file: query.file, exact: query.exact, review: query.review,
     });
-    return { total: r.total, offset: r.offset, counts: r.counts, segments: r.segments.map(toEditor) };
+    return { total: r.total, offset: r.offset, counts: r.counts, ...(r.files ? { files: r.files } : {}), segments: r.segments.map(toEditor) };
   }
 
   async listSegments(projectId: string): Promise<EditorSegment[]> {
@@ -193,8 +202,9 @@ export class BfCoreService extends CoreService {
     }
   }
 
-  async updateSegment(projectId: string, segmentId: string, target: string) {
-    const r = await this.call('segments.update', { projectId, segmentId, target });
+  async updateSegment(projectId: string, segmentId: string, target: string, previous?: EditorSegment) {
+    const r = await this.call('segments.update', { projectId, segmentId, target,
+      ...(previous ? { expectedTarget: previous.target, expectedSourceHash: previous.sourceHash } : {}) });
     return { segment: toEditor(r.segment), issues: r.issues };
   }
 

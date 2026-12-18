@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildSegment } from '@babelforge/adapter-kit';
+import { buildSegment, runAdapterConformance } from '@babelforge/adapter-kit';
 import type { AdapterContext } from '@babelforge/contracts';
 import { describe, expect, it } from 'vitest';
 import adapter from '../src/index.js';
@@ -30,6 +30,8 @@ describe('RPG Maker readable data', () => {
         ] }] }] },
       };
       for (const [file, value] of Object.entries(data)) await writeFile(join(root, 'data', file), JSON.stringify(value));
+      expect(await runAdapterConformance(adapter, { fixtureDir: installDir, workDir: join(scratch, 'conformance') }))
+        .toEqual({ level: 'L2', failures: [] });
       const context = {
         game: { id: 'manual:rpg', title: 'RPG fixture', installDir, store: 'manual', executables: [], detectedAt: new Date().toISOString() },
         project: { id: '01JZ0000000000000000000000', languages: { source: 'ja', target: 'pt-BR' } },

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  storageError,
   TranslationResponseSchema,
   type BfError,
   type Segment,
@@ -106,18 +107,42 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
   const { jobId, stores, signal, onEvent } = opts;
   const original = opts.provider;
   let remaining = opts.tokenBudget;
-  const provider: TranslationProvider = remaining === undefined ? original : {
+  const provider: TranslationProvider = {
     ...original,
     async translate(request, abort) {
       const estimate = Math.max(1, Math.ceil(original.estimateTokens?.(request) ?? JSON.stringify(request).length / 4))
         + request.segments.reduce((n, segment) => n + Math.ceil(segment.source.length / 3) + 16, 0);
-      if (remaining === undefined || estimate > remaining) {
+      if (remaining !== undefined && estimate > remaining) {
         return { ok: false, error: { code: 'BUDGET_EXCEEDED', message: 'orçamento insuficiente para o próximo lote' } };
       }
-      remaining -= estimate;
+      const task = request.segments.some(s => s.correction) ? 'correction' as const
+        : /#fragment:\d+$/.test(request.batchId) ? 'fragment' as const : 'translate' as const;
+      const reservation = stores.usage.reserve?.(jobId, estimate, task);
+      if (reservation === null) return { ok: false, error: { code: 'BUDGET_EXCEEDED', message: 'Project budget exhausted' } };
+      if (remaining !== undefined) remaining -= estimate;
       const result = await original.translate(request, abort);
+      if (!result.ok && reservation && original.info.kind !== 'mock') {
+        if (result.error.code === 'PROVIDER_TIMEOUT' || result.error.code === 'PROVIDER_UNAVAILABLE') {
+          // No receipt. Keep this reservation pending and do not split or silently retry a paid request.
+          return { ok: false, error: { code: 'USAGE_UNCERTAIN', message: 'No provider receipt. Confirm before retrying.' } };
+        }
+        if (result.error.code === 'CANCELLED') return result;
+        if (['PROVIDER_LOGIN_REQUIRED', 'PROVIDER_MODEL_MISSING', 'PROVIDER_RATE_LIMIT', 'TEMP_WORKSPACE_UNAVAILABLE'].includes(result.error.code)) {
+          stores.usage.settle?.(jobId, reservation, null);
+          return result;
+        }
+      }
       if (result.ok && result.value.usage) {
-        remaining += estimate - result.value.usage.inputTokens - result.value.usage.outputTokens;
+        const usage = result.value.usage;
+        if (remaining !== undefined) remaining += estimate - usage.inputTokens - usage.outputTokens;
+        const row = { jobId, task, provider: original.info.id, model: result.value.model, at: now(), ...usage };
+        if (reservation && stores.usage.settle) stores.usage.settle(jobId, reservation, row);
+        else stores.usage.add(row);
+        stats.usage = addUsage(stats.usage, usage)!;
+        onEvent?.({ type: 'provider.usage', jobId, usage });
+      } else if (reservation) {
+        // When the provider omits counts, keep the estimate out of measured totals.
+        stores.usage.settle?.(jobId, reservation, !result.ok && result.error.code === 'PROVIDER_RATE_LIMIT' ? null : undefined);
       }
       return result;
     },
@@ -127,13 +152,27 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
   const records = stores.checkpoints.listByJob(jobId);
   const done = new Map(records.filter((c) => c.state === 'done').map((c) => [c.batchId, c]));
   const attempts = new Map(records.map((c) => [c.batchId, c.attempts]));
-  const restored = new Map(records.flatMap((record) => (record.result ?? []).map((segment) => [segment.id, segment] as const)));
+  const identity = (segment: Segment): string => createHash('sha256')
+    .update(JSON.stringify([promptVersion, segment.tokenProfile, buildRequest('', [segment], opts)]))
+    .digest('hex');
+  const restored = new Map<string, { saved: Segment; identity: string | undefined }>();
+  for (const record of done.values()) {
+    for (const saved of record.result ?? []) {
+      if ((saved.status === 'translated' || saved.status === 'reviewed') && saved.target.trim()
+        && !saved.issues?.some(issue => issue.severity === 'error')) {
+        restored.set(saved.id, { saved, identity: record.identities?.[saved.id] });
+      }
+    }
+  }
   const translatedById = new Map<string, Segment>();
   const originalSegments = opts.segments.map((segment) => {
-    const saved = restored.get(segment.id);
-    if (saved?.sourceHash === segment.sourceHash
-      && (segment.status === 'untranslated' || segment.status === 'stale' || segment.status === 'blocked')) {
-      const recovered = { ...saved, context: segment.context };
+    const prior = restored.get(segment.id);
+    if (prior && prior.saved.sourceHash === segment.sourceHash && prior.saved.source === segment.source
+      && (segment.status === 'untranslated' || segment.status === 'stale' || segment.status === 'blocked')
+      && (prior.identity ? prior.identity === identity(segment) :
+        segment.status === 'untranslated' && JSON.stringify(prior.saved.context) === JSON.stringify(segment.context))) {
+      // A legacy result has no language/style proof. Preserve it for review, never auto-send or silently release it.
+      const recovered: Segment = { ...prior.saved, context: segment.context, ...(!prior.identity ? { status: 'draft' as const } : {}) };
       translatedById.set(segment.id, recovered);
       return recovered;
     }
@@ -161,10 +200,6 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
     onEvent?.({ type: 'job.progress', jobId, done: finished, total: batches.length, fraction: batches.length ? finished / batches.length : 1 });
     onEvent?.({ type: 'translation.progress', jobId, ready, total, deferred: stats.deferredSegments });
   };
-  const recordUsage = (model: string, usage: Usage): void => {
-    stores.usage.add({ jobId, provider: provider.info.id, model, at: now(), ...usage });
-    stats.usage = addUsage(stats.usage, usage)!;
-  };
 
   const fragmentLimit = opts.maxBatchChars ? Math.floor(opts.maxBatchChars / 2) : undefined;
   async function translateFragments(batch: PlannedBatch, segment: Segment, limit: number): Promise<Result<CachedBatch>> {
@@ -182,15 +217,12 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
       const request = buildRequest(batchId, [fragment], opts);
       const work = { batchId, index: batch.index, segments: [fragment], request };
       const key = cacheKey(provider, promptVersion, request);
-      let reply = readCache(stores.cache.get(key), work);
+      let reply = readCache(stores.cache.get(key, jobId), work);
       let piece = reply && normalizeFragmentTarget(fragment, reply.items[0]!.target);
       if (!reply || piece === undefined) {
         const result = await translateBatch(provider, work, opts, signal);
         if (!result.ok) return result;
-        if (result.value.usage) {
-          recordUsage(result.value.model, result.value.usage);
-          onEvent?.({ type: 'provider.usage', jobId, usage: result.value.usage });
-        }
+
         let items = result.value.items.map((item) => ({
           ...item,
           target: normalizeFragmentTarget(fragment, item.target) ?? item.target,
@@ -199,10 +231,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
           const fixed = await correctBatch(provider, batchId, [fragment], items, opts,
             { ...opts.validation, maxRetries: Math.min(1, opts.validation.maxRetries ?? 1) }, signal);
           if (!fixed.ok) return fixed;
-          if (fixed.value.usage) {
-            recordUsage(result.value.model, fixed.value.usage);
-            onEvent?.({ type: 'provider.usage', jobId, usage: fixed.value.usage });
-          }
+
           if (fixed.value.blockedIds.size) {
             return { ok: false, error: { code: 'PROVIDER_BAD_RESPONSE', message: 'validação falhou em trecho longo' } };
           }
@@ -214,7 +243,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
           return { ok: false, error: { code: 'PROVIDER_BAD_RESPONSE', message: 'marcadores inválidos em trecho longo' } };
         }
         reply = { items: [{ id: fragment.id, target: piece }], model: result.value.model };
-        stores.cache.set(key, JSON.stringify(reply));
+        stores.cache.set(key, JSON.stringify(reply), jobId);
       }
       model = reply.model;
       target.push(part.before, piece, part.after);
@@ -236,7 +265,7 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
       batch = { ...batch, batchId, segments, request: buildRequest(batchId, segments, opts) };
     }
     const key = cacheKey(provider, promptVersion, batch.request);
-    const cached = readCache(stores.cache.get(key), batch);
+    const cached = readCache(stores.cache.get(key, jobId), batch);
     const checkpoint = done.get(batch.batchId);
 
     let items: CachedBatch['items'];
@@ -318,10 +347,10 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
     });
     const commit = (): void => {
       if (source === 'provider') {
-        if (blockedIds.size === 0) stores.cache.set(key, JSON.stringify({ items, model }));
-        if (usage) recordUsage(model, usage);
+        if (blockedIds.size === 0) stores.cache.set(key, JSON.stringify({ items, model }), jobId);
       }
-      stores.checkpoints.upsert({ jobId, batchId: batch.batchId, state: 'done', attempts: tries, usage: usage ?? checkpoint?.usage ?? null, result: applied });
+      stores.checkpoints.upsert({ jobId, batchId: batch.batchId, state: 'done', attempts: tries, usage: usage ?? checkpoint?.usage ?? null, result: applied,
+        identities: Object.fromEntries(originals.map(s => [s.id, identity(s)])) });
     };
     if (stores.transaction) stores.transaction(commit);
     else commit();
@@ -390,8 +419,8 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
       let error: BfError | undefined;
       try {
         error = await runAdaptive(batch, { attempts: 0, timeouts: 0 });
-      } catch {
-        error = { code: 'PROVIDER_UNAVAILABLE', message: 'falha inesperada ao processar lote da tradução' };
+      } catch (cause) {
+        error = storageError(cause) ?? { code: 'PROVIDER_UNAVAILABLE', message: 'falha inesperada ao processar lote da tradução' };
       }
       if (error) {
         stop(error);
@@ -409,8 +438,8 @@ export async function runTranslationJob(opts: RunTranslationJobOptions): Promise
         try {
           await opts.persistProgress(outcome('completed').segments);
           saved = checkpoint;
-        } catch {
-          stop({ code: 'WORKSPACE_MISSING', message: 'não foi possível salvar o progresso da tradução' });
+        } catch (cause) {
+          stop(storageError(cause) ?? { code: 'WORKSPACE_MISSING', message: 'não foi possível salvar o progresso da tradução' });
         } finally {
           saving = false;
         }

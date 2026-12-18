@@ -23,12 +23,14 @@ export class GameRemoval {
   protected readonly info = signal<GameRemovalInfo | null>(null);
   protected readonly error = signal<ErrorKey | null>(null);
   protected readonly busy = signal(false);
+  protected readonly clearLegacy = signal(false);
   protected readonly deleteProject = signal(false);
 
   protected async open(): Promise<void> {
     this.info.set(null);
     this.error.set(null);
     this.deleteProject.set(false);
+    this.clearLegacy.set(false);
     this.dialog().nativeElement.showModal();
     this.cancel().nativeElement.focus();
     try {
@@ -51,7 +53,7 @@ export class GameRemoval {
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.wb.removeGame(details.gameId, details.title, details.hasProject && this.deleteProject());
+      await this.wb.removeGame(details.gameId, details.title, details.hasProject && this.deleteProject(), this.deleteProject() && this.clearLegacy());
       if (selected) await this.router.navigate(['/library']);
     } catch (error) {
       this.error.set(error instanceof BfFailure ? error.error.code : 'UNKNOWN');

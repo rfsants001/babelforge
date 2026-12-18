@@ -2,23 +2,21 @@ import { Type } from '@angular/core';
 import { Routes } from '@angular/router';
 import { Placeholder } from './placeholder';
 import { SCREENS, type ScreenId } from './screens';
-import { Export } from './screens/export';
 import { Library } from './screens/library';
 import { Logs } from './screens/logs';
-import { Providers } from './screens/providers';
-import { Project } from './screens/project';
 
 /** Telas do MVP (T-035a). As demais seguem como placeholder. */
 export const IMPLEMENTED: Partial<Record<ScreenId, Type<unknown>>> = {
   library: Library,
-  projects: Project,
-  progress: Project,
-  export: Export,
   logs: Logs,
-  providers: Providers,
 };
 
+const loadProject = () => import('./screens/project').then(({ Project }) => Project);
 const LAZY: Partial<Record<ScreenId, NonNullable<Routes[number]['loadComponent']>>> = {
+  projects: loadProject,
+  progress: loadProject,
+  export: () => import('./screens/export').then(({ Export }) => Export),
+  providers: () => import('./screens/providers').then(({ Providers }) => Providers),
   compatibility: () => import('./screens/compatibility').then(({ Compatibility }) => Compatibility),
   editor: () => import('./screens/editor').then(({ Editor }) => Editor),
   glossary: () => import('./screens/glossary').then(({ Glossary }) => Glossary),

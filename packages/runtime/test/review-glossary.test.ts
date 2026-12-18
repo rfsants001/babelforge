@@ -96,6 +96,9 @@ describe('glossary (T-052)', () => {
     const { dir, runtime, pipeline } = setup('glossary');
     try {
       expect((await pipeline.run({ projectDir: dir, gamePath: GAME, provider: 'mock', to: 'extract' })).ok).toBe(true);
+      runtime.meter!.setLimit(dir, 1);
+      expect(await pipeline.glossary.suggest(dir, 'mock')).toMatchObject({ ok: false, error: { code: 'BUDGET_EXCEEDED' } });
+      runtime.meter!.setLimit(dir, null);
       const s = await pipeline.glossary.suggest(dir, 'mock');
       expect(s.ok).toBe(true);
       if (!s.ok) return;

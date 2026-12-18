@@ -25,9 +25,9 @@ const manifest: AdapterManifest = {
   patchStrategies: ['binary-diff'], sidecar: { id: 'bf-unity', minVersion: '0.1.0' }, license: 'MIT',
 };
 
-function call(bin: string, req: Request, signal: AbortSignal): Promise<z.infer<typeof Response>> {
+function call(bin: string, args: readonly string[], req: Request, signal: AbortSignal): Promise<z.infer<typeof Response>> {
   return new Promise((resolveCall, reject) => {
-    const child = execFile(bin, [], { encoding: 'utf8', timeout: 180_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true, signal }, (error, stdout, stderr) => {
+    const child = execFile(bin, args, { encoding: 'utf8', timeout: 180_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true, signal }, (error, stdout, stderr) => {
       if (error) {
         const message = stderr.trim().slice(0, 300) || 'Could not run the bf-unity sidecar.';
         const code = signal.aborted ? 'CANCELLED' : 'SIDECAR_FAILED';
@@ -67,11 +67,16 @@ async function originalUnityFiles(ctx: AdapterContext): Promise<SourceRequest> {
   return { root, originals };
 }
 
-export function createUnityAdapter(bin: string): Adapter {
-  const extract = (input: SourceRequest, ctx: AdapterContext) => call(bin, { method: 'extract', ...input }, ctx.signal);
+export function createUnityAdapter(bin: string, args: readonly string[] = []): Adapter {
+  const extract = (input: SourceRequest, ctx: AdapterContext) => call(bin, args, { method: 'extract', ...input }, ctx.signal);
   return {
     manifest,
-    async detect() { return 1; },
+    async detect({ game }) {
+      const files = await readdir(game.installDir, { withFileTypes: true });
+      const data = files.some((file) => file.isDirectory() && /_Data$/i.test(file.name));
+      const player = files.some((file) => file.isFile() && /^(UnityPlayer|GameAssembly)\.dll$/i.test(file.name));
+      return data && player ? 1 : data ? 0.6 : 0;
+    },
     async inspect(ctx) {
       const root = ctx.game.installDir;
       const files = await readdir(root);
@@ -119,7 +124,7 @@ export function createUnityAdapter(bin: string): Adapter {
       const output = join(await checkedWorkDir(input.root, ctx.workDir), 'applied');
       await rm(output, { recursive: true, force: true });
       await mkdir(output, { recursive: true });
-      const { files } = await call(bin, { method: 'apply', ...input, output, changes }, ctx.signal);
+      const { files } = await call(bin, args, { method: 'apply', ...input, output, changes }, ctx.signal);
       return { appliedFiles: files, appliedSegments: changes.length, skippedSegments: segments.length - changes.length };
     },
     async build(ctx) {

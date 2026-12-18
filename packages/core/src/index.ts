@@ -24,3 +24,6 @@ export { toBfError } from './pipeline/errors.js';
 
 export { segmentCategory, similarApproved } from './pipeline/translation-plan.js';
 export { saveSegments as saveWorkspaceSegments } from './pipeline/project-files.js';
+export { withProjectWrite } from './pipeline/lease.js';
+export { ensureCapacity } from './pipeline/space.js';
+export { qualityGroups, readiness } from './pipeline/readiness.js';

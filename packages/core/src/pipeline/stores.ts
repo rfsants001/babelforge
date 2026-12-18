@@ -1,8 +1,8 @@
 import {
-  createCacheRepo,
+  ownedCache,
   createCheckpointsRepo,
   createJobsRepo,
-  createUsageRepo,
+  projectMeter,
   type Db,
 } from '@babelforge/storage';
 import type { CacheStore, CheckpointRecord, CheckpointStore, TranslationStores, UsageRecord } from '@babelforge/translation-engine';
@@ -35,7 +35,7 @@ export interface PipelineStores {
 /** SQLite-backed stores (production). */
 export function createSqliteStores(db: Db): PipelineStores {
   const jobs = createJobsRepo(db);
-  const cache = createCacheRepo(db);
+  const cache = ownedCache(db);
   const all = db.prepare('SELECT id FROM jobs ORDER BY started_at DESC, rowid DESC');
   const byProject = db.prepare('SELECT id FROM jobs WHERE project_id = ? ORDER BY started_at DESC, rowid DESC');
   return {
@@ -51,8 +51,8 @@ export function createSqliteStores(db: Db): PipelineStores {
     translation: {
       transaction: (work) => db.transaction(work)(),
       checkpoints: createCheckpointsRepo(db),
-      cache: { get: (k) => cache.get(k), set: (k, v) => cache.set(k, v) },
-      usage: createUsageRepo(db),
+      cache,
+      usage: projectMeter(db),
     },
   };
 }

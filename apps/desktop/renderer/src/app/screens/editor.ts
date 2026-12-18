@@ -1,7 +1,7 @@
-import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, untracked, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { SegmentCategory, SegmentStatus } from '@babelforge/contracts';
-import { CoreService, type EditorSegment } from '../core/core.service';
+import { BfFailure, CoreService, type EditorSegment } from '../core/core.service';
 import { checkTarget, splitTokens } from '../core/segments';
 import { STATUSES, Workbench } from '../core/workbench.service';
 import { I18nService } from '../i18n.service';
@@ -43,15 +43,17 @@ const PAGE_SIZE = 20;
     <header class="page-head">
       <div>
         <h1 tabindex="-1">{{ i18n.t('editor.title') }}</h1>
-        <p class="sub">{{ i18n.t('editor.count') }}: {{ rows().length }} / {{ wb.segments().length }}</p>
+        <p class="sub">{{ i18n.t('editor.count') }}: {{ resultCount() }} / {{ wb.totalSegments() }}</p>
       </div>
-      @if (wb.project().data && wb.segments().length > 0) {
+      @if (wb.project().data && wb.totalSegments() > 0) {
         <div class="actions filters">
           <label>
             <span class="sr-only">{{ i18n.t('editor.filterStatus') }}</span>
             <select class="input" [value]="status()" (change)="filterStatus($any($event.target).value)" [attr.aria-label]="i18n.t('editor.filterStatus')">
               <option value="all">{{ i18n.t('editor.allStatuses') }}</option>
               <option value="needs-review">{{ i18n.t('editor.needsReview') }}</option>
+              <option value="pending">{{ i18n.t('editor.pending') }}</option>
+              <option value="possible-copy">{{ i18n.t('editor.possibleCopy') }}</option>
               <option value="ai-review">{{ i18n.t('review.flagged') }}</option>
               @for (s of statuses; track s) {
                 <option [value]="s">{{ i18n.t('status.' + s) }}</option>
@@ -66,7 +68,7 @@ const PAGE_SIZE = 20;
           <button type="button" class="btn" (click)="nextBlocker()" [disabled]="!blockers().length">{{ i18n.t('editor.nextBlocker') }}</button>
           <label>
             <span class="sr-only">{{ i18n.t('editor.search') }}</span>
-            <input #searchInput type="search" class="input" [value]="query()" (input)="filterQuery($any($event.target).value)" [placeholder]="i18n.t('editor.search')" [attr.aria-label]="i18n.t('editor.search')" />
+            <input #searchInput type="search" maxlength="200" class="input" [value]="query()" (input)="filterQuery($any($event.target).value)" [placeholder]="i18n.t('editor.search')" [attr.aria-label]="i18n.t('editor.search')" />
           </label>
         </div>
       }
@@ -110,7 +112,7 @@ const PAGE_SIZE = 20;
       <bf-state kind="loading" title="editor.loading" />
     } @else if (wb.segmentsPhase().phase === 'error') {
       <bf-state kind="error" [code]="wb.segmentsPhase().error" />
-    } @else if (wb.segments().length === 0) {
+    } @else if (wb.totalSegments() === 0) {
       <bf-state kind="empty" title="editor.noSegments" />
     } @else {
       <div class="cta-row editor-review-tools">
@@ -142,7 +144,7 @@ const PAGE_SIZE = 20;
             </button>
           </nav>
         }
-        <div class="seg-grid" role="table" [attr.aria-rowcount]="rows().length + 1" [attr.aria-label]="i18n.t('editor.title')">
+        <div class="seg-grid" role="table" [attr.aria-rowcount]="resultCount() + 1" [attr.aria-label]="i18n.t('editor.title')">
           <div class="seg-row seg-head" role="row" aria-rowindex="1">
             <span role="columnheader">{{ i18n.t('editor.source') }}</span>
             <span role="columnheader">{{ i18n.t('editor.target') }}</span>
@@ -174,6 +176,23 @@ const PAGE_SIZE = 20;
                 @if (canReview(s)) {
                   <button type="button" class="btn review-target" [disabled]="reviewIsBusy()"
                           (click)="approve(s, $any($event.currentTarget))">{{ i18n.t('editor.approve') }}</button>
+                }
+                @if (s.sourceHash && s.status !== 'orphaned') {
+                  <details>
+                    <summary>{{ i18n.t('editor.newAlternative') }}</summary>
+                    <p>{{ i18n.t('editor.alternativeHint', { provider: wb.project().data?.translation?.providerChain?.[0] ?? '' }) }}</p>
+                    <button type="button" class="btn" [disabled]="reviewIsBusy() || !!asking()" (click)="askAi(s)">{{ i18n.t('editor.request') }}</button>
+                    @if (asking() === s.id) { <p role="status">{{ i18n.t('state.loading') }}</p> }
+                    @if (alternative(); as option) {
+                      @if (option.id === s.id && option.hash === s.sourceHash && option.previous === s.target) {
+                        @if (option.error) { <p role="alert">{{ i18n.t('error.' + option.error) }}</p> }
+                        @if (option.target; as target) {
+                          <p class="segment-text" role="status">{{ target }}</p>
+                          <button #choose type="button" class="btn" [disabled]="reviewIsBusy()" (click)="applyReview(s.id, target, choose)">{{ i18n.t('review.apply') }}</button>
+                        }
+                      }
+                    }
+                  </details>
                 }
                 @if (s.previousSource; as previous) {
                   <details><summary>{{ i18n.t('editor.previousSource') }}</summary><p class="segment-text">{{ previous }}</p></details>
@@ -247,25 +266,27 @@ const PAGE_SIZE = 20;
 export class Editor {
   private readonly core = inject(CoreService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly route = inject(ActivatedRoute);
   protected readonly categories = ['menu', 'dialogue', 'description', 'other'] as const;
-  protected readonly category = signal<SegmentCategory | ''>('');
+  protected readonly category = signal<SegmentCategory | ''>(this.categories.find(c => c === this.route.snapshot.queryParamMap.get('category')) ?? '');
   protected readonly blocking = signal(false);
   protected readonly memory = signal<{ id: string; target?: string | undefined } | null>(null);
   private activeBlocker = '';
   private activeReview = '';
-  protected readonly file = signal('');
-  protected readonly files = computed(() => [...new Set(this.wb.segments().map((segment) => segment.file))].sort());
+  protected readonly file = signal(this.route.snapshot.queryParamMap.get('file') ?? '');
+  protected readonly files = computed(() => this.wb.window()?.files ?? [...new Set(this.wb.segments().map((segment) => segment.file))].sort());
   protected readonly blockers = computed(() => this.wb.segments().filter((segment) => this.isBlocking(segment)));
   protected readonly wb = inject(Workbench);
   protected readonly i18n = inject(I18nService);
   protected readonly statuses = STATUSES;
   protected readonly pageSize = PAGE_SIZE;
   private readonly pageIndex = signal(0);
-  protected readonly status = signal<SegmentStatus | 'all' | 'ai-review' | 'needs-review'>('all');
-  private readonly route = inject(ActivatedRoute);
+  protected readonly status = signal<SegmentStatus | 'all' | 'ai-review' | 'needs-review' | 'possible-copy' | 'pending'>(
+    this.route.snapshot.queryParamMap.get('pending') ? 'pending' :
+      this.route.snapshot.queryParamMap.get('copies') ? 'possible-copy' : 'all');
   private readonly router = inject(Router);
   protected readonly exact = signal(this.route.snapshot.queryParamMap.get('focus') ?? '');
-  protected readonly query = signal(this.route.snapshot.queryParamMap.get('search') ?? this.route.snapshot.queryParamMap.get('segment') ?? '');
+  protected readonly query = signal((this.route.snapshot.queryParamMap.get('search') ?? this.route.snapshot.queryParamMap.get('segment') ?? '').slice(0, 200));
   protected readonly reporting = signal<string | null>(null);
   protected readonly issue = computed(() => {
     const item = this.wb.reportedIssue();
@@ -287,6 +308,8 @@ export class Editor {
       if (file && segment.file !== file) return false;
       if (category && (segment.category ?? 'other') !== category) return false;
       if (blocking && !this.isBlocking(segment)) return false;
+      if (st === 'possible-copy') return segment.status !== 'reviewed' && !!segment.issues?.some(i => i.rule === 'untranslated-copy');
+      if (st === 'pending') return segment.status !== 'orphaned' && (!segment.target.trim() || this.isBlocking(segment) || !['translated', 'reviewed'].includes(segment.status));
       if (st === 'needs-review' && !this.canReview(segment)) return false;
       if (st === 'ai-review' && !this.visibleReview(segment)) return false;
       if (st !== 'all' && st !== 'needs-review' && st !== 'ai-review' && segment.status !== st) return false;
@@ -298,11 +321,31 @@ export class Editor {
   protected readonly reviewIsBusy = computed(() => this.wb.savingSegment() || this.wb.job()?.state === 'running'
     || this.wb.jobAction() || this.editing() !== null);
 
-  protected readonly pageCount = computed(() => Math.ceil(this.rows().length / PAGE_SIZE));
+  protected readonly resultCount = computed(() => this.wb.window()?.total ?? this.rows().length);
+  protected readonly pageCount = computed(() => Math.ceil(this.resultCount() / PAGE_SIZE));
   protected readonly page = computed(() => Math.min(this.pageIndex(), Math.max(0, this.pageCount() - 1)));
-  protected readonly visibleRows = computed(() => this.rows().slice(this.page() * PAGE_SIZE, (this.page() + 1) * PAGE_SIZE));
+  protected readonly visibleRows = computed(() => this.wb.remote() ? this.rows().slice(0, PAGE_SIZE)
+    : this.rows().slice(this.page() * PAGE_SIZE, (this.page() + 1) * PAGE_SIZE));
 
   constructor() {
+    effect((cleanup) => {
+      const window = this.wb.window();
+      if (!window) return;
+      const status = this.status();
+      const offset = this.page() * PAGE_SIZE;
+      const search = this.query().trim();
+      const file = this.file(), category = this.category(), exact = this.exact();
+      const query = { offset, limit: PAGE_SIZE,
+        ...(file ? { file } : {}), ...(category ? { category } : {}),
+        ...(exact ? { exact } : {}), ...(search ? { search } : {}), ...(this.blocking() ? { blockingOnly: true } : {}),
+        ...(status === 'all' ? {} : typeof status === 'string' && (status === 'ai-review' || status === 'needs-review'
+          || status === 'possible-copy' || status === 'pending') ? { review: status } : { status }),
+      };
+      const key = (offset === 0 && Object.keys(query).length === 2) ? '' : JSON.stringify(query);
+      if (key === window.key) return;
+      const timer = setTimeout(() => untracked(() => void this.wb.loadWindow(query, key)), search ? 180 : 0);
+      cleanup(() => { clearTimeout(timer); this.wb.cancelWindow(); });
+    });
     effect(() => {
       const id = this.exact();
       if (id && id !== this.focusedReport && this.visibleRows().some((segment) => segment.id === id)) {
@@ -358,7 +401,7 @@ export class Editor {
   private focusSegment(id: string, selector: string): void {
     const index = this.rows().findIndex((segment) => segment.id === id);
     if (index < 0) return;
-    this.pageIndex.set(Math.floor(index / PAGE_SIZE));
+    if (!this.wb.remote()) this.pageIndex.set(Math.floor(index / PAGE_SIZE));
     requestAnimationFrame(() => {
       const row = [...this.host.nativeElement.querySelectorAll<HTMLElement>('[data-segment]')]
         .find((element) => element.dataset['segment'] === id);
@@ -390,6 +433,23 @@ export class Editor {
     this.focusSegment(this.activeBlocker, '.cell-btn');
   }
 
+  protected readonly asking = signal('');
+  protected readonly alternative = signal<{ id: string; hash: string; previous: string; target?: string | undefined; error?: string } | null>(null);
+
+  protected async askAi(s: EditorSegment): Promise<void> {
+    const project = this.wb.project().data;
+    if (!project || this.asking() || !s.sourceHash || this.reviewIsBusy()) return;
+    const state = { id: s.id, hash: s.sourceHash, previous: s.target };
+    this.asking.set(s.id);
+    this.alternative.set(null);
+    try {
+      const { target } = await this.core.suggestSegment(project.id, s.id, s.sourceHash);
+      if (this.wb.project().data?.id === project.id) this.alternative.set({ ...state, target });
+    } catch (err) {
+      this.alternative.set({ ...state, error: err instanceof BfFailure ? err.error.code : 'PROVIDER_UNAVAILABLE' });
+    } finally { this.asking.set(''); }
+  }
+
   protected async findSuggestion(id: string): Promise<void> {
     const projectId = this.wb.project().data?.id;
     if (!projectId) return;
@@ -398,7 +458,7 @@ export class Editor {
     if (this.wb.project().data?.id === projectId) this.memory.set({ id, ...result });
   }
 
-  protected filterStatus(status: SegmentStatus | 'all' | 'ai-review' | 'needs-review'): void {
+  protected filterStatus(status: SegmentStatus | 'all' | 'ai-review' | 'needs-review' | 'possible-copy' | 'pending'): void {
     this.status.set(status);
     this.pageIndex.set(0);
   }

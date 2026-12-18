@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { CliModelsSchema, ProviderIdSchema, type AiSettingsView, type IpcRequest } from '@babelforge/contracts';
+import { safeAiEndpoint, CliModelsSchema, ProviderIdSchema, type AiSettingsView, type IpcRequest } from '@babelforge/contracts';
 import { DEFAULT_BASE_URL, isLocalBaseUrl } from '@babelforge/provider-openai-compatible';
 import { CLI_AGENT_TIMEOUT_MS, type ProviderConfig } from '@babelforge/runtime';
 import { z } from 'zod';
@@ -103,14 +103,15 @@ export class AiSettings {
 
   async view(): Promise<AiSettingsView> {
     const s = await this.load();
-    const secret = endpointSecret(s.endpoint);
+    const endpoint = s.endpoint && safeAiEndpoint(s.endpoint.baseUrl) ? s.endpoint : null;
+    const secret = endpointSecret(endpoint);
     const hasApiKey = secret !== null && await this.o.secrets.has(secret).catch(() => false);
     return {
-      endpoint: s.endpoint ? { baseUrl: s.endpoint.baseUrl, model: s.endpoint.model, hasApiKey, local: isLocalBaseUrl(s.endpoint.baseUrl) } : null,
-      defaultProvider: s.defaultProvider,
+      endpoint: endpoint ? { baseUrl: endpoint.baseUrl, model: endpoint.model, hasApiKey, local: isLocalBaseUrl(endpoint.baseUrl) } : null,
+      defaultProvider: !endpoint && s.defaultProvider === ENDPOINT_PROVIDER_ID ? null : s.defaultProvider,
       ...(s.cliModels ? { cliModels: s.cliModels } : {}),
       providers: [
-        { id: ENDPOINT_PROVIDER_ID, kind: 'endpoint', configured: s.endpoint !== null },
+        { id: ENDPOINT_PROVIDER_ID, kind: 'endpoint', configured: endpoint !== null },
         ...CLI_AGENT_IDS.map((id) => ({ id, kind: 'cli-agent' as const, configured: true })),
       ],
       canStoreSecrets: await this.o.secrets.isAvailable(),
@@ -120,7 +121,8 @@ export class AiSettings {
   /** Provider de projetos novos: o escolhido; senão o servidor, se houver; senão nenhum. */
   async defaultProvider(): Promise<string | null> {
     const s = await this.load();
-    return s.defaultProvider ?? (s.endpoint ? ENDPOINT_PROVIDER_ID : null);
+    if (s.defaultProvider && s.defaultProvider !== ENDPOINT_PROVIDER_ID) return s.defaultProvider;
+    return s.endpoint && safeAiEndpoint(s.endpoint.baseUrl) ? ENDPOINT_PROVIDER_ID : null;
   }
 
   save(req: IpcRequest<'settings.ai.save'>): Promise<AiSettingsView> {
@@ -139,6 +141,7 @@ export class AiSettings {
       if (next.defaultProvider === ENDPOINT_PROVIDER_ID) next.defaultProvider = null;
     } else if (req.endpoint) {
       const baseUrl = trimSlash(req.endpoint.baseUrl);
+      if (!safeAiEndpoint(baseUrl)) throw new SettingsError('VALIDATION_FAILED', 'Remote providers require HTTPS');
       const sameEndpoint = cur.endpoint !== null && trimSlash(cur.endpoint.baseUrl) === baseUrl;
       const keyRef = req.endpoint.apiKey !== undefined ? randomUUID()
         : sameEndpoint && !req.endpoint.clearApiKey ? cur.endpoint?.keyRef : null;
@@ -192,7 +195,7 @@ export class AiSettings {
         'claude-code': { ...agent('claude-code'), ...(claude ? { bin: claude } : {}) },
       },
     };
-    if (!s.endpoint) return cli;
+    if (!s.endpoint || !safeAiEndpoint(s.endpoint.baseUrl)) return cli;
     const secret = endpointSecret(s.endpoint);
     const apiKey = secret ? await this.o.secrets.get(secret).catch(() => undefined) : undefined;
     return {
@@ -205,6 +208,7 @@ export class AiSettings {
   async listModels(baseUrl?: string): Promise<string[]> {
     const s = await this.load();
     const target = trimSlash(baseUrl ?? s.endpoint?.baseUrl ?? DEFAULT_BASE_URL);
+    if (!safeAiEndpoint(target)) throw new SettingsError('VALIDATION_FAILED', 'Remote providers require HTTPS');
     const sameServer = s.endpoint !== null && trimSlash(s.endpoint.baseUrl) === target;
     const secret = sameServer ? endpointSecret(s.endpoint) : null;
     const apiKey = secret ? await this.o.secrets.get(secret).catch(() => undefined) : undefined;

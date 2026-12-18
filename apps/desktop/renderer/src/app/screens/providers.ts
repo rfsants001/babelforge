@@ -175,6 +175,13 @@ const LOCAL_URL = /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i;
           <button type="submit" class="btn primary" [disabled]="!valid() || saving() || quickApplying()">{{ i18n.t(saving() ? 'ai.saving' : 'ai.save') }}</button>
           <button type="button" class="btn" [disabled]="testing() || saving() || quickApplying()" (click)="check()">{{ i18n.t(testing() ? 'ai.testing' : 'ai.test') }}</button>
         </div>
+        @if (view()?.defaultProvider === 'codex' || view()?.defaultProvider === 'claude-code') {
+          <details>
+            <summary>{{ i18n.t('meter.probe') }}</summary>
+            <p class="dim">{{ i18n.t('meter.probeNote', { name: view()?.defaultProvider ?? '' }) }}</p>
+            <button type="button" class="btn" [disabled]="testing() || saving() || quickApplying()" (click)="check(true)">{{ i18n.t('meter.probeAction') }}</button>
+          </details>
+        }
         <div role="status" aria-live="polite" class="result">
           @if (message(); as m) {
             <p>{{ m }}</p>
@@ -245,7 +252,13 @@ export class Providers {
   protected readonly error = signal<ErrorKey | null>(null);
 
   protected readonly baseUrl = computed(() => (this.choice() === 'local' ? (PRESETS.find((p) => p.id === this.preset())?.url ?? PRESETS[0].url) : this.cloudUrl().trim()));
-  protected readonly urlValid = computed(() => /^https?:\/\/[^\s/]+/i.test(this.cloudUrl().trim()));
+  protected readonly urlValid = computed(() => {
+    try {
+      const url = new URL(this.cloudUrl().trim());
+      return !url.username && !url.password && !url.search && !url.hash && (url.protocol === 'https:'
+        || (url.protocol === 'http:' && /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/.test(url.hostname)));
+    } catch { return false; }
+  });
   protected readonly isLocalUrl = computed(() => LOCAL_URL.test(this.cloudUrl().trim()));
   protected readonly isEndpoint = computed(() => this.choice() === 'local' || this.choice() === 'cloud');
   protected readonly valid = computed(() => !this.isEndpoint() || (this.model().trim() !== '' && (this.choice() === 'local' || this.urlValid())));
@@ -355,11 +368,11 @@ export class Providers {
     }
   }
 
-  protected async check(): Promise<void> {
+  protected async check(probe = false): Promise<void> {
     this.testing.set(true);
     this.error.set(null);
     try {
-      await this.runCheck();
+      await this.runCheck('', probe);
     } catch (e) {
       this.error.set(this.code(e));
     } finally {
@@ -367,13 +380,17 @@ export class Providers {
     }
   }
 
-  private async runCheck(prefix = ''): Promise<void> {
+  private async runCheck(prefix = '', probe = false): Promise<void> {
     const saved = this.view()?.defaultProvider;
     if (!saved) {
       this.message.set(prefix + this.i18n.t('ai.needSave'));
       return;
     }
-    const status = await this.core.providerStatus(saved);
+    const status = await this.core.providerStatus(saved, probe);
+    if (status.session) {
+      this.message.set(prefix + this.i18n.t('meter.' + status.session, { model: status.model ?? saved }));
+      return;
+    }
     const text = status.status === 'ready' && status.model ? this.i18n.t('ai.status.ready.model', { model: status.model }) : this.i18n.t('ai.status.' + status.status);
     this.message.set(prefix + text);
   }

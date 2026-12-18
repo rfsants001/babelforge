@@ -148,6 +148,12 @@ function cliFailure(name: string, output: string, exitCode?: number | null): Res
   if (/\b(?:rate[ _-]+limit|usage[ _-]+limit|limit[ _-]+reached|quota|too many requests)\b/i.test(last)) {
     return fail('PROVIDER_RATE_LIMIT', 'Limite de uso atingido no ' + name + '.');
   }
+  if (/not (?:logged|signed) in|login required|unauthenticated|authentication (?:failed|required)|please (?:log|sign) in/i.test(last)) {
+    return fail('PROVIDER_LOGIN_REQUIRED', 'Sign in to ' + name);
+  }
+  if (/model (?:not found|is not supported|unavailable)|unknown model|unsupported model|invalid model|model_not_found/i.test(last)) {
+    return fail('PROVIDER_MODEL_MISSING', 'Check model selection in ' + name);
+  }
   const code = typeof exitCode === 'number' ? ' (código ' + exitCode + ')' : '';
   return fail('PROVIDER_UNAVAILABLE', name + ' não concluiu a chamada' + code + '.');
 }
@@ -178,6 +184,7 @@ function readClaude(stdout: string, fallbackModel: string): Result<AgentReply> {
   const measured = UsageSchema.safeParse({
     inputTokens: (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0),
     outputTokens: u?.output_tokens,
+    ...(u?.cache_read_input_tokens !== undefined ? { cachedInputTokens: u.cache_read_input_tokens } : {}),
     ...(typeof body.total_cost_usd === 'number' ? { costUsd: body.total_cost_usd } : {}),
   });
   const usage = measured.success ? measured.data : undefined;
@@ -194,12 +201,13 @@ function readCodexTelemetry(stdout: string, fallbackModel: string): Omit<AgentRe
       const event = JSON.parse(line) as {
         type?: string;
         model?: unknown;
-        usage?: { input_tokens?: unknown; output_tokens?: unknown };
+        usage?: { input_tokens?: unknown; output_tokens?: unknown; cached_input_tokens?: unknown };
       };
       if (event.type !== 'turn.completed') continue;
       const usage = UsageSchema.safeParse({
         inputTokens: event.usage?.input_tokens,
         outputTokens: event.usage?.output_tokens,
+        cachedInputTokens: event.usage?.cached_input_tokens,
       });
       return {
         model: typeof event.model === 'string' && event.model ? event.model : fallbackModel,

@@ -89,6 +89,38 @@ test.afterAll(async () => {
   if (scratch) await rm(scratch, { recursive: true, force: true });
 });
 
+async function checkWidths() {
+  const original = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]!;
+    const values = { size: window.getContentSize(), minimum: window.getMinimumSize() };
+    window.setMinimumSize(320, 320);
+    return values;
+  });
+  try {
+    for (const [width, height, zoom] of [[640, 900, 2], [960, 680, 1.25], [1280, 800, 1.5], [1440, 900, 1]] as const) {
+      await app.evaluate(({ BrowserWindow }, size) => {
+        const window = BrowserWindow.getAllWindows()[0]!;
+        window.setContentSize(size.width, size.height);
+        window.webContents.setZoomFactor(size.zoom);
+      }, { width, height, zoom });
+      await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      const overflow = await page.evaluate(() => {
+        const root = document.documentElement;
+        const main = document.querySelector('main');
+        return Math.max(root.scrollWidth - root.clientWidth, main ? main.scrollWidth - main.clientWidth : 0);
+      });
+      expect(overflow, `overflow at ${width} with zoom ${zoom}`).toBeLessThanOrEqual(1);
+    }
+  } finally {
+    await app.evaluate(({ BrowserWindow }, prior) => {
+      const window = BrowserWindow.getAllWindows()[0]!;
+      window.webContents.setZoomFactor(1);
+      window.setMinimumSize(prior.minimum[0]!, prior.minimum[1]!);
+      window.setContentSize(prior.size[0]!, prior.size[1]!);
+    }, original);
+  }
+}
+
 test('fluxo completo: adicionar jogo, relatório, projeto, tradução, editor e instalador', async () => {
   await page.getByRole('navigation').getByRole('link', { name: 'Biblioteca', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Biblioteca' })).toBeVisible();
@@ -106,13 +138,16 @@ test('fluxo completo: adicionar jogo, relatório, projeto, tradução, editor e 
   await expect(page.getByRole('region', { name: 'Você pode criar um projeto' }).getByText('Engine detectada', { exact: true })).toBeVisible();
   const create = page.getByRole('button', { name: 'Criar projeto' });
   await expect(create).toBeEnabled();
-  await create.click();
+  await create.press('Enter');
 
   // Projeto: traduzir e esperar a conclusão.
   await expect(page.getByRole('heading', { level: 1, name: 'Projeto e progresso' })).toBeVisible();
-  await page.getByRole('button', { name: 'Traduzir' }).click();
+  await page.getByRole('button', { name: 'Traduzir' }).press('Enter');
   await expect(page.getByText('Concluído', { exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Progresso da tradução' })).toHaveAttribute('aria-valuenow', '100');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await checkWidths();
 
   // Editor: grade com segmentos traduzidos pelo provider mock.
   await page.getByRole('link', { name: 'Editor', exact: true }).click();
@@ -121,10 +156,25 @@ test('fluxo completo: adicionar jogo, relatório, projeto, tradução, editor e 
   await expect(page.getByRole('row').nth(1)).toBeVisible();
   expect(await page.getByRole('row').count()).toBeGreaterThan(1);
   await expect(table).toContainText('[pt-BR]');
+  await checkWidths();
+  const cell = table.locator('.cell-btn').first();
+  await cell.press('Enter');
+  const input = table.locator('textarea');
+  await expect(input).toBeFocused();
+  const prior = await input.inputValue();
+  await input.fill(prior + '!');
+  await input.press('Enter');
+  await expect(cell).toBeFocused();
+  await expect(cell).toContainText(prior + '!');
+  await cell.press('Enter');
+  await input.fill(prior);
+  await input.press('Enter');
+  await expect(cell).toBeFocused();
 
   // Instalador: a pasta de saída vem do diálogo (2ª resposta do stub).
   await page.getByRole('link', { name: 'Exportar instalador', exact: true }).click();
-  await page.getByRole('button', { name: 'Gerar instalador' }).click();
+  await checkWidths();
+  await page.getByRole('button', { name: 'Gerar instalador' }).press('Enter');
   const installerPath = page.getByTestId('installer-path');
   await expect(installerPath).toContainText('.exe');
   const exePath = (await installerPath.textContent())?.trim() ?? '';

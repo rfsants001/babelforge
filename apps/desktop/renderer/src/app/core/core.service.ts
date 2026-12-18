@@ -10,6 +10,8 @@ import type {
   JobKind,
   PipelineEvent,
   ProjectManifest,
+  ProjectUsage,
+  QualityGroup,
   ProviderStatus,
   SegmentStatus,
   SegmentCategory,
@@ -63,6 +65,9 @@ export interface SegmentQuery {
   limit?: number;
   status?: SegmentStatus;
   search?: string;
+  file?: string;
+  exact?: string;
+  review?: 'ai-review' | 'needs-review' | 'possible-copy' | 'pending';
   category?: SegmentCategory;
   blockingOnly?: boolean;
 }
@@ -71,6 +76,7 @@ export interface SegmentsPage {
   total: number;
   offset: number;
   segments: EditorSegment[];
+  files?: string[];
   /** Contagem por status do projeto inteiro, ignorando filtros. */
   counts: Partial<Record<SegmentStatus, number>>;
 }
@@ -104,7 +110,7 @@ export interface ProjectSettings {
  * em produção `BfCoreService` (window.bf), nos testes `MockCoreService`.
  */
 export abstract class CoreService {
-  abstract scan(): Promise<GameInstall[]>;
+  abstract scan(recover?: boolean, onRecovery?: (info: { recovered: number; unresolved: number | null }) => void): Promise<GameInstall[]>;
   abstract addFolder(path: string): Promise<GameInstall>;
   /** O que remover o jogo afetaria (projeto, patch instalado, job rodando). Não muda nada. */
   abstract translationStatus(gameId: string, verify?: boolean): Promise<TranslationInstallState>;
@@ -113,7 +119,7 @@ export abstract class CoreService {
   abstract locateReport(report: TranslationReport): Promise<TranslationReportMatch>;
   abstract removeGamePreview(gameId: string): Promise<GameRemovalInfo>;
   /** Tira o jogo da biblioteca; a pasta do jogo nunca é tocada. `deleteProject` apaga as traduções do app. */
-  abstract removeGame(gameId: string, deleteProject?: boolean): Promise<{ projectDeleted: boolean; canRestore: boolean }>;
+  abstract removeGame(gameId: string, deleteProject?: boolean, clearLegacyCache?: boolean): Promise<{ projectDeleted: boolean; canRestore: boolean }>;
   /** Desfaz uma remoção sem `deleteProject` (mesma sessão do app). */
   abstract restoreGame(gameId: string): Promise<GameInstall>;
   abstract inspect(gameId: string, targetLang?: string): Promise<CompatibilityReport>;
@@ -121,12 +127,16 @@ export abstract class CoreService {
   abstract createProject(req: NewProject): Promise<ProjectManifest>;
   abstract exportProject(projectId: string, outputDir: string, format: ExchangeFormat): Promise<{ path: string }>;
   abstract importProject(projectId: string, document: ExchangeDocument, apply: boolean): Promise<ExchangeSummary>;
-  abstract suggestSegment(projectId: string, segmentId: string): Promise<{ target?: string | undefined }>;
+  abstract suggestSegment(projectId: string, segmentId: string, aiPreview?: string): Promise<{ target?: string | undefined }>;
+  abstract projectUsage(projectId: string, limit?: number | null, acknowledge?: boolean): Promise<ProjectUsage>;
   abstract planProject(projectId: string, scope?: TranslationScope): Promise<TranslationPlan>;
   abstract refreshProject(projectId: string): Promise<TranslationPlan>;
   abstract recoverableJob(projectId: string): Promise<string | null>;
   abstract startJob(projectId: string, kind: JobKind, scope?: TranslationScope): Promise<string>;
   abstract cancelJob(jobId: string): Promise<boolean>;
+  async preflight(projectId: string): Promise<{ issues: ValidationIssue[]; groups?: QualityGroup[] | undefined; inventory?: Pick<CompatibilityReport, 'textCoverage' | 'formatCoverage' | 'estimatedSegments'> | undefined; coverage?: { ready: number; total: number; complete: boolean; firstPending?: string | undefined } | undefined }> {
+    return { issues: await this.validate(projectId) };
+  }
   abstract validate(projectId: string): Promise<ValidationIssue[]>;
   /** Sem `meta`, usa título, autores e licença do projeto. */
   abstract buildTestPatch(projectId: string, outputDir: string, category?: SegmentCategory): Promise<{
@@ -137,13 +147,13 @@ export abstract class CoreService {
   abstract listSegments(projectId: string): Promise<EditorSegment[]>;
   abstract listSegmentsPage(projectId: string, query?: SegmentQuery): Promise<SegmentsPage>;
   /** Grava o alvo (status vira `reviewed`), revalida no main e devolve os problemas. */
-  abstract updateSegment(projectId: string, segmentId: string, target: string): Promise<{ segment: EditorSegment; issues: ValidationIssue[] }>;
+  abstract updateSegment(projectId: string, segmentId: string, target: string, previous?: EditorSegment): Promise<{ segment: EditorSegment; issues: ValidationIssue[] }>;
   abstract pauseJob(jobId: string): Promise<boolean>;
   abstract resumeJob(jobId: string): Promise<boolean>;
   /** Diálogo nativo de pasta; `null` se o usuário cancelar. */
   abstract pickFolder(title?: string): Promise<string | null>;
   /** Prontidão do provider de IA (`ready`, `unreachable`, `model_missing`, `unconfigured`); responde em até ~5 s. */
-  abstract providerStatus(providerId: string): Promise<ProviderStatus>;
+  abstract providerStatus(providerId: string, probe?: boolean): Promise<ProviderStatus>;
   /** Revisor por IA e guia de estilo do projeto. */
   abstract updateProjectSettings(projectId: string, settings: ProjectSettings): Promise<ProjectManifest>;
   /** IA escolhida (servidor OpenAI-compatível e/ou agentes CLI). Nunca traz a API key. */

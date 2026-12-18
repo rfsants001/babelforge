@@ -73,6 +73,8 @@ beforeAll(async () => {
       console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 1200, cached_input_tokens: 900, output_tokens: 75 } }));
       console.log('diagnostics');
     }`,
+    login: `function main() { process.stderr.write('Login required'); process.exit(1); }`,
+    badmodel: `function main() { process.stderr.write('Unsupported model'); process.exit(1); }`,
     'codex-fail': `function main() { process.stderr.write('PROMPT ECHO with game text\\nERROR: usage limit reached (private provider detail)\\n'); process.exit(1); }`,
     slow: `function main() { setTimeout(() => {}, 60000); }`,
     'codex-glossary': `function main() {
@@ -139,7 +141,7 @@ describe('cli-agent: codex', () => {
   it('uses a read-only sandbox, output schema and last-message file', async () => {
     const p = createCliAgentProvider({ profile: 'codex', bin: fake('codex'), model: 'gpt-x', timeoutMs: 10_000 });
     const res = await p.translate(req);
-    expect(res).toMatchObject({ ok: true, value: { model: 'gpt-x', usage: { inputTokens: 1200, outputTokens: 75 }, items: [{ id: 's1', target: 'PT:Hello {player}' }, { id: 's2' }] } });
+    expect(res).toMatchObject({ ok: true, value: { model: 'gpt-x', usage: { inputTokens: 1200, outputTokens: 75, cachedInputTokens: 900 }, items: [{ id: 's1', target: 'PT:Hello {player}' }, { id: 's2' }] } });
     const l = await log();
     expect(l.argv[0]).toBe('exec');
     expect(l.argv[l.argv.indexOf('--sandbox') + 1]).toBe('read-only');
@@ -172,7 +174,7 @@ describe('cli-agent: codex', () => {
     vi.mocked(rm).mockRejectedValueOnce(Object.assign(new Error('resource locked'), { code: 'EBUSY' }));
     const provider = createCliAgentProvider({ profile: 'codex', bin: fake('codex'), scratchRoot: dir, timeoutMs: 10_000 });
     const translated = await provider.translate(req);
-    expect(translated).toMatchObject({ ok: true, value: { usage: { inputTokens: 1200, outputTokens: 75 } } });
+    expect(translated).toMatchObject({ ok: true, value: { usage: { inputTokens: 1200, outputTokens: 75, cachedInputTokens: 900 } } });
     const { cwd } = await log();
     expect(rm).toHaveBeenCalledWith(cwd, expect.objectContaining({ maxRetries: 4 }));
   });
@@ -238,4 +240,13 @@ it('uses short local ids for Unreal and restores the ids of every result', async
   const raw = (await log()).stdin;
   expect(raw).not.toContain('Private/');
   expect(JSON.parse(raw).segments[0]).toMatchObject({ id: '1', context: { scene: 'Menu', key: 'Label' } });
+});
+
+it.each(['codex', 'claude-code'] as const)('classifies %s session, model and quota failures without echoing output', async profile => {
+  for (const [name, code] of [['login', 'PROVIDER_LOGIN_REQUIRED'], ['badmodel', 'PROVIDER_MODEL_MISSING'], ['codex-fail', 'PROVIDER_RATE_LIMIT']] as const) {
+    const agent = createCliAgentProvider({ profile, bin: fake(name), timeoutMs: 5_000 });
+    const result = await agent.translate(req);
+    expect(result).toMatchObject({ ok: false, error: { code } });
+    expect(JSON.stringify(result)).not.toContain('PROMPT ECHO');
+  }
 });

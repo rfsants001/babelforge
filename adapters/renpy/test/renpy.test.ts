@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { sourceHash } from '@babelforge/adapter-kit';
+import { sourceHash, runAdapterConformance } from '@babelforge/adapter-kit';
 import type { AdapterContext, Segment } from '@babelforge/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import adapter from '../src/index.js';
@@ -46,6 +46,13 @@ beforeEach(async () => {
 afterEach(() => rm(root, { recursive: true, force: true }));
 
 describe('generated Ren’Py translations', () => {
+  it('round trips an existing UTF-8 translation without normalizing line endings', async () => {
+    const file = join(ctx.game.installDir, 'game/tl/pt_br/script.rpy');
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, 'translate pt_br strings:\r\n    old "Start"\r\n    new "Start"\r\n');
+    expect(await runAdapterConformance(adapter, { fixtureDir: ctx.game.installDir, workDir: ctx.workDir }))
+      .toEqual({ level: 'L2', failures: [] });
+  });
   it('extracts dialogue and choices and checks the generated patch copy', async () => {
     expect(await adapter.detect(ctx)).toBe(0.95);
     const report = await adapter.inspect(ctx);

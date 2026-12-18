@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { assertProtection, meteredTask, preflightProvider } from './preflight.js';
+import { readiness } from './readiness.js';
 import { mkdir, stat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { ensureCapacity } from './space.js';
+import { dirname, join, resolve } from 'node:path';
 import type { Adapter, AdapterContext, BfErrorCode, GameInstall, PipelineEvent, ProjectManifest, ReviewResponse, Segment } from '@babelforge/contracts';
 import { buildInstaller } from '@babelforge/installer-builder';
 import { buildPatch, verifyPatchOnCopy, type PatchMeta, type PatchVerification } from '@babelforge/patch-builder';
@@ -45,6 +50,10 @@ export const STAGE_FALLBACK: Record<StageName, BfErrorCode> = {
 /** Mutable state shared by the stages of one run. */
 export interface RunState {
   verification?: PatchVerification;
+  readyForRelease?: boolean;
+  applied?: boolean;
+  built?: boolean;
+  packaged?: boolean;
   result: Omit<PipelineResult, 'jobId' | 'projectDir' | 'stages' | 'artifacts'>;
 }
 
@@ -150,6 +159,39 @@ async function persistSettings(env: StageEnv): Promise<ProjectManifest> {
   return next;
 }
 
+/** Explicit, metered alternative for one line. Only the Editor may commit the result. */
+export async function previewTarget(deps: PipelineDeps, projectDir: string, id: string, hash: string, jobId: string, signal: AbortSignal) {
+  const project = await readManifest(projectDir);
+  const current = (await loadSegments(projectDir)).find(row => row.id === id);
+  if (!current || current.status === 'orphaned' || current.sourceHash !== hash) throw failure('EDIT_CONFLICT', 'Reload the segment');
+  const provider = deps.providerFactory(project.translation.providerChain[0] ?? 'mock');
+  if (!provider) throw failure('PROVIDER_UNAVAILABLE', 'Provider unavailable');
+  const adapter = deps.adapters.get(project.adapterId);
+  if (!adapter) throw failure('ADAPTER_UNAVAILABLE', 'Adapter unavailable');
+  await preflightProvider({ deps, projectDir }, [current]);
+  const glossary = await readGlossary(projectDir);
+  const characters = await readCharacters(projectDir);
+  const jobs = deps.stores.jobs;
+  jobs.create({ id: jobId, projectId: projectDir, kind: 'preview', state: 'running', startedAt: nowIso(deps) });
+  try {
+    const result = await runTranslationJob({
+      jobId, segments: [{ ...current, target: '', status: 'untranslated' }], provider, signal,
+      stores: deps.stores.translation, promptVersion: 'preview.' + jobId, batchSize: 1, maxBatchChars: 5000,
+      sourceLang: project.languages.source, targetLang: project.languages.target, glossary, characters,
+      ...(project.translation.styleGuide ? { styleGuide: project.translation.styleGuide } : {}),
+      validation: { context: withAdapterValidation({ project, glossary, characters }, adapter), maxRetries: 0 },
+    });
+    if (result.error) throw failure(result.error.code, result.error.message);
+    const row = result.segments[0];
+    if (row?.status !== 'translated' || !row.target.trim()) throw failure('VALIDATION_FAILED', 'Invalid preview');
+    jobs.updateState(jobId, 'completed', { progress: 1, finishedAt: nowIso(deps) });
+    return row.target;
+  } catch (error) {
+    jobs.updateState(jobId, 'failed', { finishedAt: nowIso(deps) });
+    throw error;
+  }
+}
+
 const translate: Stage = async (env) => {
   await persistSettings(env);
   const { project: manifest, adapter } = await loadAdapterContext(env);
@@ -157,6 +199,7 @@ const translate: Stage = async (env) => {
   const provider = env.deps.providerFactory(providerId);
   if (!provider) throw failure('PROVIDER_UNAVAILABLE', `provider desconhecido: ${providerId}`);
   const segments = await loadSegments(env.projectDir);
+  await preflightProvider(env, segments);
   if (segments.length === 0) throw failure('WORKSPACE_MISSING', 'nenhum segmento: rode extract antes', 'bf extract -p <projeto>');
   const glossary = await readGlossary(env.projectDir);
   const characters = await readCharacters(env.projectDir);
@@ -207,7 +250,7 @@ const translate: Stage = async (env) => {
     now: () => nowIso(env.deps),
     onEvent: (e) => {
       if (e.type === 'batch.done') {
-        env.emit({ type: 'batch.done', jobId: env.jobId, batchId: e.batchId, ...(e.usage ? { usage: e.usage } : {}) });
+        env.emit({ type: 'batch.done', jobId: env.jobId, batchId: e.batchId });
       } else if (e.type === 'job.progress') {
         env.progress(e.fraction);
       } else if (e.type === 'translation.progress' || e.type === 'provider.usage') {
@@ -246,24 +289,27 @@ const review: Stage = async (env) => {
   const todo = segments.filter(
     (s) => s.status === 'translated' && s.target !== '' && !(s.aiReview?.target === s.target && s.aiReview.by === reviewerId),
   );
+  if (todo.length) await preflightProvider(env, todo);
   let reviewed = 0;
   let flagged = 0;
 
   // Resposta fora do protocolo: divide o lote ao meio até isolar o problema (igual à tradução).
   const run = async (batch: Segment[], label: string): Promise<ReviewResponse['items']> => {
     if (env.signal.aborted) throw failure('CANCELLED', 'revisão cancelada');
-    const res = await reviewer.review!(
-      {
-        batchId: `review-${env.jobId}-${label}`,
-        sourceLang: manifest.languages.source,
-        targetLang: manifest.languages.target,
-        items: batch.map((s) => ({ id: s.id, source: s.source, target: s.target, context: s.context })),
-        glossary: filterGlossary(glossary, batch),
-        ...(manifest.translation.styleGuide ? { styleGuide: manifest.translation.styleGuide } : {}),
-      },
-      env.signal,
-    );
-    if (res.ok) return res.value.items;
+    const request = {
+      batchId: `review-${env.jobId}-${label}`,
+      sourceLang: manifest.languages.source,
+      targetLang: manifest.languages.target,
+      items: batch.map((s) => ({ id: s.id, source: s.source, target: s.target, context: s.context })),
+      glossary: filterGlossary(glossary, batch),
+      ...(manifest.translation.styleGuide ? { styleGuide: manifest.translation.styleGuide } : {}),
+    };
+    const res = await meteredTask(env.deps, env.jobId, 'review', reviewer,
+      Math.ceil(JSON.stringify(request).length / 3) + batch.length * 40, () => reviewer.review!(request, env.signal));
+    if (res.ok) {
+      if (res.value.usage) env.emit({ type: 'provider.usage', jobId: env.jobId, usage: res.value.usage });
+      return res.value.items;
+    }
     if (res.error.code === 'PROVIDER_BAD_RESPONSE' && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2);
       return [...(await run(batch.slice(0, mid), `${label}a`)), ...(await run(batch.slice(mid), `${label}b`))];
@@ -304,12 +350,14 @@ const validate: Stage = async (env) => {
   const segments = await loadSegments(env.projectDir);
   const glossary = await readGlossary(env.projectDir);
   const characters = await readCharacters(env.projectDir);
-  const issues = validateSegments(segments, withAdapterValidation({ project: manifest, glossary, characters }, adapter));
+  const issues = validateSegments(segments.filter(s => s.status !== 'orphaned'), withAdapterValidation({ project: manifest, glossary, characters }, adapter));
   const errors = issues.filter((i) => i.severity === 'error').length;
   const blocked = segments.filter((s) => s.status === 'blocked').length;
   env.state.result.validation = { issues: issues.length, errors, blocked };
   env.emit({ type: 'validation.issues', jobId: env.jobId, count: issues.length });
-  await writeJson(layout(env.projectDir).validation, { issues, blocked });
+  const coverage = readiness(segments, issues);
+  env.state.readyForRelease = coverage.complete;
+  await writeJson(layout(env.projectDir).validation, { issues, blocked, coverage });
   if (hasBlockingIssues(issues) || blocked > 0) {
     throw failure(
       'VALIDATION_FAILED',
@@ -319,18 +367,33 @@ const validate: Stage = async (env) => {
   }
 };
 
+async function assertReleaseReady(env: StageEnv): Promise<void> {
+  await assertProtection(env);
+  if (env.state.readyForRelease === undefined) await validate(env);
+  if (!env.state.readyForRelease) {
+    const coverage = readiness(await loadSegments(env.projectDir), []);
+    throw failure('TRANSLATION_INCOMPLETE', `${coverage.ready}/${coverage.total} trechos prontos`, coverage.firstPending);
+  }
+}
+
 const apply: Stage = async (env) => {
+  await assertReleaseReady(env);
   const { ctx, adapter } = await loadAdapterContext(env);
   await adapter.apply(ctx, await loadSegments(env.projectDir));
+  env.state.applied = true;
 };
 
 const build: Stage = async (env) => {
+  // A resumed command must never distribute intermediate files from an older edit or test patch.
+  if (!env.state.applied) await apply(env);
+  await assertReleaseReady(env);
   const { ctx, adapter } = await loadAdapterContext(env);
   await adapter.build(ctx);
   const verified = await adapter.verify(ctx, await loadSegments(env.projectDir));
   if (!verified.ok) {
     throw failure('VERIFY_FAILED', `adapter.verify falhou: ${verified.issues[0]?.message ?? 'build diverge do esperado'}`);
   }
+  env.state.built = true;
 };
 
 const PatchInfoSchema = z.object({ patchFile: z.string(), sha256: z.string() });
@@ -351,7 +414,7 @@ function patchMeta(manifest: ProjectManifest, game: GameInstall, adapter: Adapte
     translationLicense: manifest.credits.translationLicense,
     generator: {
       name: 'babelforge',
-      version: '0.1.0',
+      ...buildInfo,
       adapterId: adapter.manifest.id,
       adapterVersion: adapter.manifest.version,
     },
@@ -360,15 +423,30 @@ function patchMeta(manifest: ProjectManifest, game: GameInstall, adapter: Adapte
   };
 }
 
+declare const __BF_BUILD__: { version: string; commit?: string };
+// Electron injects metadata when bundling. The CLI reads the metadata next to its compiled core.
+function generatorInfo(): typeof __BF_BUILD__ {
+  if (typeof __BF_BUILD__ !== 'undefined') return __BF_BUILD__;
+  try {
+    const data = JSON.parse(readFileSync(new URL('./build.json', import.meta.url), 'utf8')) as { version: string; commit?: string };
+    if (typeof data.version === 'string') return { version: data.version, ...(data.commit && /^[0-9a-f]{40}$/.test(data.commit) ? { commit: data.commit } : {}) };
+  } catch { /* Running the TypeScript sources directly. */ }
+  return { version: '0.2.0-dev' };
+}
+const buildInfo = generatorInfo();
+
 const slug = (s: string): string => s.normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'game';
 
 const patch: Stage = async (env) => {
+  if (!env.state.built) await build(env);
+  await assertReleaseReady(env);
   const { project: manifest, game, adapter } = await loadAdapterContext(env);
   const anchor = env.req.anchorFile ?? game.executables[0];
   if (!anchor) throw failure('BUILD_FAILED', 'nenhum executável para usar como âncora de versão', 'passe anchorFile');
   const originalFile = await installedPatchBaseline(game.installDir, manifest.id);
   const dir = env.req.patchDir ? resolve(env.req.patchDir) : layout(env.projectDir).out;
   const outFile = join(dir, `${slug(game.title)}-${manifest.languages.target}.bfpatch`);
+  await ensureCapacity([{ dir, bytes: 0 }, { dir: tmpdir(), bytes: 0 }]);
   const built = await buildPatch({
     installDir: game.installDir,
     buildDir: layout(env.projectDir).build,
@@ -382,6 +460,7 @@ const patch: Stage = async (env) => {
     ...(env.deps.tools.genPat ? { genPat: env.deps.tools.genPat } : {}),
   });
   await writeJson(layout(env.projectDir).patchInfo, { patchFile: built.outFile, sha256: built.sha256 });
+  env.state.packaged = true;
 };
 
 async function readPatchInfo(projectDir: string): Promise<z.infer<typeof PatchInfoSchema>> {
@@ -389,6 +468,7 @@ async function readPatchInfo(projectDir: string): Promise<z.infer<typeof PatchIn
 }
 
 const verify: Stage = async (env) => {
+  if (!env.state.packaged) await patch(env);
   const [game, project] = await Promise.all([readGame(env.projectDir), readManifest(env.projectDir)]);
   const originalFile = await installedPatchBaseline(game.installDir, project.id);
   const { patchFile } = await readPatchInfo(env.projectDir);
@@ -401,6 +481,7 @@ const verify: Stage = async (env) => {
 };
 
 const installer: Stage = async (env) => {
+  await assertReleaseReady(env);
   // The verification proof lives only in memory (it cannot be forged), so a resumed run re-verifies.
   if (!env.state.verification) await verify(env);
   const verification = env.state.verification;
@@ -411,6 +492,8 @@ const installer: Stage = async (env) => {
   const outFile = env.req.installerFile
     ? resolve(env.req.installerFile)
     : join(layout(env.projectDir).out, `Babelforge-${slug(game.title)}-${manifest.languages.target}-setup.exe`);
+  const patchSize = (await stat(patchFile)).size;
+  await ensureCapacity([{ dir: dirname(outFile), bytes: patchSize + 2_000_000 }, { dir: tmpdir(), bytes: patchSize * 2 }]);
   const built = await buildInstaller({
     patchFile,
     patcherExe: env.deps.tools.patcherExe,

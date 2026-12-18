@@ -1,9 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  acquireProjectLease, ownedCache, projectData, projectMeter,
   createCacheRepo,
   createCheckpointsRepo,
   createJobsRepo,
@@ -46,17 +48,17 @@ describe('openDatabase and migrations', () => {
     expect(tableNames(db)).toEqual(
       expect.arrayContaining(['games', 'projects', 'jobs', 'checkpoints', 'tm_entries', 'cache', 'usage', 'tm_fts']),
     );
-    expect(db.pragma('user_version', { simple: true })).toBe(2);
+    expect(db.pragma('user_version', { simple: true })).toBe(3);
   });
 
   it('is idempotent: running migrations twice and reopening does not fail or reapply', () => {
     const first = track(openDatabase(dbPath));
     first.prepare("INSERT INTO cache (key, value, created_at) VALUES ('k', 'v', 'now')").run();
-    expect(migrate(first)).toBe(2);
+    expect(migrate(first)).toBe(3);
     first.close();
 
     const second = track(openDatabase(dbPath));
-    expect(migrate(second)).toBe(2);
+    expect(migrate(second)).toBe(3);
     const row = second.prepare("SELECT value FROM cache WHERE key = 'k'").get() as { value: string };
     expect(row.value).toBe('v');
   });
@@ -81,9 +83,18 @@ describe('openDatabase and migrations', () => {
     expect(tableNames(db)).toEqual([]);
   });
 
+  it('never opens newer profiles for writing', () => {
+    const db = track(new Database(dbPath));
+    db.pragma('user_version = 99');
+    db.close();
+    expect(() => openDatabase(dbPath)).toThrow(/newer/);
+    const saved = track(new Database(dbPath, { readonly: true }));
+    expect(saved.pragma('user_version', { simple: true })).toBe(99);
+  });
+
   it('loads migrations from the package folder', () => {
     const migs = loadMigrations();
-    expect(migs.map((m) => m.name)).toEqual(['001_init.sql', '002_checkpoint_results.sql']);
+    expect(migs.map((m) => m.name)).toEqual(['001_init.sql', '002_checkpoint_results.sql', '003_project_lifecycle.sql']);
     expect(migs[0]?.sql).toContain('CREATE VIRTUAL TABLE tm_fts');
   });
 
@@ -168,3 +179,96 @@ describe('repositories', () => {
   });
 });
 
+
+describe('durable project state', () => {
+  function job(db: Db, id: string, projectId: string) {
+    createJobsRepo(db).create({ id, projectId, kind: 'translate', state: 'running', startedAt: new Date().toISOString() });
+  }
+
+  it('reserves across writers, settles once, and retains the remaining allowance on restart', () => {
+    const db = track(openDatabase(dbPath));
+    job(db, 'j1', 'proj');
+    job(db, 'j2', 'proj');
+    const meter = projectMeter(db);
+    meter.setLimit('proj', 45);
+    const request = meter.reserve('j1', 26)!;
+    const other = track(openDatabase(dbPath));
+    expect(projectMeter(other).reserve('j2', 26)).toBeNull();
+    const row = { jobId: 'j1', provider: 'mock', model: 'm', at: new Date().toISOString(), inputTokens: 20, outputTokens: 10, cachedInputTokens: 7 };
+    meter.settle('j1', request, row);
+    meter.settle('j1', request, row);
+    other.close();
+    db.close();
+    const resumed = projectMeter(track(openDatabase(dbPath)));
+    expect(resumed.summary('proj')).toMatchObject({ remaining: 15, calls: 1, inputTokens: 20, outputTokens: 10, reserved: 0, cachedInputTokens: 7, breakdown: [{ task: 'translate', calls: 1 }] });
+    expect(resumed.reserve('j2', 26)).toBeNull();
+    resumed.setLimit('proj', 80);
+    const hold = resumed.reserve('j2', 26)!;
+    resumed.settle('j2', hold);
+    expect(resumed.summary('proj')).toMatchObject({ remaining: 24, unmeasured: 1, uncertain: 0, calls: 1 });
+    expect(resumed.reserve('j2', 20)).toBeTruthy();
+    expect(resumed.summary('proj').uncertain).toBe(1);
+    resumed.acknowledge('proj');
+    expect(resumed.summary('proj')).toMatchObject({ remaining: 4, unmeasured: 2, uncertain: 0 });
+  });
+
+  it('preserves a v2 snapshot, shared phrases and unclaimed legacy entries until explicit cleanup', () => {
+    const old = track(new Database(dbPath));
+    migrate(old, loadMigrations().slice(0, 2));
+    job(old, 'old', 'a');
+    createCacheRepo(old).set('legacy', 'preserve');
+    old.exec("INSERT INTO checkpoints (job_id, batch_id, state, attempts) VALUES ('old','b','done',1)");
+    const snapshot = path.join(dir, 'baseline.db');
+    old.prepare('VACUUM INTO ?').run(snapshot);
+    old.close();
+    const db = track(openDatabase(dbPath));
+    expect(createCheckpointsRepo(db).listByJob('old')).toHaveLength(1);
+    job(db, 'new', 'b');
+    const cache = ownedCache(db);
+    cache.set('both', 'shared', 'old');
+    cache.set('a', 'exclusive', 'old');
+    expect(cache.get('both', 'new')).toBe('shared');
+    projectData(db).erase('a', false);
+    db.close();
+    const reopened = track(openDatabase(dbPath));
+    const data = projectData(reopened);
+    expect(data.pending()).toEqual(['a']);
+    data.finish('a');
+    const next = ownedCache(reopened);
+    expect(next.get('a')).toBeUndefined();
+    expect(next.get('legacy')).toBe('preserve');
+    expect(next.get('both', 'new')).toBe('shared');
+    data.erase('b', true);
+    expect(next.get('both')).toBeUndefined();
+    expect(next.get('legacy')).toBeUndefined();
+    const restored = track(new Database(snapshot, { readonly: true }));
+    expect(restored.pragma('user_version', { simple: true })).toBe(2);
+    expect(restored.prepare('SELECT job_id, batch_id FROM checkpoints').get()).toEqual({ job_id: 'old', batch_id: 'b' });
+  });
+
+  it('excludes a second process and recovers the lease when the writer stops abruptly', async () => {
+    const module = new URL('../dist/lease.js', import.meta.url);
+    // CI builds the workspace before running this integration test.
+    const tryWrite = () => spawnSync(process.execPath, ['--input-type=module', '-e', `
+      const { acquireProjectLease } = await import(process.argv[1]);
+      try { await acquireProjectLease(process.argv[2]); }
+      catch (e) { if (e.code === 'SQLITE_BUSY') process.exit(9); throw e; }
+      process.exit(0);
+    `, module.href, dir], { timeout: 5000, encoding: 'utf8' });
+    const release = await acquireProjectLease(dir);
+    try {
+      const busy = tryWrite();
+      expect(busy.status, busy.stderr).toBe(9);
+    } finally { release(); }
+    const available = tryWrite();
+    expect(available.status, available.stderr).toBe(0);
+    (await acquireProjectLease(dir))();
+  }, 15000);
+
+  it('allows exactly one writing connection per workspace', async () => {
+    const release = await acquireProjectLease(dir);
+    try { await expect(acquireProjectLease(path.join(dir, '.'))).rejects.toMatchObject({ code: 'SQLITE_BUSY' }); }
+    finally { release(); }
+    (await acquireProjectLease(dir))();
+  });
+});

@@ -17,33 +17,44 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # gitleaks varre o histórico
 
-      - uses: pnpm/action-setup@v4 # versão vem de "packageManager" no package.json
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
 
       - name: instalar NSIS (makensis + GenPat, usados pelos testes do patch-builder)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis xdelta3
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       # build antes do typecheck: o desktop importa os .d.ts gerados pelos pacotes do workspace
       - run: pnpm build
       - run: pnpm typecheck
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project sidecars/bf-unity-tests -c Release -p:NuGetLockFilePath=obj/validation.lock.json
+      - run: node scripts/check-test-matrix.mjs
+      - run: pnpm --filter @babelforge/desktop-renderer test
       - run: pnpm test:coverage
+        env:
+          BF_VERIFY_XDELTA: /usr/bin/xdelta3
       - run: pnpm license:check
 
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: sidecars
       - name: cargo test
@@ -61,6 +72,7 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" "$package/cargo-deny"
           "$RUNNER_TEMP/$package/cargo-deny" --config deny.toml check licenses
 
+      # The README recording and paid subscription probes are opt-in only.
       - name: smoke E2E do desktop (Electron + Playwright)
         run: |
           sudo apt-get update
@@ -71,11 +83,13 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -92,12 +106,17 @@ jobs:
           "$nsis\Bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm test
-
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project sidecars/bf-unity-tests -c Release -p:NuGetLockFilePath=obj/validation.lock.json
+      - run: node scripts/check-test-matrix.mjs
+      - run: pnpm --filter @babelforge/desktop-renderer test
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
           targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: sidecars
       - name: build bf-patcher (msvc, nativo)
@@ -113,5 +132,11 @@ jobs:
             throw "handshake inesperado: $out"
           }
 
+      - name: Test with the native Windows patcher
+        shell: pwsh
+        run: |
+          $env:BF_PATCHER_BIN = (Resolve-Path sidecars/target/x86_64-pc-windows-msvc/release/bf-patcher.exe).Path
+          $env:BF_PATCHER_EXE = $env:BF_PATCHER_BIN
+          pnpm test
       - name: E2E do instalador (Windows real)
         run: pnpm e2e:windows

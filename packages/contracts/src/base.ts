@@ -43,6 +43,7 @@ export const BfErrorCodeSchema = z.enum([
   'PROVIDER_BAD_RESPONSE', 'TRANSLATION_INCOMPLETE',
   // Desktop/core: a job is already running for the project; path not approved via the folder dialog.
   'JOB_ALREADY_RUNNING', 'PATH_NOT_APPROVED', 'TEMP_WORKSPACE_UNAVAILABLE',
+  'PROVIDER_LOGIN_REQUIRED', 'PROVIDER_MODEL_MISSING', 'USAGE_UNCERTAIN', 'STORAGE_FULL', 'STORAGE_DENIED', 'STORAGE_BUSY', 'LIBRARY_DAMAGED', 'EDIT_CONFLICT', 'PROTECTION_UNKNOWN',
 ]);
 export type BfErrorCode = z.infer<typeof BfErrorCodeSchema>;
 
@@ -75,4 +76,25 @@ export interface Logger {
   info(msg: string, fields?: Record<string, unknown>): void;
   warn(msg: string, fields?: Record<string, unknown>): void;
   error(msg: string, fields?: Record<string, unknown>): void;
+}
+
+/** Report file and database errors without exposing raw paths or content. */
+export function storageError(error: unknown): BfError | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code !== 'string') return;
+  if (/^(ENOSPC|EDQUOT|SQLITE_FULL)$/.test(code)) return { code: 'STORAGE_FULL', message: 'Insufficient disk space' };
+  if (/^(EACCES|EPERM|EROFS|SQLITE_(READONLY|PERM|CANTOPEN))(_|$)/.test(code)) return { code: 'STORAGE_DENIED', message: 'Write access denied' };
+  if (/^(EBUSY|SQLITE_(BUSY|LOCKED))(_|$)/.test(code)) return { code: 'STORAGE_BUSY', message: 'Resource locked' };
+  if (code.startsWith('SQLITE_') || code === 'EIO') return { code: 'WORKSPACE_MISSING', message: 'Storage operation failed' };
+  return;
+}
+
+/** Only the local machine may receive plain HTTP requests. */
+export function safeAiEndpoint(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.hash || url.search) return false;
+    return url.protocol === 'https:' || (url.protocol === 'http:' &&
+      (url.hostname === 'localhost' || url.hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(url.hostname)));
+  } catch { return false; }
 }

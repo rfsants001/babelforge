@@ -2,7 +2,7 @@ import type { TranslationReport, TranslationReportMatch } from '@babelforge/cont
 import type { TranslationScope } from '@babelforge/contracts';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import type { BfErrorCode, CompatibilityReport, GameInstall, PipelineEvent, ProjectManifest, SegmentStatus, ValidationIssue } from '@babelforge/contracts';
-import { BfFailure, CoreService, type EditorSegment, type GameRemovalInfo, type InstallerMeta, type ProjectSettings } from './core.service';
+import { BfFailure, CoreService, type SegmentQuery, type EditorSegment, type GameRemovalInfo, type InstallerMeta, type ProjectSettings } from './core.service';
 
 export type ErrorKey = BfErrorCode | 'UNKNOWN';
 export type Phase = 'idle' | 'loading' | 'ready' | 'error';
@@ -52,6 +52,7 @@ export class Workbench {
   private readonly core = inject(CoreService);
 
   readonly games = signal<GameInstall[]>([]);
+  readonly recovery = signal<{ recovered: number; unresolved: number | null } | null>(null);
   readonly library = signal<{ phase: Phase; error?: ErrorKey }>({ phase: 'idle' });
   /** Resumo de compatibilidade por jogo (engine/confiança/nível nos cards). `null` = falhou. */
   readonly summaries = signal<Record<string, CompatibilityReport | null>>({});
@@ -66,15 +67,23 @@ export class Workbench {
     return TRANSLATION_TARGETS.find((target) => name?.endsWith(` ${target.toUpperCase()}`));
   });
   readonly segments = signal<EditorSegment[]>([]);
+  readonly window = signal<{ counts: Partial<Record<SegmentStatus, number>>; files: string[]; total: number; key: string } | null>(null);
+  readonly totalSegments = computed(() => {
+    const current = this.window();
+    return current ? Object.values(current.counts).reduce((sum, n) => sum + n, 0) : this.segments().length;
+  });
+  readonly remote = computed(() => this.window() !== null);
+  private scanVersion = 0;
   readonly reportedIssue = signal<{ report: TranslationReport; location: TranslationReportMatch } | null>(null);
   readonly segmentsPhase = signal<{ phase: Phase; error?: ErrorKey }>({ phase: 'idle' });
   readonly job = signal<JobView | null>(null);
-  readonly installer = signal<{ phase: Phase; error?: ErrorKey; path?: string; sha256?: string; releasePath?: string; metadataPath?: string; issues?: ValidationIssue[] }>({ phase: 'idle' });
+  readonly installer = signal<{ phase: Phase; error?: ErrorKey; path?: string; sha256?: string; releasePath?: string; metadataPath?: string; issues?: ValidationIssue[]; pending?: { ready: number; total: number; firstPending?: string | undefined } }>({ phase: 'idle' });
   readonly logs = signal<LogLine[]>([]);
 
   /** Contadores por status, derivados dos segmentos. */
   readonly counts = computed(() => {
     const c = Object.fromEntries(STATUSES.map((s) => [s, 0])) as Record<SegmentStatus, number>;
+    if (this.window()) return { ...c, ...this.window()!.counts };
     for (const s of this.segments()) c[s.status]++;
     return c;
   });
@@ -96,10 +105,11 @@ export class Workbench {
   }
 
   // --- Biblioteca ---
-  async loadLibrary(): Promise<void> {
+  async loadLibrary(recover = false): Promise<void> {
     this.library.set({ phase: 'loading' });
     try {
-      this.games.set(await this.core.scan());
+      this.recovery.set(null);
+      this.games.set(await this.core.scan(recover, info => this.recovery.set(info)));
       this.library.set({ phase: 'ready' });
       this.log('info', 'log.scan', { n: this.games().length });
       void this.loadSummaries(this.games());
@@ -138,8 +148,8 @@ export class Workbench {
   private removalDeadline = 0;
   private removalRemaining = 8000;
 
-  async removeGame(id: string, title: string, deleteProject: boolean): Promise<void> {
-    const result = await this.core.removeGame(id, deleteProject);
+  async removeGame(id: string, title: string, deleteProject: boolean, clearLegacyCache = false): Promise<void> {
+    const result = await (clearLegacyCache ? this.core.removeGame(id, deleteProject, true) : this.core.removeGame(id, deleteProject));
     this.games.update((games) => games.filter((game) => game.id !== id));
     this.summaries.update(({ [id]: _removed, ...remaining }) => { void _removed; return remaining; });
     if (this.selected()?.id === id) {
@@ -148,6 +158,8 @@ export class Workbench {
       this.project.set({ phase: 'idle' });
       this.existingProject.set({ phase: 'loading' });
       this.segments.set([]);
+      this.window.set(null);
+      this.scanVersion++;
       this.job.set(null);
       this.installer.set({ phase: 'idle' });
     }
@@ -215,6 +227,8 @@ export class Workbench {
       this.project.set({ phase: 'idle' });
       this.existingProject.set({ phase: 'loading' });
       this.segments.set([]);
+      this.window.set(null);
+      this.scanVersion++;
       this.job.set(null);
       this.installer.set({ phase: 'idle' });
     }
@@ -315,6 +329,8 @@ export class Workbench {
       this.installer.set({ phase: 'idle' });
       this.job.set(null);
       this.segments.set([]);
+      this.window.set(null);
+      this.scanVersion++;
     }
     this.selected.set(location.game);
     this.project.set({ phase: 'ready', data: location.project });
@@ -322,14 +338,34 @@ export class Workbench {
     void this.loadSegments(location.project.id);
   }
 
+  cancelWindow(): void { this.scanVersion++; }
+
+  async loadWindow(query: SegmentQuery, key: string): Promise<void> {
+    const projectId = this.project().data?.id;
+    const before = this.window();
+    const version = ++this.scanVersion;
+    if (!before || !projectId || before.key === key) return;
+    try {
+      const page = await this.core.listSegmentsPage(projectId, query);
+      if (version !== this.scanVersion || projectId !== this.project().data?.id) return;
+      this.window.set({ key, total: page.total, files: page.files ?? before.files, counts: page.counts });
+      this.segments.set(page.segments);
+      this.segmentsPhase.set({ phase: 'ready' });
+    } catch (error) {
+      if (version === this.scanVersion) this.segmentsPhase.set({ phase: 'error', error: this.fail(error) });
+    }
+  }
+
   async loadSegments(projectId: string): Promise<void> {
     const loading = { phase: 'loading' } as const;
     this.segmentsPhase.set(loading);
     const current = () => this.project().data?.id === projectId && this.segmentsPhase() === loading;
     try {
-      const segments = await this.core.listSegments(projectId);
+      this.scanVersion++;
+      const page = await this.core.listSegmentsPage(projectId, { limit: 500 });
       if (current()) {
-        this.segments.set(segments);
+        this.window.set(page.total > 500 ? { key: '', total: page.total, files: page.files ?? [], counts: page.counts } : null);
+        this.segments.set(page.segments);
         this.segmentsPhase.set({ phase: 'ready' });
       }
     } catch (e) {
@@ -406,8 +442,16 @@ export class Workbench {
     this.savingSegment.set(true);
     this.segmentError.set(null);
     try {
-      const { segment, issues } = await this.core.updateSegment(projectId, id, target);
+      const previous = this.segments().find(s => s.id === id);
+      const { segment, issues } = await this.core.updateSegment(projectId, id, target, previous);
       if (this.project().data?.id === projectId) {
+        if (previous && this.window()) {
+          const current = this.window()!;
+          const counts = { ...current.counts };
+          counts[previous.status] = (counts[previous.status] ?? 1) - 1;
+          counts[segment.status] = (counts[segment.status] ?? 0) + 1;
+          this.window.set({ ...current, counts, key: 'changed' });
+        }
         this.segments.update((all) => all.map((s) => s.id === id ? { ...segment, issues } : s));
       }
       return true;
@@ -427,10 +471,15 @@ export class Workbench {
     this.installer.set(checking);
     let outputDir: string | null = null;
     try {
-      const issues = (await this.core.validate(project.id)).filter((issue) => issue.severity === 'error');
+      const result = await this.core.preflight(project.id);
+      const issues = result.issues.filter((issue) => issue.severity === 'error');
       if (this.project().data?.id !== project.id || this.installer() !== checking) return null;
       if (issues.length > 0) {
         this.installer.set({ phase: 'error', error: 'VALIDATION_FAILED', issues });
+        return null;
+      }
+      if (result.coverage && !result.coverage.complete) {
+        this.installer.set({ phase: 'error', error: 'TRANSLATION_INCOMPLETE', pending: result.coverage });
         return null;
       }
       outputDir = await this.core.pickFolder(outputTitle);

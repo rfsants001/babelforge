@@ -212,3 +212,27 @@ it('finds native subscription CLIs under the current profile without depending o
   expect(findWindowsClaude({ ...env, PATH: claude })).toBeUndefined();
   expect(findWindowsClaude({ USERPROFILE: '.' })).toBeUndefined();
 });
+
+it('never stores or contacts a plaintext remote endpoint, including a LAN host', async () => {
+  const { ai } = setup();
+  for (const baseUrl of ['http://10.1.0.2/v1', 'http://elsewhere.example', 'https://user:key@host/v1']) {
+    await expect(ai.save({ endpoint: { baseUrl, model: 'demo', apiKey: 'temporary' } })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await expect(ai.listModels(baseUrl)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  }
+  for (const baseUrl of ['http://[::1]:11434/v1', 'http://127.0.0.1:11434/v1']) {
+    expect((await ai.save({ endpoint: { baseUrl, model: 'demo' } })).endpoint?.local).toBe(true);
+  }
+});
+
+it('keeps an unsafe legacy endpoint and embedded credentials out of the renderer and provider factory', async () => {
+  const { ai, secrets, dataDir } = setup();
+  await mkdir(dataDir);
+  await writeFile(join(dataDir, 'ai-settings.json'), JSON.stringify({
+    version: 1, defaultProvider: 'openai-compatible', endpoint: { baseUrl: 'http://legacy:private@host.test/v1', model: 'model' },
+  }));
+  await secrets.set('openai-compatible', 'saved');
+  expect(await ai.view()).toMatchObject({ defaultProvider: null, endpoint: null });
+  expect(await ai.defaultProvider()).toBeNull();
+  expect((await ai.providerConfig()).openaiCompatible).toBeUndefined();
+  await expect(ai.listModels()).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+});

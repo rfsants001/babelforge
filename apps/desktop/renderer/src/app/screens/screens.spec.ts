@@ -554,6 +554,34 @@ describe('Editor', () => {
     expect(document.activeElement?.closest('.seg-row')?.getAttribute('data-segment')).toBe(third!.id);
   });
 
+  it('loads the large project once and only requests the next visible page', async () => {
+    const { core, wb, harness, el } = await toProject();
+    core.segmentCount = 68116;
+    const pages = vi.spyOn(core, 'listSegmentsPage');
+    const bulk = vi.spyOn(core, 'listSegments');
+    await wb.loadSegments(wb.project().data!.id);
+    await harness.navigateByUrl('/editor');
+    await settle(harness);
+    expect(wb.totalSegments()).toBe(68116);
+    expect(pages).toHaveBeenCalledTimes(1);
+    button(el(), 'Próxima página').click();
+    await settle(harness);
+    expect(pages).toHaveBeenLastCalledWith(wb.project().data!.id, { offset: 20, limit: 20 });
+    expect(wb.segments()).toHaveLength(20);
+    expect(bulk).not.toHaveBeenCalled();
+  });
+
+  it('opens quality findings with the file and category preselected', async () => {
+    const { harness, el, wb } = await toProject();
+    const sample = wb.segments()[0]!;
+    wb.segments.set([{ ...sample, category: 'menu', file: 'Menu.int', status: 'untranslated' },
+      { ...sample, category: 'dialogue', file: 'Menu.int', status: 'untranslated', id: 'other' }]);
+    await harness.navigateByUrl('/editor?category=menu&file=Menu.int&pending=1');
+    await settle(harness);
+    expect(el().querySelectorAll('[data-segment]')).toHaveLength(1);
+    expect(el().querySelector('[data-segment]')?.getAttribute('data-segment')).toBe(sample.id);
+  });
+
   it('paginates the grid, filters by status and searches', async () => {
     const { el, harness, wb } = await toProject();
     await harness.navigateByUrl('/editor');

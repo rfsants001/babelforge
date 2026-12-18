@@ -56,11 +56,22 @@ import { StateView } from '../ui/state-view';
         }
         @case ('error') {
           <bf-state kind="error" [code]="wb.library().error">
+            @if (wb.library().error === 'LIBRARY_DAMAGED') {
+              <p>{{ i18n.t('library.recoverHint') }}</p>
+              <button type="button" class="btn primary" (click)="wb.loadLibrary(true)">{{ i18n.t('library.recover') }}</button>
+            }
             <button type="button" class="btn" [disabled]="wb.library().phase === 'loading'" (click)="wb.loadLibrary()">{{ i18n.t('common.retry') }}</button>
           </bf-state>
         }
       }
 
+      @if (wb.recovery(); as recovery) {
+        <p class="panel panel-copy" role="status">
+          {{ i18n.t('library.recovered', { count: recovery.recovered }) }}
+          @if (recovery.unresolved === null) { {{ i18n.t('library.untracked') }} }
+          @else if (recovery.unresolved) { {{ i18n.t('library.unresolved', { count: recovery.unresolved }) }} }
+        </p>
+      }
       @if (wb.removalNotice(); as notice) {
         <section class="panel library-notice panel-copy" (pointerenter)="wb.holdRemovalNotice('hover', true)" (pointerleave)="wb.holdRemovalNotice('hover', false)"
                  (focusin)="wb.holdRemovalNotice('focus', true)" (focusout)="wb.holdRemovalNotice('focus', false)">

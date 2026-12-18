@@ -20,7 +20,8 @@ import { createDefaultRegistry } from '@babelforge/engine-detector';
 import { createCliAgentProvider, type CliAgentOptions, type CliAgentProfile } from '@babelforge/provider-cli-agent';
 import { createMockProvider, type MockProviderOptions } from '@babelforge/provider-mock';
 import { createOpenAICompatibleProvider, type OpenAICompatibleOptions } from '@babelforge/provider-openai-compatible';
-import { openDatabase } from '@babelforge/storage';
+export { profileUpgrade, saveRecoveryCopy } from './profile-upgrade.js';
+import { openDatabase, projectMeter, projectData } from '@babelforge/storage';
 
 /**
  * Composition root. This is the ONLY place that imports concrete adapters and providers;
@@ -107,6 +108,8 @@ export interface RuntimeOptions {
 
 export interface Runtime {
   pipeline: Pipeline;
+  meter?: ReturnType<typeof projectMeter>;
+  projectData?: ReturnType<typeof projectData>;
   /** Same factory the pipeline uses (readiness checks in the desktop app). */
   providers: (id: string) => TranslationProvider | undefined;
   close(): void;
@@ -130,5 +133,5 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
     logger,
     tools,
   });
-  return { pipeline, providers, close: () => db.close() };
+  return { pipeline, providers, meter: projectMeter(db), projectData: projectData(db), close: () => db.close() };
 }

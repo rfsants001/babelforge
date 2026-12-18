@@ -134,6 +134,7 @@ export interface InspectResult {
 }
 
 export interface Pipeline {
+  previewTarget(projectDir: string, id: string, hash: string, signal: AbortSignal): Promise<Result<string>>;
   previewSegments(projectDir: string): Promise<Result<Segment[]>>;
   plan(projectDir: string, scope?: TranslationScope, refresh?: boolean): Promise<Result<TranslationPlan>>;
   /** Adds the output constraints of the registered adapter for this project. */
